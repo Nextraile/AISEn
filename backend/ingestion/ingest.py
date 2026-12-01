@@ -38,8 +38,9 @@ import numpy as np
 
 from service.ranking import rank_results
 from common.log import configure_logging
-from common.config import SETTINGS
 from common.device import resolve_device
+from . import settings
+from .settings import SETTINGS
 
 log = logging.getLogger("aisen.ingest")
 
@@ -49,129 +50,20 @@ UNKNOWN_DATE = "Tanggal tidak diketahui"
 INDEX_ID_SCHEME = "oai-sha256-v1"
 
 
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def _format_duration(seconds: float) -> str:
-    total = int(max(0.0, seconds))
-    hours, remainder = divmod(total, 3600)
-    minutes, secs = divmod(remainder, 60)
-    if hours:
-        return f"{hours}h{minutes:02d}m"
-    if minutes:
-        return f"{minutes}m{secs:02d}s"
-    return f"{secs}s"
-
-
-class IngestLocked(RuntimeError):
-    """Another ingest already holds the single-writer lock."""
+# ---- compatibility re-exports ----------------------------------------------
+# Temporary. tests/test_ingest.py reaches these through `ingestion.ingest`.
+# Removal condition: when the suite imports from the new modules directly, or
+# at the end of the refactor series, whichever comes first.
+from .locking import IngestLocked, ingest_lock
+from .reporting import _utc_now, _format_duration, _write_run_summary
+from .paths import (
+    harvest_paths, sync_state_path, sync_pending_path,
+    sync_failure_path, index_state_path,
+)
 
 
 class OAIRecordError(ValueError):
     """An OAI-PMH record is malformed, so the sync checkpoint must not advance."""
-
-
-@contextmanager
-def ingest_lock(path: Path | None = None) -> Iterator[None]:
-    """Refuse to run two ingests against the same directory.
-
-    The collection is rewritten in place (delete, then re-add), so two processes
-    running at once interleave a delete with the other's inserts and the winne
-    is undefined. That is worth a hard stop, not a warning.
-    """
-    lock_path = path or Path(SETTINGS.temp_dir) / ".ingest.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    handle = lock_path.open("a+", encoding="utf-8")
-
-    try:
-        import fcntl  # POSIX only; Docker and WSL both have it
-    except ImportError:
-        log.debug("fcntl unavailable on this platform; skipping the ingest lock")
-        yield
-        handle.close()
-        return
-
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        holder = lock_path.read_text(encoding="utf-8").strip()
-        handle.close()
-        raise IngestLocked(
-            "another ingest is already running"
-            + (f" ({holder})" if holder else "")
-            + f"; wait for it to finish, or remove {lock_path} if it is stale"
-        ) from None
-
-    handle.seek(0)
-    handle.truncate()
-    handle.write(f"pid {os.getpid()} started {_utc_now()}")
-    handle.flush()
-    try:
-        yield
-    finally:
-        fcntl.flock(handle, fcntl.LOCK_UN)
-        handle.close()
-
-
-def _write_run_summary(
-    *,
-    status: str,
-    stage: str,
-    started_at: str,
-    duration_s: float,
-    counts: dict[str, object],
-    error: str | None = None,
-    resume_from: dict | None = None,
-) -> None:
-    """Record how the last run ended, next to the data it produced.
-
-    A removed `--rm` container takes its logs with it; this file is what answers
-    "did the last ingest work?" from the host or from `/ready`.
-
-    `data/history.json` is append-only JSONL: one line per *successful* run, so
-    a resumed harvest leaves a record of every run that moved the corpus
-    forward instead of overwriting the previous one. Failures are logged and
-    reported by the CLI but not appended — a failed run produced no data, and
-    a half-written line must never be readable as a successful one.
-
-    `/ready` reads the last line, so nothing else needs to change to keep its
-    contract: same keys, same shape, one entry.
-    """
-    path = Path(SETTINGS.ingest_json_path).parent / "history.json"
-    payload = {
-        "status": status,
-        "stage": stage,
-        "started_at": started_at,
-        "finished_at": _utc_now(),
-        "duration_s": round(duration_s, 1),
-        "records_harvested": counts.get("records"),
-        "records_skipped": counts.get("skipped"),
-        "documents_indexed": counts.get("documents"),
-        # Rows inserted into the collection by this run. `documents_indexed` is
-        # the collection size, which after an incremental run was mostly already
-        # there; this is what the run actually added. `None` only for the stages
-        # that insert no rows at all (harvest, query).
-        "documents_added": counts.get("added"),
-        "target": SETTINGS.ingest_target,
-        "model": SETTINGS.model_name,
-        # Which device actually encoded this run. `None` when the build was a
-        # no-op: no model was loaded, so there is no device to name.
-        "device": counts.get("device"),
-        "collection": SETTINGS.collection_name,
-        "error": error,
-        # None on a run that started from scratch; otherwise what this run
-        # inherited, so a short run in the history is explainable.
-        "resume_from": resume_from,
-    }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(payload, ensure_ascii=False) + "\n"
-    # Journal-first, fsync per entry: an interrupted append leaves at worst a
-    # torn final line, and `read_history` drops an unparseable one.
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(line)
-        handle.flush()
-        os.fsync(handle.fileno())
 
 
 # ---- helpers ---------------------------------------------------------------
@@ -217,7 +109,7 @@ def is_valid_record(metadata: dict) -> bool:
     )
     return (
         bool(description)
-        and len(description.strip()) > SETTINGS.min_description_chars
+        and len(description.strip()) > settings.get().min_description_chars
         and not administrative
     )
 
@@ -275,19 +167,6 @@ def _resume_snapshot() -> dict | None:
         return None
     state = _load_harvest_state(paths["state"]) or {}
     return {"records": records, "scanned": state.get("scanned")}
-
-
-# ---- harvest state ---------------------------------------------------------
-# Everything a resumed harvest needs lives in data/temp/. The final output stays
-# data/documents.json so the index build and the docs keep pointing at one file.
-def harvest_paths(temp_dir: str | Path | None = None) -> dict[str, Path]:
-    """Locations of the harvest journal, its cursor, and the final output."""
-    base = Path(temp_dir or SETTINGS.temp_dir)
-    return {
-        "journal": base / "harvest.jsonl",
-        "state": base / "harvest_state.json",
-        "output": Path(SETTINGS.ingest_json_path),
-    }
 
 
 _OAI_NS = "{http://www.openarchives.org/OAI/2.0/}"
@@ -408,9 +287,9 @@ def _write_harvest_journal_snapshot(
 
 
 def harvest(
-    target: int = SETTINGS.ingest_target,
-    endpoint: str = SETTINGS.oai_endpoint,
-    output: str | Path = SETTINGS.ingest_json_path,
+    target: int | None = None,
+    endpoint: str | None = None,
+    output: str | Path | None = None,
     records: Iterable | None = None,
     progress_every: int | None = None,
     fresh: bool = False,
@@ -435,10 +314,15 @@ def harvest(
     behind it, so there is no cursor and no page boundary: everything is
     flushed once at the end.
     """
+    s = settings.get()
+    target = target if target is not None else s.ingest_target
+    endpoint = endpoint if endpoint is not None else s.oai_endpoint
+    output = output if output is not None else s.ingest_json_path
+
     if target < 1:
         raise ValueError(f"--target must be >= 1 (got {target})")
 
-    every = progress_every or SETTINGS.progress_every
+    every = progress_every or s.progress_every
     paths = harvest_paths(temp_dir)
     journal, state_path, out = paths["journal"], paths["state"], Path(output)
 
@@ -624,26 +508,17 @@ OAI_DAY_GRANULARITY = "YYYY-MM-DD"
 OAI_SECOND_GRANULARITY = "YYYY-MM-DDThh:mm:ssZ"
 
 
-def sync_state_path(temp_dir: str | Path | None = None) -> Path:
-    """Where the last fully applied incremental OAI sync is recorded."""
-    return Path(temp_dir or SETTINGS.temp_dir) / "oai_sync_state.json"
-
-
-def sync_pending_path(temp_dir: str | Path | None = None) -> Path:
-    """Durable changes waiting for their Chroma updates and checkpoint commit."""
-    return Path(temp_dir or SETTINGS.temp_dir) / "oai_sync_pending.json"
-
-
 def _validate_sync_paths(json_path: str | Path, db_path: str | Path) -> None:
     """Keep one shared sync checkpoint bound to its configured corpus and DB.
 
-    The checkpoint and pending journal live under SETTINGS.temp_dir, so allowing
+    The checkpoint and pending journal live under TEMP_DIR, so allowing
     per-run JSON/Chroma overrides would let one corpus advance another corpus's
     watermark. Refuse those overrides until sync state is scoped per target.
     """
-    configured_json = Path(SETTINGS.ingest_json_path).expanduser().resolve()
+    s = settings.get()
+    configured_json = Path(s.ingest_json_path).expanduser().resolve()
     requested_json = Path(json_path).expanduser().resolve()
-    configured_db = Path(SETTINGS.db_path).expanduser().resolve()
+    configured_db = Path(s.db_path).expanduser().resolve()
     requested_db = Path(db_path).expanduser().resolve()
 
     if requested_json != configured_json or requested_db != configured_db:
@@ -653,11 +528,6 @@ def _validate_sync_paths(json_path: str | Path, db_path: str | Path) -> None:
             "Remove --json/--db overrides or change the environment settings "
             "before running --sync."
         )
-
-
-def sync_failure_path() -> Path:
-    """Where the most recent blocked OAI sync is exposed to the API watcher."""
-    return Path(SETTINGS.ingest_json_path).parent / "oai_sync_failure.json"
 
 
 def _write_sync_failure(error: OAIRecordError) -> None:
@@ -733,8 +603,8 @@ def _format_oai_datestamp(value: datetime, granularity: str) -> str:
 
 
 def incremental_harvest(
-    endpoint: str = SETTINGS.oai_endpoint,
-    output: str | Path = SETTINGS.ingest_json_path,
+    endpoint: str | None = None,
+    output: str | Path | None = None,
     temp_dir: str | Path | None = None,
     now: datetime | None = None,
     sickle_client=None,
@@ -746,6 +616,9 @@ def incremental_harvest(
     has been consumed. The sync checkpoint is returned to the caller and must
     only be saved after Chroma upserts/deletions also succeed.
     """
+    s = settings.get()
+    endpoint = endpoint if endpoint is not None else s.oai_endpoint
+    output = output if output is not None else s.ingest_json_path
     out = Path(output)
     try:
         existing_items = json.loads(out.read_text(encoding="utf-8"))
@@ -1056,17 +929,19 @@ def reset_incremental_sync_state(
 
 def delete_index_records(
     oai_identifiers: Sequence[str],
-    db_path: str = SETTINGS.db_path,
+    db_path: str | None = None,
     client=None,
 ) -> int:
     """Remove explicitly withdrawn/invalid OAI records from the stable-ID index."""
+    s = settings.get()
+    db_path = db_path if db_path is not None else s.db_path
     identifiers = sorted({str(value).strip() for value in oai_identifiers if str(value).strip()})
     if not identifiers:
         return 0
 
     client = client or chromadb.PersistentClient(path=db_path)
     try:
-        collection = client.get_collection(name=SETTINGS.collection_name)
+        collection = client.get_collection(name=s.collection_name)
     except chromadb.errors.NotFoundError:
         return 0
     metadata = collection.metadata or {}
@@ -1075,7 +950,7 @@ def delete_index_records(
             "Chroma collection still uses positional IDs; run --index once "
             "before deleting records with --sync."
         )
-    if metadata.get("embedding_model") != SETTINGS.model_name:
+    if metadata.get("embedding_model") != s.model_name:
         raise ValueError(
             "Chroma collection uses a different embedding model; run --index "
             "before deleting records with --sync."
@@ -1092,14 +967,7 @@ def delete_index_records(
     return len(present_ids)
 
 
-
-
 # ---- index -----------------------------------------------------------------
-def index_state_path(temp_dir: str | Path | None = None) -> Path:
-    """Where an interrupted index build leaves its phase marker and count."""
-    return Path(temp_dir or SETTINGS.temp_dir) / "index_state.json"
-
-
 def _record_id(item: dict) -> str:
     """Return a stable Chroma ID from an OAI identifier or document URL.
 
@@ -1189,9 +1057,10 @@ def _resumable_stored_ids(
     *same* corpus with the *same* model was interrupted: any other state means
     the collection is a complete answer to a different question.
     """
+    s = settings.get()
     if fresh or state is None or state.get("phase") != "building":
         try:
-            client.delete_collection(name=SETTINGS.collection_name)
+            client.delete_collection(name=s.collection_name)
         except chromadb.errors.NotFoundError:
             pass  # first build: there is nothing to replace
         return set()
@@ -1206,16 +1075,16 @@ def _resumable_stored_ids(
             }},
         )
         try:
-            client.delete_collection(name=SETTINGS.collection_name)
+            client.delete_collection(name=s.collection_name)
         except chromadb.errors.NotFoundError:
             pass
         return set()
 
     collection = client.get_or_create_collection(
-        name=SETTINGS.collection_name,
+        name=s.collection_name,
         metadata={
             "hnsw:space": "cosine",
-            "embedding_model": SETTINGS.model_name,
+            "embedding_model": s.model_name,
             "id_scheme": INDEX_ID_SCHEME,
             "corpus_hash": fingerprint,
         },
@@ -1239,7 +1108,7 @@ def _existing_collection(client):
     first build would look like it had something to resume from.
     """
     try:
-        return client.get_collection(name=SETTINGS.collection_name)
+        return client.get_collection(name=settings.get().collection_name)
     except chromadb.errors.NotFoundError:
         return None
 
@@ -1262,7 +1131,8 @@ def _encode_in_chunks(
     corpus and one model, and it is deleted once the rows are in the collection.
     """
     total = len(documents)
-    size = max(1, chunk_size or SETTINGS.embed_chunk_size)
+    s = settings.get()
+    size = max(1, chunk_size or s.embed_chunk_size)
     vectors: list[list[float]] = []
     started = time.monotonic()
 
@@ -1271,7 +1141,7 @@ def _encode_in_chunks(
         vectors.extend(
             model.encode(
                 chunk,
-                batch_size=SETTINGS.embed_batch_size,
+                batch_size=s.embed_batch_size,
                 show_progress_bar=False,
             ).tolist()
         )
@@ -1336,9 +1206,9 @@ def _clear_vectors(cache_path: Path) -> None:
 
 
 def build_index(
-    json_path: str | Path = SETTINGS.ingest_json_path,
-    db_path: str = SETTINGS.db_path,
-    batch_size: int = SETTINGS.insert_batch_size,
+    json_path: str | Path | None = None,
+    db_path: str | None = None,
+    batch_size: int | None = None,
     model=None,
     client=None,
     embed_chunk_size: int | None = None,
@@ -1372,12 +1242,16 @@ def build_index(
     `device`, the concrete device the model was loaded on, so the run summary
     can record whether an encode took three minutes or forty.
     """
+    s = settings.get()
+    json_path = json_path if json_path is not None else s.ingest_json_path
+    db_path = db_path if db_path is not None else s.db_path
+    batch_size = batch_size if batch_size is not None else s.insert_batch_size
     source = Path(json_path)
     data = json.loads(source.read_text(encoding="utf-8"))
     if not data:
         raise ValueError(f"{json_path} is empty: run --harvest first")
 
-    model_name = SETTINGS.model_name
+    model_name = s.model_name
     state_path = index_state_path(temp_dir)
     cache_path = state_path.parent / "index_vectors.npy"
 
@@ -1461,8 +1335,8 @@ def build_index(
         "embedding",
         extra={"extra_data": {
             "documents": len(todo),
-            "chunk": embed_chunk_size or SETTINGS.embed_chunk_size,
-            "batch": SETTINGS.embed_batch_size,
+            "chunk": embed_chunk_size or s.embed_chunk_size,
+            "batch": s.embed_batch_size,
         }},
     )
 
@@ -1493,13 +1367,13 @@ def build_index(
     if model is None:
         from sentence_transformers import SentenceTransformer
 
-        device = resolve_device(SETTINGS.embed_device)
+        device = resolve_device(s.embed_device)
         if stats is not None:
             stats["device"] = device
         log.info(
             "embedding device",
             extra={"extra_data": {
-                "requested": SETTINGS.embed_device,
+                "requested": s.embed_device,
                 "device": device,
             }},
         )
@@ -1549,7 +1423,7 @@ def build_index(
     if device:
         collection_metadata["build_device"] = device
     collection = client.get_or_create_collection(
-        name=SETTINGS.collection_name,
+        name=s.collection_name,
         metadata=collection_metadata,
     )
     _write_index_state(
@@ -1593,9 +1467,9 @@ def build_index(
 
 
 def upsert_index(
-    json_path: str | Path = SETTINGS.ingest_json_path,
-    db_path: str = SETTINGS.db_path,
-    batch_size: int = SETTINGS.insert_batch_size,
+    json_path: str | Path | None = None,
+    db_path: str | None = None,
+    batch_size: int | None = None,
     model=None,
     client=None,
     embed_chunk_size: int | None = None,
@@ -1607,11 +1481,15 @@ def upsert_index(
     stable-ID scheme; an older positional-ID collection must first go through
     one full `--index` rebuild.
     """
+    s = settings.get()
+    json_path = json_path if json_path is not None else s.ingest_json_path
+    db_path = db_path if db_path is not None else s.db_path
+    batch_size = batch_size if batch_size is not None else s.insert_batch_size
     data = json.loads(Path(json_path).read_text(encoding="utf-8"))
     if not isinstance(data, list):
         raise ValueError(f"{json_path} must contain a JSON list of records.")
 
-    model_name = SETTINGS.model_name
+    model_name = s.model_name
     client = client or chromadb.PersistentClient(path=db_path)
     collection = _existing_collection(client)
     if collection is None:
@@ -1688,13 +1566,13 @@ def upsert_index(
         if model is None:
             from sentence_transformers import SentenceTransformer
 
-            device = resolve_device(SETTINGS.embed_device)
+            device = resolve_device(s.embed_device)
             if stats is not None:
                 stats["device"] = device
             log.info(
                 "embedding device",
                 extra={"extra_data": {
-                    "requested": SETTINGS.embed_device,
+                    "requested": s.embed_device,
                     "device": device,
                 }},
             )
@@ -1746,29 +1624,33 @@ def upsert_index(
 
 def query_demo(
     query: str,
-    db_path: str = SETTINGS.db_path,
-    min_similarity: float = SETTINGS.threshold_default,
-    n_results: int = SETTINGS.n_results,
+    db_path: str | None = None,
+    min_similarity: float | None = None,
+    n_results: int | None = None,
     model=None,
     collection=None,
 ) -> list[dict]:
     """Sanity-check the index with the same ranking code as POST /search."""
+    s = settings.get()
+    db_path = db_path if db_path is not None else s.db_path
+    min_similarity = min_similarity if min_similarity is not None else s.threshold_default
+    n_results = n_results if n_results is not None else s.n_results
     if model is None:
         from sentence_transformers import SentenceTransformer
 
-        device = resolve_device(SETTINGS.embed_device)
+        device = resolve_device(s.embed_device)
         log.info(
             "embedding device",
             extra={"extra_data": {
-                "requested": SETTINGS.embed_device,
+                "requested": s.embed_device,
                 "device": device,
             }},
         )
-        model = SentenceTransformer(SETTINGS.model_name, device=device)
+        model = SentenceTransformer(s.model_name, device=device)
 
     if collection is None:
         client = chromadb.PersistentClient(path=db_path)
-        collection = client.get_collection(SETTINGS.collection_name)
+        collection = client.get_collection(s.collection_name)
 
     raw = collection.query(
         query_embeddings=[model.encode(query).tolist()],
@@ -1785,6 +1667,7 @@ def query_demo(
 
 # ---- CLI -------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
+    s = settings.get()
     parser = argparse.ArgumentParser(
         description=(
             "Harvest eprints, build or incrementally update the Chroma index, "
@@ -1808,36 +1691,36 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--target",
         type=int,
-        default=SETTINGS.ingest_target,
+        default=s.ingest_target,
         help="number of valid records to collect",
     )
     parser.add_argument(
         "--progress-every",
         type=int,
-        default=SETTINGS.progress_every,
+        default=s.progress_every,
         help="log a harvest progress line every N valid records",
     )
     parser.add_argument(
         "--embed-chunk-size",
         type=int,
-        default=SETTINGS.embed_chunk_size,
+        default=s.embed_chunk_size,
         help="embed and log in chunks of this many documents",
     )
     parser.add_argument(
-        "--endpoint", default=SETTINGS.oai_endpoint, help="OAI-PMH endpoint URL"
+        "--endpoint", default=s.oai_endpoint, help="OAI-PMH endpoint URL"
     )
     parser.add_argument(
         "--json",
-        default=SETTINGS.ingest_json_path,
+        default=s.ingest_json_path,
         help="path of the harvested JSON file",
     )
     parser.add_argument(
-        "--db", default=SETTINGS.db_path, help="path of the Chroma directory"
+        "--db", default=s.db_path, help="path of the Chroma directory"
     )
     parser.add_argument(
         "--min-similarity",
         type=float,
-        default=SETTINGS.threshold_default,
+        default=s.threshold_default,
         help="minimum similarity for --query",
     )
     parser.add_argument(

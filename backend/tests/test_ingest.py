@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from ingestion import ingest
+from ingestion import ingest, settings as ingestion_settings
 
 
 class FakeRecord:
@@ -146,10 +146,10 @@ def test_harvest_skipped_count_reaches_the_run_summary(tmp_path, monkeypatch):
 
     data_dir = tmp_path / "data"
     monkeypatch.setattr(
-        ingest,
-        "SETTINGS",
+        ingestion_settings,
+        "_current",
         dataclasses.replace(
-            ingest.SETTINGS,
+            ingestion_settings.get(),
             ingest_json_path=str(data_dir / "d.json"),
             temp_dir=str(data_dir / "temp"),
         ),
@@ -992,10 +992,10 @@ def test_main_persists_greppable_oai_record_failure(tmp_path, monkeypatch, caplo
 
     data_dir = tmp_path / "data"
     monkeypatch.setattr(
-        ingest,
-        "SETTINGS",
+        ingestion_settings,
+        "_current",
         dataclasses.replace(
-            ingest.SETTINGS,
+            ingestion_settings.get(),
             ingest_json_path=str(data_dir / "documents.json"),
             temp_dir=str(data_dir / "temp"),
         ),
@@ -1034,10 +1034,10 @@ def test_successful_sync_clears_previous_oai_failure_marker(tmp_path, monkeypatc
     temp_dir = data_dir / "temp"
     temp_dir.mkdir(parents=True)
     monkeypatch.setattr(
-        ingest,
-        "SETTINGS",
+        ingestion_settings,
+        "_current",
         dataclasses.replace(
-            ingest.SETTINGS,
+            ingestion_settings.get(),
             ingest_json_path=str(data_dir / "documents.json"),
             temp_dir=str(temp_dir),
         ),
@@ -1112,7 +1112,7 @@ def test_main_sync_refuses_per_run_corpus_or_database_overrides(
         db_path=str(data_dir / "vector_db"),
         temp_dir=str(data_dir / "temp"),
     )
-    monkeypatch.setattr(ingest, "SETTINGS", settings)
+    monkeypatch.setattr(ingestion_settings, "_current", settings)
 
     lock_calls = []
     monkeypatch.setattr(
@@ -1145,7 +1145,7 @@ def test_main_all_resets_incremental_sync_state_after_harvest_and_index(
         ingest_json_path=str(data_dir / "documents.json"),
         temp_dir=str(temp_dir),
     )
-    monkeypatch.setattr(ingest, "SETTINGS", settings)
+    monkeypatch.setattr(ingestion_settings, "_current", settings)
     monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
 
     state_path = ingest.sync_state_path()
@@ -1261,7 +1261,7 @@ def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch):
         db_path=str(db_path),
         temp_dir=str(data_dir / "temp"),
     )
-    monkeypatch.setattr(ingest, "SETTINGS", settings)
+    monkeypatch.setattr(ingestion_settings, "_current", settings)
 
     client = FakeClient()
     ingest.build_index(
@@ -1707,9 +1707,9 @@ def test_index_restarts_when_the_model_changed(tmp_path, monkeypatch):
     # A partial collection embedded with another model is not a prefix of this
     # build: the stored vectors and the query model would disagree.
     monkeypatch.setattr(
-        ingest,
-        "SETTINGS",
-        dataclasses.replace(ingest.SETTINGS, model_name="other/model"),
+        ingestion_settings,
+        "_current",
+        dataclasses.replace(ingestion_settings.get(), model_name="other/model"),
     )
     client = CountingClient()
     total = ingest.build_index(
@@ -2156,10 +2156,10 @@ def test_run_summary_appends_to_history(tmp_path, monkeypatch):
 
     data_dir = tmp_path / "data"
     monkeypatch.setattr(
-        ingest,
-        "SETTINGS",
+        ingestion_settings,
+        "_current",
         dataclasses.replace(
-            ingest.SETTINGS, ingest_json_path=str(data_dir / "d.json")
+            ingestion_settings.get(), ingest_json_path=str(data_dir / "d.json")
         ),
     )
 
@@ -2198,10 +2198,10 @@ def test_failed_run_does_not_touch_history(tmp_path, monkeypatch, caplog):
     import dataclasses
 
     monkeypatch.setattr(
-        ingest,
-        "SETTINGS",
+        ingestion_settings,
+        "_current",
         dataclasses.replace(
-            ingest.SETTINGS, ingest_json_path=str(tmp_path / "d.json")
+            ingestion_settings.get(), ingest_json_path=str(tmp_path / "d.json")
         ),
     )
 
@@ -2232,10 +2232,10 @@ def test_successful_run_records_what_it_resumed_from(tmp_path, monkeypatch):
 
     data_dir = tmp_path / "data"
     monkeypatch.setattr(
-        ingest,
-        "SETTINGS",
+        ingestion_settings,
+        "_current",
         dataclasses.replace(
-            ingest.SETTINGS,
+            ingestion_settings.get(),
             ingest_json_path=str(data_dir / "d.json"),
             temp_dir=str(data_dir / "temp"),
         ),
@@ -2266,10 +2266,10 @@ def test_fresh_run_records_no_resume_state(tmp_path, monkeypatch):
 
     data_dir = tmp_path / "data"
     monkeypatch.setattr(
-        ingest,
-        "SETTINGS",
+        ingestion_settings,
+        "_current",
         dataclasses.replace(
-            ingest.SETTINGS,
+            ingestion_settings.get(),
             ingest_json_path=str(data_dir / "d.json"),
             temp_dir=str(data_dir / "temp"),
         ),
@@ -2585,10 +2585,10 @@ def test_run_summary_records_the_device_it_used(tmp_path, monkeypatch):
 
     data_dir = tmp_path / "data"
     monkeypatch.setattr(
-        ingest,
-        "SETTINGS",
+        ingestion_settings,
+        "_current",
         dataclasses.replace(
-            ingest.SETTINGS, ingest_json_path=str(data_dir / "d.json")
+            ingestion_settings.get(), ingest_json_path=str(data_dir / "d.json")
         ),
     )
 
@@ -2636,10 +2636,10 @@ def _index_settings(tmp_path, monkeypatch, client, n=3):
     data_dir.mkdir()
     json_path = _write_json(data_dir, n=n)
     monkeypatch.setattr(
-        ingest,
-        "SETTINGS",
+        ingestion_settings,
+        "_current",
         dataclasses.replace(
-            ingest.SETTINGS,
+            ingestion_settings.get(),
             ingest_json_path=str(json_path),
             db_path=str(tmp_path / "vector_db"),
             temp_dir=str(data_dir / "temp"),
