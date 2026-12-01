@@ -10,7 +10,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Iterable
 
 from . import settings
 from .journal import _load_harvest_state, _read_journal, _write
