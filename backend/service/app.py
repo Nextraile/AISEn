@@ -27,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from common.log import configure_logging
 from common.config import SETTINGS
 from common.device import resolve_device
-from service.ranking import SearchResponse, SearchResult, rank_results
+from service.ranking import SearchResponse, SearchResult, metadata_text, rank_results
 
 # Threshold bounds are captured by `SearchRequest` when the class is created,
 # so they must be module-level names rather than read from `SETTINGS` inline.
