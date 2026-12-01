@@ -48,8 +48,15 @@ def _ingest_module():
     Deliberate indirection. `tests/test_ingest.py` patches
     `ingest.chromadb.PersistentClient` and `ingest.resolve_device`; the moved
     call sites must therefore resolve those names on `ingest`, not here.
+
+    The lookup covers both ways the module can be registered. The suite does
+    `from ingestion import ingest`, which registers `ingestion.ingest`; the
+    production entry point is `python -m ingestion.ingest`, which registers the
+    module as `__main__` and never under its package name. Keying only on
+    `__package__ + ".ingest"` therefore raised `KeyError` the moment the CLI
+    touched Chroma.
     """
-    return sys.modules[__package__ + ".ingest"]
+    return sys.modules.get(__package__ + ".ingest") or sys.modules.get("__main__")
 
 
 def delete_index_records(

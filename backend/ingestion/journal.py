@@ -35,8 +35,16 @@ def _write(path: Path, text: str) -> None:
     here would leave that spy dead and the test would pass while observing
     nothing. Do not "clean this up" into a direct call. Both this module and
     `harvest.py` route every durable write through it for that reason.
+
+    The lookup covers both ways the module can be registered. The suite does
+    `from ingestion import ingest`, which registers `ingestion.ingest`; the
+    production entry point is `python -m ingestion.ingest`, which registers the
+    module as `__main__` and never under its package name. Keying only on
+    `__package__ + ".ingest"` therefore raised `KeyError` on every durable write
+    the CLI attempted.
     """
-    return sys.modules[__package__ + ".ingest"]._atomic_write(path, text)
+    module = sys.modules.get(__package__ + ".ingest") or sys.modules.get("__main__")
+    return module._atomic_write(path, text)
 
 
 def _load_harvest_state(path: Path) -> dict | None:
