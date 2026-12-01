@@ -28,6 +28,12 @@ INTERVAL = float(os.getenv("WATCH_INTERVAL_SECONDS", "30"))
 TIMEOUT = float(os.getenv("WATCH_TIMEOUT_SECONDS", "5"))
 WEBHOOK = os.getenv("ALERT_WEBHOOK_URL", "")
 
+# `probe()` has three outcomes for the persisted failure, not two: a parsed
+# failure dict, a parsed body that genuinely lacks the key (`None`, i.e. the
+# blockage cleared), and a body that could not be read at all. The last one is
+# not evidence of anything, so it travels as this sentinel rather than `None`.
+UNKNOWN = object()
+
 
 def _log(message: str) -> None:
     """Same bracketed shape as `common.log`, so `docker logs` reads alike.
@@ -42,19 +48,33 @@ def _log(message: str) -> None:
     print(f"[{stamp}] [INFO] [watch]: {message}", flush=True)
 
 
-def _decode_body(raw: bytes) -> dict:
+def _decode_body(raw: bytes) -> dict | None:
+    """Parsed JSON object, or `None` when the body is not one."""
     try:
         payload = json.loads(raw.decode("utf-8", "replace"))
     except (UnicodeDecodeError, ValueError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
+        return None
+    return payload if isinstance(payload, dict) else None
 
 
-def probe() -> tuple[bool, str, dict | None]:
-    """Return API health, detail, and any persisted OAI sync failure."""
+def probe() -> tuple[bool, str, dict | object | None]:
+    """Return API health, detail, and any persisted OAI sync failure.
+
+    The third element is the failure dict, `None` when the body parsed and has
+    no `oai_sync_failure` (the blockage cleared), or `UNKNOWN` when the body
+    could not be read so the state is genuinely unknown.
+    """
     try:
         with urllib.request.urlopen(WATCH_URL, timeout=TIMEOUT) as response:
             payload = _decode_body(response.read())
+            if payload is None:
+                # A non-JSON body on any status tells us nothing about the
+                # persisted failure, so it must not read as "cleared".
+                return (
+                    response.status == 200,
+                    f"status={response.status} body=non-JSON response",
+                    UNKNOWN,
+                )
             if response.status == 200:
                 return True, f"status={response.status}", payload.get("oai_sync_failure")
             return (
@@ -64,9 +84,15 @@ def probe() -> tuple[bool, str, dict | None]:
             )
     except urllib.error.HTTPError as error:
         payload = _decode_body(error.read())
+        if payload is None:
+            return (
+                False,
+                f"status={error.code} body=non-JSON response",
+                UNKNOWN,
+            )
         return (
             False,
-            f"status={error.code} body={payload or 'non-JSON response'}",
+            f"status={error.code} body={payload}",
             payload.get("oai_sync_failure"),
         )
     except Exception as error:  # noqa: BLE001 - unreachable/timeout all mean unhealthy
@@ -103,10 +129,15 @@ def _failure_signature(failure: dict | None) -> str | None:
 
 
 def _observe_sync_failure(
-    failure: dict | None,
+    failure: dict | object | None,
     previous_signature: str | None,
 ) -> str | None:
     """Alert when a blocked OAI record appears/changes, and when it clears."""
+    if failure is UNKNOWN:
+        # The body could not be read, so nothing has been learned either way:
+        # keep the last known signature and stay quiet.
+        return previous_signature
+
     signature = _failure_signature(failure)
     if signature == previous_signature:
         return previous_signature

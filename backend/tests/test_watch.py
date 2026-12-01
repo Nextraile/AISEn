@@ -18,6 +18,13 @@ class FakeResponse:
         return json.dumps(self.payload).encode("utf-8")
 
 
+class RawResponse(FakeResponse):
+    """Returns the body verbatim, so a non-JSON `/ready` page can be replayed."""
+
+    def read(self, amount=-1):
+        return self.payload
+
+
 def test_probe_returns_oai_sync_failure_from_ready(monkeypatch):
     failure = {
         "status": "blocked",
@@ -64,5 +71,62 @@ def test_watch_alerts_once_for_persistent_oai_sync_failure_and_on_recovery(monke
     assert len(messages) == 1
 
     assert watch._observe_sync_failure(None, signature) is None
+    assert len(messages) == 2
+    assert "cleared" in messages[1].lower()
+
+
+def test_unparseable_ready_body_does_not_clear_known_sync_failure(monkeypatch):
+    messages = []
+    monkeypatch.setattr(watch, "notify", messages.append)
+    failure = {
+        "status": "blocked",
+        "kind": "oai_record",
+        "error_type": "OAIRecordError",
+        "error": "OAI_RECORD_BLOCKED: broken source record",
+    }
+    signature = watch._observe_sync_failure(failure, None)
+    assert signature is not None
+    assert len(messages) == 1
+
+    # A 200 whose body is not JSON says nothing about the blocked record, so the
+    # watcher must stay silent instead of reporting a blockage that never cleared.
+    monkeypatch.setattr(
+        watch.urllib.request,
+        "urlopen",
+        lambda *args, **kwargs: RawResponse(b"<html>proxy error</html>", status=200),
+    )
+
+    healthy, detail, reported = watch.probe()
+    assert healthy is True
+    assert detail == "status=200 body=non-JSON response"
+    assert reported is watch.UNKNOWN
+
+    assert watch._observe_sync_failure(reported, signature) == signature
+    assert len(messages) == 1
+
+
+def test_parsed_ready_body_without_failure_keys_still_clears(monkeypatch):
+    messages = []
+    monkeypatch.setattr(watch, "notify", messages.append)
+    failure = {
+        "status": "blocked",
+        "kind": "oai_record",
+        "error_type": "OAIRecordError",
+        "error": "OAI_RECORD_BLOCKED: broken source record",
+    }
+    signature = watch._observe_sync_failure(failure, None)
+    assert signature is not None
+
+    monkeypatch.setattr(
+        watch.urllib.request,
+        "urlopen",
+        lambda *args, **kwargs: FakeResponse({"status": "ok"}),
+    )
+
+    healthy, detail, reported = watch.probe()
+    assert healthy is True
+    assert reported is None
+
+    assert watch._observe_sync_failure(reported, signature) is None
     assert len(messages) == 2
     assert "cleared" in messages[1].lower()
