@@ -38,10 +38,6 @@ from .settings import SETTINGS
 
 log = logging.getLogger("aisen.ingest")
 
-# Stored in document metadata when the repository has no date. It is data, not
-# a message, and it is displayed to users, so it stays Indonesian.
-UNKNOWN_DATE = "Tanggal tidak diketahui"
-
 
 # ---- compatibility re-exports ----------------------------------------------
 # Temporary. tests/test_ingest.py reaches these through `ingestion.ingest`.
