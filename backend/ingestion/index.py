@@ -10,11 +10,14 @@ Two names are resolved through the `ingest` module on purpose, so a
 
 * `_atomic_write` -- via `journal._write`, which resolves the name on the
   `ingest` module at call time; `tests/test_ingest.py` substitutes it directly.
-* `chromadb` and `resolve_device` -- resolved from `sys.modules[__package__ +
-  ".ingest"]` at the site that uses them, because the test suite patches
-  `ingest.chromadb.PersistentClient` and `ingest.resolve_device`, not this
-  module's. Resolving the module-local name here would leave those patches dead
-  and the tests would pass while observing nothing.
+* `resolve_device` -- resolved from the `ingest` module at the site that uses
+  it, because the test suite patches `ingest.resolve_device`, not this module's.
+  Resolving the module-local name here would leave that patch dead and the
+  tests would pass while observing nothing. This one is load-bearing.
+* `chromadb` -- routed through the `ingest` module too, but only on principle:
+  `ingest.chromadb` and this module's own `import chromadb` are the same module
+  object, so patching `ingest.chromadb.PersistentClient` would already reach the
+  code here. Belt-and-braces, not load-bearing.
 """
 
 from __future__ import annotations
@@ -45,11 +48,14 @@ INDEX_ID_SCHEME = "oai-sha256-v1"
 def _ingest_module():
     """The `ingest` module, so patches on it keep reaching this module.
 
-    Deliberate indirection. `tests/test_ingest.py` patches
-    `ingest.chromadb.PersistentClient` and `ingest.resolve_device`; the moved
-    call sites must therefore resolve those names on `ingest`, not here.
+    `resolve_device` must be resolved here: the test suite patches
+    `ingest.resolve_device`, and resolving the module-local name would leave that
+    patch dead. Routing `chromadb` through here is belt-and-braces only --
+    `ingest.chromadb` and the module-local `chromadb` are the same object, so
+    patching `ingest.chromadb.PersistentClient` is visible either way. Do not
+    "simplify" the `resolve_device` lookup away; the `chromadb` one is optional.
 
-    The lookup covers both ways the module can be registered. The suite does
+    The module-name lookup covers both entry points. The suite does
     `from ingestion import ingest`, which registers `ingestion.ingest`; the
     production entry point is `python -m ingestion.ingest`, which registers the
     module as `__main__` and never under its package name. Keying only on
