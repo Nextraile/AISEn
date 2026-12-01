@@ -1,8 +1,10 @@
 import json
+import subprocess
 import sys
 import types
 from contextlib import nullcontext
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -2785,3 +2787,89 @@ def test_upsert_index_metadata_only_change_reports_nothing_added(tmp_path):
     # It updated an existing row; it inserted none.
     assert stats["metadata_updated"] == 1
     assert stats["added"] == 0
+
+
+# ---------- `python -m` module resolution ----------
+def test_journal_write_resolves_the_module_under_main(tmp_path):
+    # The CLI registers the ingest module as `__main__`, never under its package
+    # name; every other test reaches it through `from ingestion import ingest`,
+    # so the suite never saw the `KeyError` this guards. A subprocess is needed
+    # because this process already has `ingestion.ingest` in `sys.modules`, and
+    # deleting it here would break the rest of the run.
+    #
+    # Two lookups go through `__main__`, and this one run has to prove both:
+    # `journal._write`, whose snapshot lands on disk, and `index._ingest_module()`,
+    # which `build_index` calls before it stores anything.
+    document = {
+        "title": "Judul",
+        "description": "Abstrak",
+        "creators": ["Penulis"],
+        "url": "https://example.test/1",
+        "oai_identifier": "oai:probe:1",
+        "oai_datestamp": "2026-01-01T00:00:00Z",
+    }
+    data_path = tmp_path / "documents.json"
+    data_path.write_text(json.dumps([document]), encoding="utf-8")
+    db_path = tmp_path / "vector_db"
+    temp_dir = tmp_path / "temp"
+    journal_path = temp_dir / "harvest.jsonl"
+    script = (
+        "import json, sys, types\n"
+        "import ingestion.index as index\n"
+        "import ingestion.journal as journal\n"
+        "sys.modules.pop('ingestion.ingest', None)\n"
+        "STORED = []\n"
+        "class Model:\n"
+        "    def encode(self, texts, **kwargs):\n"
+        "        import numpy\n"
+        "        return numpy.ones((len(texts), 3), dtype='float32')\n"
+        "class Collection:\n"
+        "    metadata = None\n"
+        "    def get(self, **kwargs):\n"
+        "        return {'ids': []}\n"
+        "    def count(self):\n"
+        "        return 1\n"
+        "    def add(self, **kwargs):\n"
+        "        STORED.extend(kwargs['ids'])\n"
+        "class Client:\n"
+        "    def get_collection(self, name):\n"
+        "        return Collection()\n"
+        "    def get_or_create_collection(self, name, metadata=None):\n"
+        "        return Collection()\n"
+        "    def delete_collection(self, name):\n"
+        "        pass\n"
+        # The shape `python -m ingestion.ingest` leaves behind: the module under
+        # `__main__`, the only names the two lookups need.
+        "main = types.ModuleType('__main__')\n"
+        "main._atomic_write = journal._atomic_write\n"
+        "main.chromadb = types.SimpleNamespace(\n"
+        "    PersistentClient=lambda **kwargs: Client(),\n"
+        ")\n"
+        "sys.modules['__main__'] = main\n"
+        # 1. `journal._write` -- the harvest journal snapshot is a real write.
+        "journal._write_harvest_journal_snapshot(\n"
+        f"    [{{'oai_identifier': 'oai:probe:1', 'title': 'Judul'}}], {str(temp_dir)!r},\n"
+        ")\n"
+        # 2. `index._ingest_module()` -- `build_index` first touches it at
+        #    line 428, well before `collection.add`; a reverted lookup raises
+        #    there, so no record is stored and `stored` is empty.
+        "index.build_index(\n"
+        f"    json_path={str(data_path)!r}, db_path={str(db_path)!r},\n"
+        "    model=Model(), client=Client(), fresh=True,\n"
+        f"    temp_dir={str(temp_dir)!r},\n"
+        ")\n"
+        "print(json.dumps(STORED))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert journal_path.read_text(encoding="utf-8") == json.dumps(
+        {"oai_identifier": "oai:probe:1", "title": "Judul", "_identifier": "oai:probe:1"},
+        ensure_ascii=False,
+    ) + "\n"
+    stored = json.loads(result.stdout)
+    assert len(stored) == 1 and stored[0].startswith("record_")
