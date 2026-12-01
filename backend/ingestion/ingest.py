@@ -36,7 +36,7 @@ from typing import Iterable, Iterator, Sequence
 import chromadb
 import numpy as np
 
-from service.app import rank_results
+from service.ranking import rank_results
 from common.log import configure_logging
 from common.config import SETTINGS
 from common.device import resolve_device

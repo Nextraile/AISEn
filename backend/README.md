@@ -665,7 +665,7 @@ pyproject.toml             pytest configuration (pythonpath, testpaths). No
 
 Modules are grouped by role, and the grouping carries one rule: `service/`
 never imports `ingestion/`. The API does not need to harvest, and the ingester
-reuses `service.app.rank_results` rather than the reverse, so the dependency
+reuses `service.ranking.rank_results` rather than the reverse, so the dependency
 only ever points one way.
 
 Compose lives in `docker/`, so its paths are relative to that directory and the
