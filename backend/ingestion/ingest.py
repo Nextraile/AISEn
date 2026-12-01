@@ -148,6 +148,11 @@ def _write_run_summary(
         "records_harvested": counts.get("records"),
         "records_skipped": counts.get("skipped"),
         "documents_indexed": counts.get("documents"),
+        # Rows inserted into the collection by this run. `documents_indexed` is
+        # the collection size, which after an incremental run was mostly already
+        # there; this is what the run actually added. `None` only for the stages
+        # that insert no rows at all (harvest, query).
+        "documents_added": counts.get("added"),
         "target": SETTINGS.ingest_target,
         "model": SETTINGS.model_name,
         # Which device actually encoded this run. `None` when the build was a
@@ -1433,6 +1438,8 @@ def build_index(
         # build that is in fact complete.
         _clear_vectors(cache_path)
         state_path.unlink(missing_ok=True)
+        if stats is not None:
+            stats["added"] = 0
         return document_count
 
     stored = _resumable_stored_ids(
@@ -1443,6 +1450,12 @@ def build_index(
         model_name=model_name,
     )
     todo = [index for index, doc_id in enumerate(ids) if doc_id not in stored]
+    # `todo` is exactly the set of rows this run inserts into the collection, so
+    # it is what `documents_added` reports. Rows served from the vector cache are
+    # still inserted, so this counts them too -- which is why it is not
+    # `len(wanted)`.
+    if stats is not None:
+        stats["added"] = len(todo)
 
     log.info(
         "embedding",
@@ -1474,6 +1487,9 @@ def build_index(
     else:
         _clear_vectors(cache_path)
 
+    # `device` is only known when this run loads the model, so it starts unset:
+    # a caller that passes `model` in (the tests do) leaves it as None.
+    device: str | None = None
     if model is None:
         from sentence_transformers import SentenceTransformer
 
@@ -1521,14 +1537,20 @@ def build_index(
     # Phase 2: insert. Creating the collection is done before the phase is
     # recorded, so a crash between the two reads as "nothing to resume from"
     # rather than as a build whose rows are claimed to exist.
+    collection_metadata = {
+        "hnsw:space": "cosine",
+        "embedding_model": model_name,
+        "id_scheme": INDEX_ID_SCHEME,
+        "corpus_hash": fingerprint,
+    }
+    # Which device created this collection. Only known when this run loaded the
+    # model, and only recorded on the build that creates the collection:
+    # `get_or_create` leaves an existing collection's metadata alone.
+    if device:
+        collection_metadata["build_device"] = device
     collection = client.get_or_create_collection(
         name=SETTINGS.collection_name,
-        metadata={
-            "hnsw:space": "cosine",
-            "embedding_model": model_name,
-            "id_scheme": INDEX_ID_SCHEME,
-            "corpus_hash": fingerprint,
-        },
+        metadata=collection_metadata,
     )
     _write_index_state(
         state_path,
@@ -1634,6 +1656,7 @@ def upsert_index(
     changed: list[tuple[str, str, dict]] = []
     metadata_only: list[tuple[str, dict]] = []
     unchanged = 0
+    added = 0
     for start in range(0, len(prepared), batch_size):
         window = prepared[start : start + batch_size]
         existing = collection.get(
@@ -1648,6 +1671,10 @@ def upsert_index(
             elif previous.get("content_hash") == metadata["content_hash"]:
                 metadata_only.append((record_id, metadata))
             else:
+                # `stored` is the truth for "not there before": `previous`
+                # collapses absent records and present-but-empty metadata.
+                if record_id not in stored:
+                    added += 1
                 changed.append((record_id, document, metadata))
 
     for start in range(0, len(metadata_only), batch_size):
@@ -1700,6 +1727,7 @@ def upsert_index(
             "reembedded": len(changed),
             "metadata_updated": len(metadata_only),
             "unchanged": unchanged,
+            "added": added,
             "documents": collection.count(),
         })
     log.info(
@@ -1709,6 +1737,7 @@ def upsert_index(
             "reembedded": len(changed),
             "metadata_updated": len(metadata_only),
             "unchanged": unchanged,
+            "added": added,
             "documents": collection.count(),
         }},
     )
@@ -1903,6 +1932,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 if "device" in index_stats:
                     counts["device"] = index_stats["device"]
+                counts["added"] = int(index_stats.get("added") or 0)
                 log.info(
                     "stage complete",
                     extra={"extra_data": {
@@ -1930,6 +1960,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 counts["documents_metadata_updated"] = int(
                     upsert_stats.get("metadata_updated") or 0
                 )
+                counts["added"] = int(upsert_stats.get("added") or 0)
                 if "device" in upsert_stats:
                     counts["device"] = upsert_stats["device"]
                 log.info(
@@ -1976,6 +2007,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
                 counts["records_seen"] = int(sync_result["records_seen"])
                 counts["records_added"] = int(sync_result["records_added"])
+                # The rows the accompanying upsert actually inserted, which is
+                # the same definition as every other stage's `added`: a record
+                # already in the collection was updated, not added.
+                counts["added"] = int(upsert_stats.get("added") or 0)
                 counts["records_removed"] = int(sync_result["records_removed"])
                 counts["tombstones"] = int(sync_result["tombstones"])
                 counts["invalid"] = int(sync_result["invalid"])

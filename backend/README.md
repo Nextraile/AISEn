@@ -504,10 +504,13 @@ hang:
   `--index` can recognize the updated corpus without re-embedding every record.
 - **Persisted outcome.** Every *successful* run appends one entry to
   `data/history.json` (append-only JSONL, one line per run) with status, stage,
-  timings, counts, skipped records, and `resume_from`. `/ready` surfaces the last
-  entry, so "did the last ingest work?" does not depend on scrollback from a
-  `--rm` container. A failed run appends nothing and is reported by the final
-  `INGEST FAILED` line.
+  timings, counts, skipped records, `documents_added`, and `resume_from`.
+  `documents_added` is how many rows that run inserted into the collection
+  (`documents_indexed` is the resulting size), so an incremental append is
+  distinguishable from a rebuild that lands on the same total. `/ready` surfaces
+  the last entry, so "did the last ingest work?" does not depend on scrollback
+  from a `--rm` container. A failed run appends nothing and is reported by the
+  final `INGEST FAILED` line.
 - **Request correlation.** Every request gets an `X-Request-ID` (accepted from
   the caller or generated), echoed in the response and in each log line, and
   included in the JSON body of an unexpected `500`.

@@ -375,12 +375,18 @@ the live collection, so this is the endpoint to load before a demo.
     "records_harvested": 47993,
     "records_skipped": 3,
     "documents_indexed": null,
+    "documents_added": null,
     "resume_from": { "records": 200, "scanned": 3811 }
   },
   "oai_sync_failure": null,
   "problems": []
 }
 ```
+
+`last_ingest.documents_added` is the number of rows that run inserted into the
+collection, next to `documents_indexed`, which is the resulting collection size.
+It is `null` for `harvest` and `query`, which insert none, so an incremental
+append is distinguishable from a rebuild that lands on the same total.
 
 The `503` cases, all reported in `problems`:
 

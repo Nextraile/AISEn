@@ -2614,3 +2614,174 @@ def test_run_summary_records_the_device_it_used(tmp_path, monkeypatch):
     ]
     assert first["device"] == "cuda"
     assert second["device"] is None
+
+
+# ---------- ingest history metrics ----------
+def _index_settings(tmp_path, monkeypatch, client, n=3):
+    """A corpus, a fake Chroma client, and a fake model for `main --index`.
+
+    `--index` calls `build_index` without a model, so without the stub it would
+    load the real `SentenceTransformer` and download weights.
+    """
+    import dataclasses
+
+    class FakeTransformer:
+        def __init__(self, name, device=None):
+            pass
+
+        def encode(self, documents, batch_size=64, show_progress_bar=False):
+            return FakeEmbeddings([[1.0, 0.0] for _ in documents])
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    json_path = _write_json(data_dir, n=n)
+    monkeypatch.setattr(
+        ingest,
+        "SETTINGS",
+        dataclasses.replace(
+            ingest.SETTINGS,
+            ingest_json_path=str(json_path),
+            db_path=str(tmp_path / "vector_db"),
+            temp_dir=str(data_dir / "temp"),
+        ),
+    )
+    monkeypatch.setattr(ingest.chromadb, "PersistentClient", lambda path: client)
+    # These tests are about the history counts: no weights, and no torch import.
+    monkeypatch.setattr(ingest, "resolve_device", lambda *a, **k: "cpu")
+    monkeypatch.setitem(
+        sys.modules,
+        "sentence_transformers",
+        types.SimpleNamespace(SentenceTransformer=FakeTransformer),
+    )
+    return json_path, data_dir
+
+
+def test_index_run_records_how_many_rows_it_added(tmp_path, monkeypatch):
+    _, data_dir = _index_settings(tmp_path, monkeypatch, FakeClient())
+
+    assert ingest.main(["--index"]) == 0
+
+    entry = json.loads((data_dir / "history.json").read_text(encoding="utf-8"))
+    # `documents_indexed` is the collection size; `documents_added` is what this
+    # run inserted into it.
+    assert entry["documents_indexed"] == 3
+    assert entry["documents_added"] == 3
+
+
+def test_up_to_date_index_run_records_zero_added(tmp_path, monkeypatch):
+    _, data_dir = _index_settings(tmp_path, monkeypatch, FakeClient())
+
+    assert ingest.main(["--index"]) == 0
+    assert ingest.main(["--index"]) == 0
+
+    first, second = [
+        json.loads(line)
+        for line in (data_dir / "history.json").read_text(encoding="utf-8").splitlines()
+    ]
+    assert first["documents_added"] == 3
+    # The second run lands on the same total without inserting anything.
+    assert second["documents_indexed"] == 3
+    assert second["documents_added"] == 0
+
+
+def test_build_index_records_the_device_that_created_the_collection(
+    tmp_path, monkeypatch
+):
+    json_path = _write_json(tmp_path)
+
+    class RecordingTransformer:
+        def __init__(self, name, device=None):
+            pass
+
+        def encode(self, documents, batch_size=64, show_progress_bar=False):
+            return FakeEmbeddings([[1.0, 0.0] for _ in documents])
+
+    monkeypatch.setattr(ingest, "resolve_device", lambda *a, **k: "cuda")
+    monkeypatch.setitem(
+        sys.modules,
+        "sentence_transformers",
+        types.SimpleNamespace(SentenceTransformer=RecordingTransformer),
+    )
+
+    client = CountingClient()
+    ingest.build_index(
+        json_path=json_path, client=client, temp_dir=tmp_path / "temp"
+    )
+
+    assert client.created_metadata["build_device"] == "cuda"
+
+
+def test_build_index_with_a_passed_in_model_omits_build_device(tmp_path):
+    # `device` is only bound when the build loads the model, so this path used to
+    # be a NameError waiting to happen; it must simply leave the key out.
+    json_path = _write_json(tmp_path)
+    client = CountingClient()
+
+    total = ingest.build_index(
+        json_path=json_path,
+        model=FakeModel(),
+        client=client,
+        temp_dir=tmp_path / "temp",
+    )
+
+    assert total == 3
+    assert "build_device" not in client.created_metadata
+
+
+def test_upsert_index_reports_the_rows_it_inserted(tmp_path):
+    json_path = _write_json(tmp_path, n=2)
+    client = FakeClient()
+    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    data.append({
+        "title": "Judul baru",
+        "creators": ["C"],
+        "description": "abstrak baru",
+        "url": "http://x/new.pdf",
+        "date": "2026",
+        "oai_identifier": "oai:test:new",
+        "oai_datestamp": "2026-11-29",
+    })
+    json_path.write_text(json.dumps(data), encoding="utf-8")
+
+    stats = {}
+    ingest.upsert_index(
+        json_path=json_path, model=FakeModel(), client=client, stats=stats
+    )
+
+    assert stats["updated"] == 1
+    assert stats["added"] == 1
+
+
+def test_upsert_index_unchanged_corpus_reports_nothing_added(tmp_path):
+    json_path = _write_json(tmp_path, n=2)
+    client = FakeClient()
+    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+
+    stats = {}
+    ingest.upsert_index(
+        json_path=json_path, model=FakeModel(), client=client, stats=stats
+    )
+
+    assert stats["unchanged"] == 2
+    assert stats["added"] == 0
+
+
+def test_upsert_index_metadata_only_change_reports_nothing_added(tmp_path):
+    json_path = _write_json(tmp_path, n=1)
+    client = FakeClient()
+    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    data[0]["creators"] = ["Author Baru"]
+    json_path.write_text(json.dumps(data), encoding="utf-8")
+
+    stats = {}
+    ingest.upsert_index(
+        json_path=json_path, model=FakeModel(), client=client, stats=stats
+    )
+
+    # It updated an existing row; it inserted none.
+    assert stats["metadata_updated"] == 1
+    assert stats["added"] == 0

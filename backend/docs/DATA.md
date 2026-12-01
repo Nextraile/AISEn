@@ -161,9 +161,11 @@ title plus the opening of the abstract — not the whole document.
 | `record_hash` | SHA-256 of embedded text and metadata | — | Detects content and metadata changes |
 
 The collection also carries collection-level metadata: `hnsw:space=cosine`,
-`embedding_model`, `id_scheme` (currently `oai-sha256-v1`) and `corpus_hash`.
-These values let ingestion reject an incompatible collection and let the API
-verify that stored vectors match the configured model and metric.
+`embedding_model`, `id_scheme` (currently `oai-sha256-v1`), `corpus_hash` and
+`build_device` (the device that created the collection; absent when the build
+reused a passed-in model). These values let ingestion reject an incompatible
+collection and let the API verify that stored vectors match the configured model
+and metric.
 
 The service tolerates missing display keys (they become `""`) but not a changed
 distance metric: if the collection was not created with `hnsw:space=cosine`,
