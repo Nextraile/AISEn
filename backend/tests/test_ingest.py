@@ -602,6 +602,128 @@ def test_incremental_harvest_merges_updates_additions_and_tombstones(tmp_path):
     assert json.loads(output.read_text(encoding="utf-8")) == merged
 
 
+def test_incremental_harvest_writes_the_journal_before_the_corpus(tmp_path):
+    # A crash between these two writes must leave the journal post-sync and the
+    # corpus pre-sync; the reverse leaves the journal behind the corpus, which a
+    # later --harvest resume would silently undo. Nothing else pins the order.
+    output = _write_existing_documents(
+        tmp_path / "documents.json",
+        [
+            {
+                "title": "Old title",
+                "creators": ["A"],
+                "description": "old abstract",
+                "url": "http://x/update.pdf",
+                "date": "2024",
+                "oai_identifier": "oai:test:update",
+                "oai_datestamp": "2026-11-20",
+            },
+        ],
+    )
+    client = FakeSyncClient([
+        FakeSyncRecord(
+            "oai:test:update",
+            "2026-11-28",
+            make_metadata(
+                "Updated title",
+                "updated abstract " + "a" * 60,
+                creators=["New author"],
+            ),
+        ),
+    ])
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+    temp_dir = tmp_path / "temp"
+    journal_path = ingest.harvest_paths(temp_dir)["journal"]
+
+    order = []
+    original = ingest._atomic_write
+
+    def spy(path, text):
+        path = Path(path)
+        if path == journal_path:
+            order.append("journal")
+        elif path == output:
+            order.append("corpus")
+        original(path, text)
+
+    ingest._atomic_write = spy
+    try:
+        ingest.incremental_harvest(
+            output=output,
+            temp_dir=temp_dir,
+            now=now,
+            sickle_client=client,
+        )
+    finally:
+        ingest._atomic_write = original
+
+    # Both writes happened, journal first.
+    assert order == ["journal", "corpus"], order
+
+
+def test_incremental_harvest_writes_the_journal_before_the_corpus_on_replay(
+    tmp_path,
+):
+    # The replay path (a pending sync from an interrupted run) makes the same
+    # two writes and must keep the same order.
+    output = _write_existing_documents(
+        tmp_path / "documents.json",
+        [
+            {
+                "title": "Old title",
+                "creators": ["A"],
+                "description": "old abstract",
+                "url": "http://x/update.pdf",
+                "date": "2024",
+                "oai_identifier": "oai:test:update",
+                "oai_datestamp": "2026-11-20",
+            },
+        ],
+    )
+    temp_dir = tmp_path / "temp"
+    temp_dir.mkdir()
+    journal_path = ingest.harvest_paths(temp_dir)["journal"]
+    # A pending sync left behind by an interrupted run: the same shape
+    # `incremental_harvest` writes, read back on the next call.
+    updated = {
+        "title": "Updated title",
+        "creators": ["New author"],
+        "description": "updated abstract " + "a" * 60,
+        "url": "http://x/update.pdf",
+        "date": "2024",
+        "oai_identifier": "oai:test:update",
+        "oai_datestamp": "2026-11-28",
+    }
+    pending = {
+        "endpoint": ingest.settings.get().oai_endpoint,
+        "state": {"endpoint": ingest.settings.get().oai_endpoint},
+        "changes": [{"identifier": "oai:test:update", "item": updated}],
+        "result": {"records_seen": 1},
+    }
+    ingest.sync_pending_path(temp_dir).write_text(
+        json.dumps(pending), encoding="utf-8"
+    )
+
+    order = []
+    original = ingest._atomic_write
+
+    def spy(path, text):
+        path = Path(path)
+        if path == journal_path:
+            order.append("journal")
+        elif path == output:
+            order.append("corpus")
+        original(path, text)
+
+    ingest._atomic_write = spy
+    try:
+        ingest.incremental_harvest(output=output, temp_dir=temp_dir)
+    finally:
+        ingest._atomic_write = original
+
+    assert order == ["journal", "corpus"], order
+
+
 def test_incremental_harvest_initial_window_uses_latest_baseline_datestamp(tmp_path):
     output = _write_existing_documents(
         tmp_path / "documents.json",
@@ -2798,8 +2920,9 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
     # deleting it here would break the rest of the run.
     #
     # Two lookups go through `__main__`, and this one run has to prove both:
-    # `journal._write`, whose snapshot lands on disk, and `index._ingest_module()`,
-    # which `build_index` calls before it stores anything.
+    # `journal._write` and `index._ingest_module()`. Each is read from disk, not
+    # from a call log, so a module that resolves but writes the wrong path still
+    # fails.
     document = {
         "title": "Judul",
         "description": "Abstrak",
@@ -2813,6 +2936,7 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
     db_path = tmp_path / "vector_db"
     temp_dir = tmp_path / "temp"
     journal_path = temp_dir / "harvest.jsonl"
+    state_path = temp_dir / "index_state.json"
     script = (
         "import json, sys, types\n"
         "import ingestion.index as index\n"
@@ -2850,9 +2974,9 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
         "journal._write_harvest_journal_snapshot(\n"
         f"    [{{'oai_identifier': 'oai:probe:1', 'title': 'Judul'}}], {str(temp_dir)!r},\n"
         ")\n"
-        # 2. `index._ingest_module()` -- `build_index` first touches it at
-        #    line 428, well before `collection.add`; a reverted lookup raises
-        #    there, so no record is stored and `stored` is empty.
+        # 2. `index._ingest_module()` -- `build_index` touches it first at
+        #    line 428; the run then writes the resume state through
+        #    `journal._write`, so the file on disk proves both sites ran.
         "index.build_index(\n"
         f"    json_path={str(data_path)!r}, db_path={str(db_path)!r},\n"
         "    model=Model(), client=Client(), fresh=True,\n"
