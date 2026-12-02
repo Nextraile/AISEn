@@ -79,7 +79,7 @@ def _write_run_summary(
     path.parent.mkdir(parents=True, exist_ok=True)
     line = json.dumps(payload, ensure_ascii=False) + "\n"
     # Journal-first, fsync per entry: an interrupted append leaves at worst a
-    # torn final line, and `read_history` drops an unparseable one.
+    # torn final line, and `service/app.py`'s `_last_ingest` skips an unparseable one.
     with path.open("a", encoding="utf-8") as handle:
         handle.write(line)
         handle.flush()

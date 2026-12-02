@@ -30,11 +30,12 @@ def _atomic_write(path: Path, text: str) -> None:
 def _write(path: Path, text: str) -> None:
     """Call the ingest module's `_atomic_write` so tests can substitute it.
 
-    Deliberate. `tests/test_ingest.py:374-385` assigns `ingest._atomic_write`
-    directly and asserts on what it observes; resolving the module-local name
-    here would leave that spy dead and the test would pass while observing
-    nothing. Do not "clean this up" into a direct call. Both this module and
-    `harvest.py` route every durable write through it for that reason.
+    Deliberate. `tests/test_ingest.py` assigns `ingest._atomic_write` directly in
+    three place and asserts on observes; resolving module-local name
+    leave spies dead and tests pass while observing
+    nothing. Do not "clean up" into direct call. Every ingestion module
+    persists durable state -- `harvest.py`, `sync.py`, `sync_state.py`,
+    `index.py` and one -- routes write through reason.
 
     The lookup covers both ways the module can be registered. The suite does
     `from ingestion import ingest`, which registers `ingestion.ingest`; the

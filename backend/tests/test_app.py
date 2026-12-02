@@ -113,8 +113,8 @@ def test_threshold_bounds_from_environment_are_used(monkeypatch):
 
 
 def test_n_results_from_environment_is_used(monkeypatch):
-    # `from settings import SETTINGS` binds the object at import time, so
-    # changing os.environ alone is not enough: `settings` must be reloaded too.
+    # `from common.config import SETTINGS` binds the object at import time, so
+    # changing os.environ alone is not enough: the module must be reloaded too.
     # This is the order uvicorn/Compose use when the process really starts.
     import importlib
 
@@ -252,7 +252,7 @@ def test_empty_db_does_not_suggest_lowering_threshold():
 
 
 def test_incomplete_metadata_does_not_error():
-    # Metadata from ingest.py can change or be missing; the response must stay 200.
+    # Metadata `index._index_payload` can be missing key; response must stay 200.
     body = (
         make_client([0.1], metadatas=[{"title": "Hanya judul"}])
         .post("/search", json={"query": "x"})

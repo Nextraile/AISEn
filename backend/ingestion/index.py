@@ -2,10 +2,10 @@
 
 Split out of `ingest.py`. This module owns everything that reads or writes the
 Chroma collection: the stable-ID scheme, the corpus fingerprint, the resume
-state, the vector cache, and the three entry points `build_index`,
-`upsert_index`, and `query_demo`.
+state, the vector cache, and the four entry points `build_index`,
+`upsert_index`, `delete_index_records` and `query_demo`.
 
-Two names are resolved through the `ingest` module on purpose, so a
+Three names are resolved through the `ingest` module on purpose, so a
 `monkeypatch.setattr(ingest, ...)` still reaches the code that moved:
 
 * `_atomic_write` -- via `journal._write`, which resolves the name on the

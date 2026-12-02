@@ -425,7 +425,7 @@ def harvest(
             if len(items) >= target:
                 break
             # Commit when the response that produced the buffered records has
-            # been fully consumed. `_page_cursor` is None for an injected
+            # been fully consumed. `_page_record_count` is None for an injected
             # iterable, so tests fall through to the single flush in `finally`.
             records_in_page = _page_record_count(stream)
             if records_in_page is not None and len(page) >= records_in_page:
