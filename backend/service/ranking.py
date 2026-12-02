@@ -49,7 +49,7 @@ class SearchResponse(BaseModel):
 def metadata_text(metadata: dict | None, key: str) -> str:
     """Read one metadata field as a string, never raising.
 
-    The metadata shape belongs to `ingestion/ingest.py`; a single document missing a key,
+    The metadata shape belongs to `ingestion/index.py` (see `_index_payload`); a single document missing a key,
     or carrying a non-string value, must not turn the whole search into a 500.
     """
     if not metadata:  # None or {} (document stored without metadata)
@@ -63,7 +63,7 @@ def rank_results(
 ) -> list[SearchResult]:
     """Filter by similarity and build the ranked result list.
 
-    Shared with `ingest.query_demo()`, so `--query` reports exactly what
+    Shared with `index.query_demo()`, so `--query` reports exactly what
     POST /search would return.
     """
     results: list[SearchResult] = []

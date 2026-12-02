@@ -84,7 +84,7 @@ LOGGER_CONTENT_WIDTH = max(len(value) for value in LOGGER_VALUES)
 
 # The stamp is `DD-MM-YYYY|HH:MM:SS.mmm` - 23 characters. `strftime` has no
 # `%f`, so the milliseconds come from the record; this constant is only the
-# width, used by the tests and by `watch.py`, which builds the frame by hand.
+# width, used by the tests only; `watch.py` builds its own stamp by hand.
 TIMESTAMP_WIDTH = len("24-11-2026|15:05:58.883")
 
 # Third-party DEBUG lines are background noise during an ingest: 87% of a real

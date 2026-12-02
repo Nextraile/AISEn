@@ -53,7 +53,7 @@ def _last_ingest() -> dict | None:
 
     `data/history.json` is append-only JSONL (one entry per successful run), so
     the answer is the last parseable line. The container mounts `./data`, so
-    this is the same file `ingestion/ingest.py` wrote on the host. A missing
+    this is the same file `ingestion/reporting.py` wrote on the host. A missing
     file just means "no ingest recorded yet", and a torn final line from an
     interrupted append is skipped rather than reported as data.
     """

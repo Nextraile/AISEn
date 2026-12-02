@@ -1,7 +1,7 @@
 """Resolve which device the embedding model runs on.
 
 One function, used by the API and by both model-loading paths in
-`ingestion/ingest.py`, so the two cannot disagree about it. It deliberately does
+`ingestion/index.py`, so the two cannot disagree about it. It deliberately does
 not import `sentence_transformers`: only `torch` is needed to answer the
 question, and tests inject a stand-in so every branch is exercised without a GPU.
 """
