@@ -61,7 +61,7 @@ cd ../frontend
 docker compose up -d --build --wait                       # UI on :3000
 ```
 
-`ingestion/ingest.py` is only in the `tools`-profile image (`INGEST=1`); the serving image
+The `ingestion/` package is only in the `tools`-profile image (`INGEST=1`); the serving image
 does not contain it.
 
 Backend commands fail from the monorepo root: `service/app.py` will not be
@@ -72,7 +72,7 @@ because there is no root `package.json`, and fail from the UNC path
 ## Conventions
 
 - Do not commit secrets or generated data. `backend/.env`, `frontend/.env`, and
-  `backend/data/` are git-ignored; `backend/.env.example` and
+  `backend/data/` holds only the tracked `data/.gitkeep`; `backend/.env.example` and
   `frontend/.env.example` document every variable and are the files to copy from.
 - `frontend/.env` is **not** committed. It holds no secrets, but it is still
   per-checkout configuration (API base URL, request timeout, default threshold,
