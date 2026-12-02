@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from ingestion import harvest as harvest_module
+from ingestion import index as index_module
 from ingestion import sync as sync_module
 from ingestion import (
     ingest, journal, locking, paths, reporting, settings as ingestion_settings,
@@ -1564,7 +1565,7 @@ def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch):
     monkeypatch.setattr(ingestion_settings, "_current", settings)
 
     client = FakeClient()
-    ingest.build_index(
+    index_module.build_index(
         json_path=json_path,
         model=FakeModel(),
         client=client,
@@ -1611,7 +1612,7 @@ def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch):
     assert ingest.main(["--sync"]) == 0
 
     updated_items = json.loads(json_path.read_text(encoding="utf-8"))
-    updated_id = ingest._record_id(updated_items[0])
+    updated_id = index_module._record_id(updated_items[0])
     stored_metadata = client.collection.records[updated_id]["metadata"]
     assert stored_metadata["date"] == "2025"
     assert run_summary["counts"]["documents_metadata_updated"] == 1
@@ -1755,7 +1756,7 @@ def test_build_index_cosine_batches_and_metadata(tmp_path):
     json_path = _write_json(tmp_path)
 
     client = FakeClient()
-    total = ingest.build_index(
+    total = index_module.build_index(
         json_path=json_path, batch_size=2, model=FakeModel(), client=client
     )
 
@@ -1763,7 +1764,7 @@ def test_build_index_cosine_batches_and_metadata(tmp_path):
     assert client.deleted == ingestion_settings.SETTINGS.collection_name
     assert client.created_metadata["hnsw:space"] == "cosine"
     assert client.created_metadata["embedding_model"] == ingestion_settings.SETTINGS.model_name
-    assert client.created_metadata["id_scheme"] == ingest.INDEX_ID_SCHEME
+    assert client.created_metadata["id_scheme"] == index_module.INDEX_ID_SCHEME
     assert client.created_metadata["corpus_hash"]
     assert [len(b["ids"]) for b in client.collection.batches] == [2, 1]
     assert client.collection.batches[0]["metadatas"][0]["creators"] == "A, B"
@@ -1773,7 +1774,7 @@ def test_build_index_cosine_batches_and_metadata(tmp_path):
 def test_build_index_tolerates_missing_collection(tmp_path):
     # First build: deleting a collection that does not exist is not an error.
     client = FakeClient(missing=True)
-    assert ingest.build_index(
+    assert index_module.build_index(
         json_path=_write_json(tmp_path), model=FakeModel(), client=client
     ) == 3
 
@@ -1794,7 +1795,7 @@ def test_build_index_survives_null_creator_in_json(tmp_path):
     json_path.write_text(json.dumps(data), encoding="utf-8")
 
     client = FakeClient()
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
 
     assert client.collection.batches[0]["metadatas"][0]["creators"] == "A"
 
@@ -1803,7 +1804,7 @@ def test_build_index_rejects_empty_json(tmp_path):
     json_path = tmp_path / "clean.json"
     json_path.write_text("[]", encoding="utf-8")
     with pytest.raises(ValueError, match="empty"):
-        ingest.build_index(json_path=json_path, model=FakeModel(), client=FakeClient())
+        index_module.build_index(json_path=json_path, model=FakeModel(), client=FakeClient())
 
 
 class CountingCollection(FakeCollection):
@@ -1884,7 +1885,7 @@ def test_index_resume_skips_rows_already_stored(tmp_path):
     # First run dies after storing 2 of the 4 rows.
     first = CountingClient(fail_after=2)
     with pytest.raises(KeyboardInterrupt):
-        ingest.build_index(
+        index_module.build_index(
             json_path=json_path,
             model=FakeModel(),
             client=first,
@@ -1897,7 +1898,7 @@ def test_index_resume_skips_rows_already_stored(tmp_path):
     # Second run: same corpus, so it continues. The collection survives and only
     # the missing rows are embedded and added.
     model = CountingModel()
-    total = ingest.build_index(
+    total = index_module.build_index(
         json_path=json_path,
         model=model,
         client=CountingClient(collection=first.collection, refuse_delete=True),
@@ -1908,7 +1909,7 @@ def test_index_resume_skips_rows_already_stored(tmp_path):
     assert total == 4
     stored = [i for batch in first.collection.batches for i in batch["ids"]]
     expected = [
-        ingest._record_id(item)
+        index_module._record_id(item)
         for item in json.loads(json_path.read_text(encoding="utf-8"))
     ]
     assert stored == expected
@@ -1933,7 +1934,7 @@ def test_index_resume_after_the_encode_phase(tmp_path):
             return FakeEmbeddings([[1.0, 0.0] for _ in documents])
 
     with pytest.raises(KeyboardInterrupt):
-        ingest.build_index(
+        index_module.build_index(
             json_path=json_path,
             model=DyingModel(),
             client=CountingClient(),
@@ -1949,7 +1950,7 @@ def test_index_resume_after_the_encode_phase(tmp_path):
             return FakeEmbeddings([[1.0, 0.0] for _ in documents])
 
     client = CountingClient()
-    total = ingest.build_index(
+    total = index_module.build_index(
         json_path=json_path,
         model=ResumedModel(),
         client=client,
@@ -1968,7 +1969,7 @@ def test_index_restarts_when_the_corpus_changed(tmp_path):
     temp = tmp_path / "temp"
 
     with pytest.raises(KeyboardInterrupt):
-        ingest.build_index(
+        index_module.build_index(
             json_path=json_path,
             model=FakeModel(),
             client=CountingClient(fail_after=2),
@@ -1980,7 +1981,7 @@ def test_index_restarts_when_the_corpus_changed(tmp_path):
     # a partial collection cannot be topped up.
     _write_json(tmp_path, n=5)
     client = CountingClient()
-    total = ingest.build_index(
+    total = index_module.build_index(
         json_path=json_path, model=FakeModel(), client=client, temp_dir=temp
     )
 
@@ -1996,7 +1997,7 @@ def test_index_restarts_when_the_model_changed(tmp_path, monkeypatch):
     temp = tmp_path / "temp"
 
     with pytest.raises(KeyboardInterrupt):
-        ingest.build_index(
+        index_module.build_index(
             json_path=json_path,
             model=FakeModel(),
             client=CountingClient(fail_after=2),
@@ -2012,7 +2013,7 @@ def test_index_restarts_when_the_model_changed(tmp_path, monkeypatch):
         dataclasses.replace(ingestion_settings.get(), model_name="other/model"),
     )
     client = CountingClient()
-    total = ingest.build_index(
+    total = index_module.build_index(
         json_path=json_path, model=FakeModel(), client=client, temp_dir=temp
     )
 
@@ -2028,7 +2029,7 @@ def test_index_resume_after_an_insert_kill_reuses_the_complete_cache(tmp_path):
     temp = tmp_path / "temp"
 
     with pytest.raises(KeyboardInterrupt):
-        ingest.build_index(
+        index_module.build_index(
             json_path=json_path,
             model=FakeModel(),
             client=CountingClient(fail_after=2),
@@ -2040,7 +2041,7 @@ def test_index_resume_after_an_insert_kill_reuses_the_complete_cache(tmp_path):
     assert (temp / "index_vectors.npy").exists()
 
     model = CountingModel()
-    ingest.build_index(
+    index_module.build_index(
         json_path=json_path,
         model=model,
         client=CountingClient(),
@@ -2057,7 +2058,7 @@ def test_index_fresh_flag_clears_the_state(tmp_path):
     temp = tmp_path / "temp"
 
     with pytest.raises(KeyboardInterrupt):
-        ingest.build_index(
+        index_module.build_index(
             json_path=json_path,
             model=FakeModel(),
             client=CountingClient(fail_after=2),
@@ -2067,7 +2068,7 @@ def test_index_fresh_flag_clears_the_state(tmp_path):
     assert (temp / "index_state.json").exists()
 
     client = CountingClient()
-    ingest.build_index(
+    index_module.build_index(
         json_path=json_path,
         model=FakeModel(),
         client=client,
@@ -2086,7 +2087,7 @@ def test_successful_index_leaves_no_resume_state(tmp_path):
     json_path = _write_json(tmp_path)
     temp = tmp_path / "temp"
 
-    ingest.build_index(
+    index_module.build_index(
         json_path=json_path,
         model=FakeModel(),
         client=CountingClient(),
@@ -2106,7 +2107,7 @@ def test_successful_index_leaves_no_resume_state(tmp_path):
 def test_build_index_skips_an_identical_stable_corpus(tmp_path):
     json_path = _write_json(tmp_path, n=2)
     client = FakeClient()
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
 
     # The first build intentionally deletes/recreates the empty test collection.
     # Reset the observation so this assertion covers only the second invocation.
@@ -2114,7 +2115,7 @@ def test_build_index_skips_an_identical_stable_corpus(tmp_path):
 
     model = CountingModel()
     batches_before = len(client.collection.batches)
-    total = ingest.build_index(
+    total = index_module.build_index(
         json_path=json_path,
         model=model,
         client=client,
@@ -2129,7 +2130,7 @@ def test_build_index_skips_an_identical_stable_corpus(tmp_path):
 def test_upsert_index_updates_only_changed_and_new_records(tmp_path):
     json_path = _write_json(tmp_path, n=3)
     client = FakeClient()
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
     original_ids = list(client.collection.records)
 
     data = json.loads(json_path.read_text(encoding="utf-8"))
@@ -2147,7 +2148,7 @@ def test_upsert_index_updates_only_changed_and_new_records(tmp_path):
 
     model = CountingModel()
     stats = {}
-    updated = ingest.upsert_index(
+    updated = index_module.upsert_index(
         json_path=json_path,
         model=model,
         client=client,
@@ -2175,7 +2176,7 @@ def test_upsert_index_updates_only_changed_and_new_records(tmp_path):
 def test_upsert_index_refreshes_corpus_hash_for_following_full_index(tmp_path):
     json_path = _write_json(tmp_path, n=2)
     client = FakeClient()
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
 
     data = json.loads(json_path.read_text(encoding="utf-8"))
     data[0]["description"] = "abstrak yang telah diperbarui"
@@ -2190,14 +2191,14 @@ def test_upsert_index_refreshes_corpus_hash_for_following_full_index(tmp_path):
     })
     json_path.write_text(json.dumps(data), encoding="utf-8")
 
-    ingest.upsert_index(
+    index_module.upsert_index(
         json_path=json_path,
         model=FakeModel(),
         client=client,
     )
 
-    expected_fingerprint = ingest._corpus_fingerprint([
-        f"{ingest._record_id(item)}:{ingest._index_payload(item)[1]['record_hash']}"
+    expected_fingerprint = index_module._corpus_fingerprint([
+        f"{index_module._record_id(item)}:{index_module._index_payload(item)[1]['record_hash']}"
         for item in data
     ])
     assert client.collection.metadata["corpus_hash"] == expected_fingerprint
@@ -2207,7 +2208,7 @@ def test_upsert_index_refreshes_corpus_hash_for_following_full_index(tmp_path):
     client.deleted = None
     batches_before = len(client.collection.batches)
     model = CountingModel()
-    total = ingest.build_index(
+    total = index_module.build_index(
         json_path=json_path,
         model=model,
         client=client,
@@ -2222,7 +2223,7 @@ def test_upsert_index_refreshes_corpus_hash_for_following_full_index(tmp_path):
 def test_upsert_index_updates_metadata_without_reembedding_text(tmp_path):
     json_path = _write_json(tmp_path, n=1)
     client = FakeClient()
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
     record_id = next(iter(client.collection.records))
 
     data = json.loads(json_path.read_text(encoding="utf-8"))
@@ -2233,7 +2234,7 @@ def test_upsert_index_updates_metadata_without_reembedding_text(tmp_path):
 
     model = CountingModel()
     stats = {}
-    updated = ingest.upsert_index(
+    updated = index_module.upsert_index(
         json_path=json_path,
         model=model,
         client=client,
@@ -2252,11 +2253,11 @@ def test_upsert_index_updates_metadata_without_reembedding_text(tmp_path):
 def test_upsert_index_skips_unchanged_records_without_loading_model(tmp_path):
     json_path = _write_json(tmp_path, n=2)
     client = FakeClient()
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
 
     model = CountingModel()
     stats = {}
-    updated = ingest.upsert_index(
+    updated = index_module.upsert_index(
         json_path=json_path,
         model=model,
         client=client,
@@ -2289,7 +2290,7 @@ def test_upsert_index_requires_an_existing_collection(tmp_path):
         ValueError,
         match="collection does not exist.*run --index",
     ):
-        ingest.upsert_index(
+        index_module.upsert_index(
             json_path=json_path,
             model=FakeModel(),
             client=client,
@@ -2311,7 +2312,7 @@ def test_upsert_index_refuses_legacy_positional_collection(tmp_path):
             return self.collection
 
     with pytest.raises(ValueError, match="positional IDs"):
-        ingest.upsert_index(
+        index_module.upsert_index(
             json_path=json_path,
             model=FakeModel(),
             client=LegacyClient(),
@@ -2324,16 +2325,16 @@ def test_upsert_index_refuses_legacy_positional_collection(tmp_path):
 def test_delete_index_records_removes_only_existing_oai_ids(tmp_path):
     json_path = _write_json(tmp_path, n=2)
     client = FakeClient()
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
 
-    removed = ingest.delete_index_records(
+    removed = index_module.delete_index_records(
         ["oai:test:0", "oai:test:missing"],
         client=client,
     )
 
     assert removed == 1
     assert client.collection.count() == 1
-    assert ingest._record_id(
+    assert index_module._record_id(
         {"oai_identifier": "oai:test:0"}
     ) not in client.collection.records
 
@@ -2343,24 +2344,24 @@ def test_delete_index_records_rejects_a_mismatched_embedding_model():
     client = FakeClient()
     client.collection.metadata = {
         "hnsw:space": "cosine",
-        "id_scheme": ingest.INDEX_ID_SCHEME,
+        "id_scheme": index_module.INDEX_ID_SCHEME,
         "embedding_model": "different-embedding-model",
     }
 
     with pytest.raises(ValueError, match="different embedding model"):
-        ingest.delete_index_records(["oai:test:withdrawn"], client=client)
+        index_module.delete_index_records(["oai:test:withdrawn"], client=client)
 
     assert client.collection.count() == 0
 
 
 def test_record_id_requires_a_stable_identity():
     with pytest.raises(ValueError, match="no OAI identifier or document URL"):
-        ingest._record_id({})
+        index_module._record_id({})
 
-    oai_id = ingest._record_id({"oai_identifier": "oai:test:1"})
-    url_id = ingest._record_id({"url": "https://example.org/paper.pdf"})
+    oai_id = index_module._record_id({"oai_identifier": "oai:test:1"})
+    url_id = index_module._record_id({"url": "https://example.org/paper.pdf"})
     assert oai_id != url_id
-    assert oai_id == ingest._record_id(
+    assert oai_id == index_module._record_id(
         {"oai_identifier": "oai:test:1", "url": "https://example.org/other.pdf"}
     )
 
@@ -2379,7 +2380,7 @@ def test_build_index_rejects_records_without_stable_identity(tmp_path):
     )
 
     with pytest.raises(ValueError, match="no OAI identifier or document URL"):
-        ingest.build_index(
+        index_module.build_index(
             json_path=json_path,
             model=FakeModel(),
             client=FakeClient(),
@@ -2389,12 +2390,12 @@ def test_build_index_rejects_records_without_stable_identity(tmp_path):
 def test_build_index_uses_stable_oai_ids(tmp_path):
     json_path = _write_json(tmp_path, n=2)
     client = FakeClient()
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
 
     stored = list(client.collection.records)
     data = json.loads(json_path.read_text(encoding="utf-8"))
     assert stored == [
-        ingest._record_id(item) for item in data
+        index_module._record_id(item) for item in data
     ]
     assert all(record_id.startswith("record_") for record_id in stored)
     assert (
@@ -2420,7 +2421,7 @@ def test_encode_in_chunks_makes_one_call_per_chunk(tmp_path):
     ]
     model = CountingModel()
 
-    vectors = ingest._encode_in_chunks(model, data, chunk_size=2)
+    vectors = index_module._encode_in_chunks(model, data, chunk_size=2)
 
     assert len(vectors) == 5
     assert [len(call) for call in model.calls] == [2, 2, 1]
@@ -2590,7 +2591,7 @@ class FakeQueryCollection:
 
 
 def test_query_demo_uses_similarity_and_dense_rank():
-    results = ingest.query_demo(
+    results = index_module.query_demo(
         "x",
         min_similarity=0.53,
         model=FakeModel(),
@@ -2602,7 +2603,7 @@ def test_query_demo_uses_similarity_and_dense_rank():
 
 
 def test_query_demo_can_be_empty():
-    results = ingest.query_demo(
+    results = index_module.query_demo(
         "x",
         min_similarity=0.95,
         model=FakeModel(),
@@ -2621,7 +2622,7 @@ def test_query_demo_matches_api_ranking():
         r.model_dump() for r in rank_results(raw["metadatas"][0], raw["distances"][0], 0.53)
     ]
     assert (
-        ingest.query_demo(
+        index_module.query_demo(
             "x", min_similarity=0.53, model=FakeModel(), collection=FakeQueryCollection()
         )
         == expected
@@ -2653,7 +2654,7 @@ def _completed(tmp_path, n=3, mutate=None):
     """A finished build: its JSON, its collection, and a client reopened on it."""
     json_path = _write_json(tmp_path, n=n)
     first = CountingClient()
-    ingest.build_index(
+    index_module.build_index(
         json_path=json_path,
         model=FakeModel(),
         client=first,
@@ -2676,7 +2677,7 @@ def test_unchanged_corpus_does_not_encode_or_insert(tmp_path):
     model = CountingModel()
     original_batches = list(collection.batches)
 
-    total = ingest.build_index(json_path=json_path, model=model, client=client)
+    total = index_module.build_index(json_path=json_path, model=model, client=client)
 
     assert total == 3
     assert model.calls == []
@@ -2688,7 +2689,7 @@ def test_up_to_date_logs_one_line(tmp_path, caplog):
     json_path, _, client = _completed(tmp_path, n=3)
 
     with caplog.at_level("INFO"):
-        ingest.build_index(
+        index_module.build_index(
             json_path=json_path, model=CountingModel(), client=client
         )
 
@@ -2704,7 +2705,7 @@ def test_different_hash_rebuilds_the_collection(tmp_path):
     json_path.write_text(json.dumps(data), encoding="utf-8")
 
     model = CountingModel()
-    ingest.build_index(json_path=json_path, model=model, client=client)
+    index_module.build_index(json_path=json_path, model=model, client=client)
 
     assert client.deleted == ingestion_settings.SETTINGS.collection_name
     assert model.calls  # embedded again
@@ -2721,7 +2722,7 @@ def test_matching_hash_with_wrong_count_rebuilds(tmp_path):
     assert collection.count() == 2
 
     model = CountingModel()
-    ingest.build_index(json_path=json_path, model=model, client=client)
+    index_module.build_index(json_path=json_path, model=model, client=client)
 
     assert client.deleted == ingestion_settings.SETTINGS.collection_name
     assert model.calls
@@ -2734,7 +2735,7 @@ def test_missing_corpus_hash_falls_through(tmp_path):
         collection.metadata.pop("corpus_hash")
 
     json_path, _, client = _completed(tmp_path, n=3, mutate=drop_hash)
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
 
     assert client.deleted == ingestion_settings.SETTINGS.collection_name
 
@@ -2746,7 +2747,7 @@ def test_collection_without_metadata_falls_through(tmp_path):
     collection.metadata = None
     model = CountingModel()
 
-    total = ingest.build_index(
+    total = index_module.build_index(
         json_path=json_path, model=model, client=client, temp_dir=tmp_path / "temp"
     )
 
@@ -2766,7 +2767,7 @@ def test_up_to_date_clears_leftover_resume_state(tmp_path):
     (temp / "index_state.json").write_text("{}", encoding="utf-8")
     (temp / "index_vectors.npy").write_bytes(b"")
 
-    total = ingest.build_index(
+    total = index_module.build_index(
         json_path=json_path, model=FakeModel(), client=client, temp_dir=temp
     )
 
@@ -2792,17 +2793,17 @@ def test_fingerprint_ignores_metadata_that_is_not_embedded(tmp_path):
     def texts(records):
         return [f"{r['title']}. {r['description']}" for r in records]
 
-    assert ingest._corpus_fingerprint(texts(base)) == ingest._corpus_fingerprint(
+    assert index_module._corpus_fingerprint(texts(base)) == index_module._corpus_fingerprint(
         texts(other)
     )
 
 
 def test_fingerprint_tracks_order_and_separators():
     # Two strings that would concatenate to the same bytes must not collide.
-    assert ingest._corpus_fingerprint(["ab", "c"]) != ingest._corpus_fingerprint(
+    assert index_module._corpus_fingerprint(["ab", "c"]) != index_module._corpus_fingerprint(
         ["a", "bc"]
     )
-    assert ingest._corpus_fingerprint(["a", "b"]) != ingest._corpus_fingerprint(
+    assert index_module._corpus_fingerprint(["a", "b"]) != index_module._corpus_fingerprint(
         ["b", "a"]
     )
 
@@ -2845,7 +2846,7 @@ def test_up_to_date_does_not_resolve_a_device(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ingest, "resolve_device", explode)
 
-    assert ingest.build_index(json_path=json_path, client=client) == 3
+    assert index_module.build_index(json_path=json_path, client=client) == 3
 
 
 def test_build_index_loads_the_model_on_the_resolved_device(tmp_path, monkeypatch):
@@ -2868,7 +2869,7 @@ def test_build_index_loads_the_model_on_the_resolved_device(tmp_path, monkeypatc
     )
 
     stats = {}
-    total = ingest.build_index(
+    total = index_module.build_index(
         json_path=json_path,
         client=CountingClient(),
         temp_dir=tmp_path / "temp",
@@ -3004,7 +3005,7 @@ def test_build_index_records_the_device_that_created_the_collection(
     )
 
     client = CountingClient()
-    ingest.build_index(
+    index_module.build_index(
         json_path=json_path, client=client, temp_dir=tmp_path / "temp"
     )
 
@@ -3017,7 +3018,7 @@ def test_build_index_with_a_passed_in_model_omits_build_device(tmp_path):
     json_path = _write_json(tmp_path)
     client = CountingClient()
 
-    total = ingest.build_index(
+    total = index_module.build_index(
         json_path=json_path,
         model=FakeModel(),
         client=client,
@@ -3031,7 +3032,7 @@ def test_build_index_with_a_passed_in_model_omits_build_device(tmp_path):
 def test_upsert_index_reports_the_rows_it_inserted(tmp_path):
     json_path = _write_json(tmp_path, n=2)
     client = FakeClient()
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
 
     data = json.loads(json_path.read_text(encoding="utf-8"))
     data.append({
@@ -3046,7 +3047,7 @@ def test_upsert_index_reports_the_rows_it_inserted(tmp_path):
     json_path.write_text(json.dumps(data), encoding="utf-8")
 
     stats = {}
-    ingest.upsert_index(
+    index_module.upsert_index(
         json_path=json_path, model=FakeModel(), client=client, stats=stats
     )
 
@@ -3057,10 +3058,10 @@ def test_upsert_index_reports_the_rows_it_inserted(tmp_path):
 def test_upsert_index_unchanged_corpus_reports_nothing_added(tmp_path):
     json_path = _write_json(tmp_path, n=2)
     client = FakeClient()
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
 
     stats = {}
-    ingest.upsert_index(
+    index_module.upsert_index(
         json_path=json_path, model=FakeModel(), client=client, stats=stats
     )
 
@@ -3071,14 +3072,14 @@ def test_upsert_index_unchanged_corpus_reports_nothing_added(tmp_path):
 def test_upsert_index_metadata_only_change_reports_nothing_added(tmp_path):
     json_path = _write_json(tmp_path, n=1)
     client = FakeClient()
-    ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
+    index_module.build_index(json_path=json_path, model=FakeModel(), client=client)
 
     data = json.loads(json_path.read_text(encoding="utf-8"))
     data[0]["creators"] = ["Author Baru"]
     json_path.write_text(json.dumps(data), encoding="utf-8")
 
     stats = {}
-    ingest.upsert_index(
+    index_module.upsert_index(
         json_path=json_path, model=FakeModel(), client=client, stats=stats
     )
 
