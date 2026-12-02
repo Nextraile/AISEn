@@ -304,7 +304,7 @@ def _harvest_settings(tmp_path, monkeypatch):
     import dataclasses
 
     settings = dataclasses.replace(
-        ingest.SETTINGS,
+        ingestion_settings.SETTINGS,
         ingest_json_path=str(tmp_path / "clean.json"),
         temp_dir=str(tmp_path / "temp"),
     )
@@ -1068,7 +1068,7 @@ def test_incremental_harvest_reuses_overlapping_date_window(tmp_path):
     temp.mkdir()
     (temp / "oai_sync_state.json").write_text(
         json.dumps({
-            "endpoint": ingest.SETTINGS.oai_endpoint,
+            "endpoint": ingestion_settings.SETTINGS.oai_endpoint,
             "granularity": "YYYY-MM-DD",
             "last_until": "2026-11-27",
         }),
@@ -1346,7 +1346,7 @@ def test_successful_sync_clears_previous_oai_failure_marker(tmp_path, monkeypatc
         "incremental_harvest",
         lambda **kwargs: {
             "state": {
-                "endpoint": ingest.SETTINGS.oai_endpoint,
+                "endpoint": ingestion_settings.SETTINGS.oai_endpoint,
                 "granularity": "YYYY-MM-DD",
                 "last_until": "2026-11-29",
             },
@@ -1403,7 +1403,7 @@ def test_main_sync_refuses_per_run_corpus_or_database_overrides(
 
     data_dir = tmp_path / "configured"
     settings = dataclasses.replace(
-        ingest.SETTINGS,
+        ingestion_settings.SETTINGS,
         ingest_json_path=str(data_dir / "documents.json"),
         db_path=str(data_dir / "vector_db"),
         temp_dir=str(data_dir / "temp"),
@@ -1437,7 +1437,7 @@ def test_main_all_resets_incremental_sync_state_after_harvest_and_index(
     data_dir = tmp_path / "data"
     temp_dir = data_dir / "temp"
     settings = dataclasses.replace(
-        ingest.SETTINGS,
+        ingestion_settings.SETTINGS,
         ingest_json_path=str(data_dir / "documents.json"),
         temp_dir=str(temp_dir),
     )
@@ -1475,7 +1475,7 @@ def test_main_all_resets_incremental_sync_state_after_harvest_and_index(
 def test_main_sync_commits_checkpoint_after_chroma_changes(tmp_path, monkeypatch, caplog):
     events = []
     sync_state = {
-        "endpoint": ingest.SETTINGS.oai_endpoint,
+        "endpoint": ingestion_settings.SETTINGS.oai_endpoint,
         "granularity": "YYYY-MM-DD",
         "last_until": "2026-11-29",
     }
@@ -1552,7 +1552,7 @@ def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch):
     json_path = _write_json(data_dir, n=2)
     db_path = tmp_path / "vector_db"
     settings = dataclasses.replace(
-        ingest.SETTINGS,
+        ingestion_settings.SETTINGS,
         ingest_json_path=str(json_path),
         db_path=str(db_path),
         temp_dir=str(data_dir / "temp"),
@@ -1621,7 +1621,7 @@ def test_incremental_sync_state_is_saved_only_on_explicit_commit(tmp_path):
     assert not path.exists()
 
     state = {
-        "endpoint": ingest.SETTINGS.oai_endpoint,
+        "endpoint": ingestion_settings.SETTINGS.oai_endpoint,
         "granularity": "YYYY-MM-DD",
         "last_until": "2026-11-29",
     }
@@ -1756,9 +1756,9 @@ def test_build_index_cosine_batches_and_metadata(tmp_path):
     )
 
     assert total == 3
-    assert client.deleted == ingest.SETTINGS.collection_name
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
     assert client.created_metadata["hnsw:space"] == "cosine"
-    assert client.created_metadata["embedding_model"] == ingest.SETTINGS.model_name
+    assert client.created_metadata["embedding_model"] == ingestion_settings.SETTINGS.model_name
     assert client.created_metadata["id_scheme"] == ingest.INDEX_ID_SCHEME
     assert client.created_metadata["corpus_hash"]
     assert [len(b["ids"]) for b in client.collection.batches] == [2, 1]
@@ -1887,7 +1887,7 @@ def test_index_resume_skips_rows_already_stored(tmp_path):
             batch_size=2,
             temp_dir=temp,
         )
-    assert first.deleted == ingest.SETTINGS.collection_name
+    assert first.deleted == ingestion_settings.SETTINGS.collection_name
     assert first.collection.count() == 2
 
     # Second run: same corpus, so it continues. The collection survives and only
@@ -1981,7 +1981,7 @@ def test_index_restarts_when_the_corpus_changed(tmp_path):
     )
 
     assert total == 5
-    assert client.deleted == ingest.SETTINGS.collection_name
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
     assert [len(b["ids"]) for b in client.collection.batches] == [5]
 
 
@@ -2013,7 +2013,7 @@ def test_index_restarts_when_the_model_changed(tmp_path, monkeypatch):
     )
 
     assert total == 4
-    assert client.deleted == ingest.SETTINGS.collection_name
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
 
 
 def test_index_resume_after_an_insert_kill_reuses_the_complete_cache(tmp_path):
@@ -2071,7 +2071,7 @@ def test_index_fresh_flag_clears_the_state(tmp_path):
         temp_dir=temp,
     )
 
-    assert client.deleted == ingest.SETTINGS.collection_name
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
     # The marker and the cache are gone once the build finishes, so a later run
     # cannot resume against a build that already completed.
     assert not (temp / "index_state.json").exists()
@@ -2302,7 +2302,7 @@ def test_upsert_index_refuses_legacy_positional_collection(tmp_path):
         def get_collection(self, name):
             self.collection.metadata = {
                 "hnsw:space": "cosine",
-                "embedding_model": ingest.SETTINGS.model_name,
+                "embedding_model": ingestion_settings.SETTINGS.model_name,
             }
             return self.collection
 
@@ -2702,7 +2702,7 @@ def test_different_hash_rebuilds_the_collection(tmp_path):
     model = CountingModel()
     ingest.build_index(json_path=json_path, model=model, client=client)
 
-    assert client.deleted == ingest.SETTINGS.collection_name
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
     assert model.calls  # embedded again
     assert [len(b["ids"]) for b in collection.batches[before:]] == [3]
 
@@ -2719,7 +2719,7 @@ def test_matching_hash_with_wrong_count_rebuilds(tmp_path):
     model = CountingModel()
     ingest.build_index(json_path=json_path, model=model, client=client)
 
-    assert client.deleted == ingest.SETTINGS.collection_name
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
     assert model.calls
     assert collection.batches[before:]
 
@@ -2732,7 +2732,7 @@ def test_missing_corpus_hash_falls_through(tmp_path):
     json_path, _, client = _completed(tmp_path, n=3, mutate=drop_hash)
     ingest.build_index(json_path=json_path, model=FakeModel(), client=client)
 
-    assert client.deleted == ingest.SETTINGS.collection_name
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
 
 
 def test_collection_without_metadata_falls_through(tmp_path):
@@ -2749,7 +2749,7 @@ def test_collection_without_metadata_falls_through(tmp_path):
     # The fake collection appends instead of replacing, so its row count grows;
     # what matters is that `None` metadata did not raise and was not a match.
     assert total > 0
-    assert client.deleted == ingest.SETTINGS.collection_name
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
     assert model.calls  # rebuilt instead of taken as up to date
 
 
