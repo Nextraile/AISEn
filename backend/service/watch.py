@@ -138,6 +138,15 @@ def _observe_sync_failure(
         # keep the last known signature and stay quiet.
         return previous_signature
 
+    if isinstance(failure, dict) and failure.get("status") == "unknown":
+        # `app.py` synthesises this dict when the marker file exists but cannot
+        # be read or parsed, and its `error` carries whichever underlying
+        # `OSError` text occurred. That is absence of information, not an
+        # observation of a blockage, and the varying text would otherwise read
+        # as a fresh blocked record (and later as its clearing). Treat it like
+        # the `UNKNOWN` sentinel above.
+        return previous_signature
+
     signature = _failure_signature(failure)
     if signature == previous_signature:
         return previous_signature
