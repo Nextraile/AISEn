@@ -3187,24 +3187,34 @@ def test_cli_entry_point_runs_under_python_dash_m():
     # The run is done in-process with `runpy._run_module_as_main`, the same helper
     # CPython's `-m` invokes, so `__main__` is the ingest module itself and
     # `ingestion.ingest` is absent from `sys.modules` -- exactly the shape that
-    # broke. `runpy.run_module` is not used: it restores `sys.modules["__main__"]`
-    # on exit, hiding the very state under test. `--help` would also pass without
+    # broke. `runpy.run_module` is not used: it does not register the module under
+    # `__main__` at all unless `alter_sys=True`, so it cannot reproduce `-m`
+    # registration either way. `--help` would also pass without
     # the fallback, because argparse exits before any stage touches it; the two
     # lookups are the load-bearing part, exercised below without network, Chroma
     # or the model.
     script = (
-        "import sys, tempfile, pathlib, runpy\n"
+        "import sys, types, tempfile, pathlib, shutil, runpy\n"
         "sys.argv = ['ingestion.ingest']\n"
         "try:\n"
         "    runpy._run_module_as_main('ingestion.ingest', alter_argv=False)\n"
         "except SystemExit:\n"
         "    pass\n"
         "assert 'ingestion.ingest' not in sys.modules\n"
+        "# Precondition for the lookups below: registered as `__main__` only.\n"
         "from ingestion import journal, index\n"
-        "path = pathlib.Path(tempfile.mkdtemp()) / 'probe.json'\n"
-        "journal._write(path, 'hi')\n"
-        "assert path.read_text() == 'hi'\n"
-        "assert index._ingest_module() is sys.modules['__main__']\n"
+        "tmpdir = pathlib.Path(tempfile.mkdtemp())\n"
+        "try:\n"
+        "    path = tmpdir / 'probe.json'\n"
+        "    journal._write(path, 'hi')\n"
+        "    assert path.read_text() == 'hi'\n"
+        "    fake = types.ModuleType('ingestion.ingest')\n"
+        "    sys.modules['ingestion.ingest'] = fake\n"
+        "    assert index._ingest_module() is fake\n"
+        "    del sys.modules['ingestion.ingest']\n"
+        "    assert index._ingest_module() is sys.modules['__main__']\n"
+        "finally:\n"
+        "    shutil.rmtree(tmpdir, ignore_errors=True)\n"
         "print('ok')\n"
     )
     result = subprocess.run(
