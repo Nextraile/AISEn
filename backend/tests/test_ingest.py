@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from ingestion import harvest as harvest_module
 from ingestion import ingest, settings as ingestion_settings
 
 
@@ -267,6 +268,147 @@ def test_harvest_fresh_flag_discards_the_journal(tmp_path):
     assert [item["title"] for item in items] == ["Baru"]
     output = json.loads((tmp_path / "clean.json").read_text(encoding="utf-8"))
     assert [item["title"] for item in output] == ["Baru"]
+
+
+def _write_journal_lines(temp_dir, items):
+    """Write journal lines the way `commit_page` does, identifier included."""
+    journal = ingest.harvest_paths(temp_dir)["journal"]
+    journal.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for item in items:
+        payload = dict(item)
+        payload["_identifier"] = item["oai_identifier"]
+        lines.append(json.dumps(payload, ensure_ascii=False))
+    journal.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+    return journal
+
+
+def _corpus_item(title, identifier):
+    return {
+        "title": title,
+        "creators": ["A"],
+        "description": "a" * 60,
+        "url": "http://x/1.pdf",
+        "date": "2024",
+        "oai_identifier": identifier,
+        "oai_datestamp": "2026-11-20",
+    }
+
+
+def _harvest_settings(tmp_path, monkeypatch):
+    """Point the harvest's output and temp dir at `tmp_path`, as production does.
+
+    `harvest_paths` falls back to the configured temp dir, and the pending-sync
+    check reads it too, so both must name the same sandbox directory.
+    """
+    import dataclasses
+
+    settings = dataclasses.replace(
+        ingest.SETTINGS,
+        ingest_json_path=str(tmp_path / "clean.json"),
+        temp_dir=str(tmp_path / "temp"),
+    )
+    monkeypatch.setattr(ingestion_settings, "_current", settings)
+    return settings
+
+
+def _pending_sync(settings, items):
+    path = ingest.sync_pending_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({
+            "endpoint": settings.oai_endpoint,
+            "changes": [
+                {"identifier": item["oai_identifier"], "item": item} for item in items
+            ],
+        }),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_harvest_does_not_resume_a_journal_an_interrupted_sync_left_stale(
+    tmp_path, monkeypatch
+):
+    # A --sync that died after rewriting the journal but before rewriting
+    # documents.json leaves the journal post-sync and the corpus pre-sync. The
+    # journal now lists a record the sync had withdrawn, so resuming from it
+    # would hand that record straight back to the corpus.
+    settings = _harvest_settings(tmp_path, monkeypatch)
+    withdrawn = _corpus_item("Withdrawn", "oai:test:delete")
+    _write_existing_documents(
+        tmp_path / "clean.json", [_corpus_item("Kept", "oai:test:kept")]
+    )
+    _write_journal_lines(
+        tmp_path / "temp",
+        [_corpus_item("Kept", "oai:test:kept"), withdrawn],
+    )
+    _pending_sync(settings, [withdrawn])
+    ingest.harvest_paths()["state"].write_text(
+        json.dumps({"next_token": "offset=100", "scanned": 2}), encoding="utf-8"
+    )
+
+    items = harvest_into(
+        tmp_path,
+        target=10,
+        records=[FakeRecord(make_metadata("New", "a" * 60), identifier="oai:test:new")],
+    )
+
+    # The withdrawn record never reaches the corpus, and the pending sync
+    # survives so --sync can still replay it.
+    assert [item["oai_identifier"] for item in items] == [
+        "oai:test:kept",
+        "oai:test:new",
+    ]
+    output = json.loads((tmp_path / "clean.json").read_text(encoding="utf-8"))
+    assert [item["oai_identifier"] for item in output] == [
+        "oai:test:kept",
+        "oai:test:new",
+    ]
+    assert ingest.sync_pending_path().exists()
+
+
+def test_harvest_ignoring_a_stale_journal_keeps_the_cursor(tmp_path, monkeypatch):
+    # Refetching the list from the top is expensive, so the rebuild keeps the
+    # cursor: only the journal is replaced, not the resume point.
+    settings = _harvest_settings(tmp_path, monkeypatch)
+    withdrawn = _corpus_item("Withdrawn", "oai:test:delete")
+    _write_existing_documents(tmp_path / "clean.json", [])
+    _write_journal_lines(tmp_path / "temp", [withdrawn])
+    _pending_sync(settings, [withdrawn])
+    ingest.harvest_paths()["state"].write_text(
+        json.dumps({"next_token": "offset=100", "scanned": 2}), encoding="utf-8"
+    )
+
+    current = []
+
+    def records_for(endpoint, token=None):
+        current.append(token)
+        return iter([])
+
+    monkeypatch.setattr(harvest_module, "_default_records", records_for)
+    harvest_into(tmp_path, target=10)
+
+    assert current == ["offset=100"]
+
+
+def test_harvest_still_resumes_when_no_sync_is_pending(tmp_path, monkeypatch):
+    # Without a pending sync the journal is authoritative, so the resumed
+    # record stays: nothing recorded that it was withdrawn.
+    _harvest_settings(tmp_path, monkeypatch)
+    _write_existing_documents(tmp_path / "clean.json", [])
+    _write_journal_lines(tmp_path / "temp", [_corpus_item("Kept", "oai:test:kept")])
+
+    items = harvest_into(
+        tmp_path,
+        target=10,
+        records=[FakeRecord(make_metadata("New", "a" * 60), identifier="oai:test:new")],
+    )
+
+    assert [item["oai_identifier"] for item in items] == [
+        "oai:test:kept",
+        "oai:test:new",
+    ]
 
 
 def test_harvest_survives_a_torn_journal_line(tmp_path):

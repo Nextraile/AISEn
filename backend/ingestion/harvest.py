@@ -14,7 +14,7 @@ from typing import Iterable
 
 from . import settings
 from .journal import _load_harvest_state, _read_journal, _write
-from .paths import harvest_paths
+from .paths import harvest_paths, sync_pending_path
 from .reporting import _utc_now
 
 log = logging.getLogger("aisen.ingest")
@@ -133,6 +133,34 @@ def _resume_snapshot() -> dict | None:
 _OAI_NS = "{http://www.openarchives.org/OAI/2.0/}"
 
 
+def _rebuild_journal_from_corpus(out: Path, journal: Path) -> int:
+    """Replace the journal with the corpus `documents.json` already holds.
+
+    The corpus is the last committed state, so rebuilding from it drops any
+    record a sync withdrew and restores any it updated. A missing or unreadable
+    corpus is not a reason to stop: the harvest re-creates the output anyway,
+    and silently keeping the stale journal would be the worse outcome. Returns
+    the number of records written, so the caller can say whether it acted.
+    """
+    try:
+        items = json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        items = []
+    if not isinstance(items, list):
+        items = []
+    known = [
+        item for item in items
+        if isinstance(item, dict) and str(item.get("oai_identifier") or "").strip()
+    ]
+    lines = []
+    for item in known:
+        payload = dict(item)
+        payload["_identifier"] = str(item["oai_identifier"]).strip()
+        lines.append(json.dumps(payload, ensure_ascii=False))
+    _write(journal, "".join(line + "\n" for line in lines))
+    return len(known)
+
+
 def _page_cursor(stream) -> str | None:
     """The resumption token that names the page currently being consumed.
 
@@ -216,6 +244,23 @@ def harvest(
             log.info(
                 "harvest journal discarded",
                 extra={"extra_data": {"records": len(discarded)}},
+            )
+
+    # A sync that died between its journal rewrite and its documents.json write
+    # leaves the journal post-sync and the corpus pre-sync. Resuming from that
+    # journal would restore records the sync had just withdrawn, so the journal
+    # is rebuilt from the corpus instead. The cursor is kept: the corpus and the
+    # journal disagree only past the window sync already scanned, so re-fetching
+    # from the top would be wasted work.
+    if not fresh and sync_pending_path(temp_dir).exists():
+        rebuilt = _rebuild_journal_from_corpus(out, journal)
+        if rebuilt:
+            log.info(
+                "harvest journal rebuilt from corpus",
+                extra={"extra_data": {
+                    "reason": "oai_sync_pending.json",
+                    "records": rebuilt,
+                }},
             )
 
     items, seen = _read_journal(journal)
