@@ -105,6 +105,36 @@ def test_unparseable_ready_body_does_not_clear_known_sync_failure(monkeypatch):
     assert len(messages) == 1
 
 
+def test_unreachable_ready_does_not_clear_known_sync_failure(monkeypatch):
+    messages = []
+    monkeypatch.setattr(watch, "notify", messages.append)
+    failure = {
+        "status": "blocked",
+        "kind": "oai_record",
+        "error_type": "OAIRecordError",
+        "error": "OAI_RECORD_BLOCKED: broken source record",
+    }
+    signature = watch._observe_sync_failure(failure, None)
+    assert signature is not None
+    assert len(messages) == 1
+
+    # A timeout, refused connection or DNS failure means the API could not be
+    # reached at all, so nothing is known about the blocked record. It must not
+    # be reported as "blockage cleared" when the operator relies on it most.
+    def raise_timeout(*args, **kwargs):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(watch.urllib.request, "urlopen", raise_timeout)
+
+    healthy, detail, reported = watch.probe()
+    assert healthy is False
+    assert detail == "error=TimeoutError: timed out"
+    assert reported is watch.UNKNOWN
+
+    assert watch._observe_sync_failure(reported, signature) == signature
+    assert len(messages) == 1
+
+
 def test_parsed_ready_body_without_failure_keys_still_clears(monkeypatch):
     messages = []
     monkeypatch.setattr(watch, "notify", messages.append)

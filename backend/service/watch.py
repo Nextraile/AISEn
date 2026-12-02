@@ -96,7 +96,7 @@ def probe() -> tuple[bool, str, dict | object | None]:
             payload.get("oai_sync_failure"),
         )
     except Exception as error:  # noqa: BLE001 - unreachable/timeout all mean unhealthy
-        return False, f"error={type(error).__name__}: {error}", None
+        return False, f"error={type(error).__name__}: {error}", UNKNOWN
 
 
 def notify(message: str) -> None:
