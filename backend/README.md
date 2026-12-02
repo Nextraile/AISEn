@@ -137,7 +137,7 @@ docker run --rm -v aisen_model_cache:/model-cache busybox chown -R "$(id -u):$(i
 
 ### Ingesting without installing Python on the host
 
-The serving image does not contain `ingestion/` package. A second Compose service,
+The serving image does not contain the `ingestion/` package. A second Compose service,
 `tools`, builds the same Dockerfile with `INGEST=1` — so the heavy torch layer is
 reused rather than downloaded twice — and runs the script with the repository
 mounted:
@@ -487,7 +487,7 @@ hang:
   libraries log through the same handler; their DEBUG chatter is indented so it
   reads as background. Use `LOG_FORMAT=json` when a collector is reading, not a
   person.
-- **One writer.** `ingest.py` takes `flock` through `locking.ingest_lock` on `data/temp/.ingest.lock`; a second
+- **One writer.** `ingest.py` takes the `flock` through `locking.ingest_lock` on `data/temp/.ingest.lock`; a second
   run exits immediately with `another ingest is already running (pid …)`
   instead of interleaving a delete with the other run's inserts.
 - **Resumable stages.** Both long stages keep their progress under `data/temp/`
@@ -541,7 +541,7 @@ Two facts invert the usual intuition, so start there:
   threshold already decides relevance, so a smaller candidate pool changes *what
   is shown* far less than it changes *how much work each request does*.
 - **`EMBED_*`, `INSERT_BATCH_SIZE` and `PROGRESS_EVERY` are ingest-only.** They
-  change the memory peak and log volume `ingestion/` package and have zero
+  change the memory peak and log volume of the `ingestion/` package and have zero
   effect on the serving container. Lowering them does not make the API cheaper.
 
 ### Fixed costs — no setting reduces these
@@ -648,11 +648,11 @@ service/
 ingestion/
   harvest.py               OAI-PMH harvesting and resumable record checkpoints
   index.py                 Chroma collection build, full rebuild and upsert
-  ingest.py                the only ingestion path: OAI-PMH -> JSON -> embeddings -> Chroma
-  journal.py               structured run accounting written to history.json
+  ingest.py                CLI: build_parser, main, and stage sequencing
+  journal.py               _atomic_write and harvest journal snapshot
   locking.py               ingest_lock: single-writer flock guard for the CLI
   paths.py                 resolved filesystem paths derived from the settings
-  reporting.py             per-run summaries and progress reporting helpers
+  reporting.py             timestamps, durations, and per-run history entry
   settings.py              ingestion-specific option and environment handling
   sync.py                  incremental OAI-PMH update and deletion application
   sync_state.py            persisted sync cursor, pending changes and failures
