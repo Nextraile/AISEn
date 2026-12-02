@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ingestion import harvest as harvest_module
-from ingestion import ingest, settings as ingestion_settings
+from ingestion import ingest, paths, settings as ingestion_settings
 
 
 class FakeRecord:
@@ -84,7 +84,7 @@ def test_harvest_journal_preserves_oai_datestamp(tmp_path):
 
     items = harvest_into(tmp_path, target=10, records=records)
     journal_items, _ = ingest._read_journal(
-        ingest.harvest_paths(tmp_path / "temp")["journal"]
+        paths.harvest_paths(tmp_path / "temp")["journal"]
     )
 
     assert items[0]["oai_datestamp"] == "2026-11-28"
@@ -272,7 +272,7 @@ def test_harvest_fresh_flag_discards_the_journal(tmp_path):
 
 def _write_journal_lines(temp_dir, items):
     """Write journal lines the way `commit_page` does, identifier included."""
-    journal = ingest.harvest_paths(temp_dir)["journal"]
+    journal = paths.harvest_paths(temp_dir)["journal"]
     journal.parent.mkdir(parents=True, exist_ok=True)
     lines = []
     for item in items:
@@ -313,7 +313,7 @@ def _harvest_settings(tmp_path, monkeypatch):
 
 
 def _pending_sync(settings, items):
-    path = ingest.sync_pending_path()
+    path = paths.sync_pending_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps({
@@ -344,7 +344,7 @@ def test_harvest_does_not_resume_a_journal_an_interrupted_sync_left_stale(
         [_corpus_item("Kept", "oai:test:kept"), withdrawn],
     )
     _pending_sync(settings, [withdrawn])
-    ingest.harvest_paths()["state"].write_text(
+    paths.harvest_paths()["state"].write_text(
         json.dumps({"next_token": "offset=100", "scanned": 2}), encoding="utf-8"
     )
 
@@ -365,7 +365,7 @@ def test_harvest_does_not_resume_a_journal_an_interrupted_sync_left_stale(
         "oai:test:kept",
         "oai:test:new",
     ]
-    assert ingest.sync_pending_path().exists()
+    assert paths.sync_pending_path().exists()
 
 
 def test_harvest_warns_when_the_rebuild_discards_an_unreadable_corpus(
@@ -406,7 +406,7 @@ def test_harvest_ignoring_a_stale_journal_keeps_the_cursor(tmp_path, monkeypatch
     _write_existing_documents(tmp_path / "clean.json", [])
     _write_journal_lines(tmp_path / "temp", [withdrawn])
     _pending_sync(settings, [withdrawn])
-    ingest.harvest_paths()["state"].write_text(
+    paths.harvest_paths()["state"].write_text(
         json.dumps({"next_token": "offset=100", "scanned": 2}), encoding="utf-8"
     )
 
@@ -762,7 +762,7 @@ def test_incremental_harvest_merges_updates_additions_and_tombstones(tmp_path):
 
     # A later --harvest must reconstruct the current synced corpus, not the
     # pre-sync records from an older append-only journal.
-    journal_items, _ = ingest._read_journal(ingest.harvest_paths(temp_dir)["journal"])
+    journal_items, _ = ingest._read_journal(paths.harvest_paths(temp_dir)["journal"])
     assert journal_items == merged
     harvested = ingest.harvest(
         target=len(merged),
@@ -805,7 +805,7 @@ def test_incremental_harvest_writes_the_journal_before_the_corpus(tmp_path):
     ])
     now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
     temp_dir = tmp_path / "temp"
-    journal_path = ingest.harvest_paths(temp_dir)["journal"]
+    journal_path = paths.harvest_paths(temp_dir)["journal"]
 
     order = []
     original = ingest._atomic_write
@@ -854,7 +854,7 @@ def test_incremental_harvest_writes_the_journal_before_the_corpus_on_replay(
     )
     temp_dir = tmp_path / "temp"
     temp_dir.mkdir()
-    journal_path = ingest.harvest_paths(temp_dir)["journal"]
+    journal_path = paths.harvest_paths(temp_dir)["journal"]
     # A pending sync left behind by an interrupted run: the same shape
     # `incremental_harvest` writes, read back on the next call.
     updated = {
@@ -872,7 +872,7 @@ def test_incremental_harvest_writes_the_journal_before_the_corpus_on_replay(
         "changes": [{"identifier": "oai:test:update", "item": updated}],
         "result": {"records_seen": 1},
     }
-    ingest.sync_pending_path(temp_dir).write_text(
+    paths.sync_pending_path(temp_dir).write_text(
         json.dumps(pending), encoding="utf-8"
     )
 
@@ -1149,7 +1149,7 @@ def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path
         now=now,
         sickle_client=client,
     )
-    pending_path = ingest.sync_pending_path(tmp_path / "temp")
+    pending_path = paths.sync_pending_path(tmp_path / "temp")
     assert pending_path.exists()
     assert first["deleted_identifiers"] == ["oai:test:delete"]
 
@@ -1175,7 +1175,7 @@ def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path
     assert replayed["state"] == first["state"]
     assert json.loads(output.read_text(encoding="utf-8")) == []
     journal_items, _ = ingest._read_journal(
-        ingest.harvest_paths(tmp_path / "temp")["journal"]
+        paths.harvest_paths(tmp_path / "temp")["journal"]
     )
     assert journal_items == []
 
@@ -1184,7 +1184,7 @@ def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path
         temp_dir=tmp_path / "temp",
     )
     assert not pending_path.exists()
-    assert ingest.sync_state_path(tmp_path / "temp").exists()
+    assert paths.sync_state_path(tmp_path / "temp").exists()
 
 
 def test_incremental_harvest_refuses_legacy_documents(tmp_path):
@@ -1444,8 +1444,8 @@ def test_main_all_resets_incremental_sync_state_after_harvest_and_index(
     monkeypatch.setattr(ingestion_settings, "_current", settings)
     monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
 
-    state_path = ingest.sync_state_path()
-    pending_path = ingest.sync_pending_path()
+    state_path = paths.sync_state_path()
+    pending_path = paths.sync_pending_path()
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text(json.dumps({"last_until": "2026-11-29"}), encoding="utf-8")
     pending_path.write_text(json.dumps({"changes": []}), encoding="utf-8")
@@ -1616,8 +1616,8 @@ def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch):
 
 
 def test_incremental_sync_state_is_saved_only_on_explicit_commit(tmp_path):
-    path = ingest.sync_state_path(tmp_path)
-    pending = ingest.sync_pending_path(tmp_path)
+    path = paths.sync_state_path(tmp_path)
+    pending = paths.sync_pending_path(tmp_path)
     assert not path.exists()
 
     state = {
