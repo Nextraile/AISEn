@@ -368,6 +368,36 @@ def test_harvest_does_not_resume_a_journal_an_interrupted_sync_left_stale(
     assert ingest.sync_pending_path().exists()
 
 
+def test_harvest_warns_when_the_rebuild_discards_an_unreadable_corpus(
+    tmp_path, monkeypatch, caplog
+):
+    # An unreadable corpus rebuilds to an empty journal just like a corpus that
+    # is genuinely empty, so the destructive case must be distinguishable in the
+    # log: it discarded every record the journal held.
+    settings = _harvest_settings(tmp_path, monkeypatch)
+    withdrawn = _corpus_item("Withdrawn", "oai:test:delete")
+    kept = _corpus_item("Kept", "oai:test:kept")
+    (tmp_path / "clean.json").write_text("not json at all", encoding="utf-8")
+    _write_journal_lines(tmp_path / "temp", [kept, withdrawn])
+    _pending_sync(settings, [withdrawn])
+
+    with caplog.at_level("WARNING"):
+        items = harvest_into(tmp_path, target=10, records=[])
+
+    assert items == []
+    assert json.loads((tmp_path / "clean.json").read_text(encoding="utf-8")) == []
+    warnings = [
+        record for record in caplog.records
+        if record.getMessage() == "harvest journal discarded, corpus unreadable"
+    ]
+    assert len(warnings) == 1
+    assert warnings[0].levelname == "WARNING"
+    assert warnings[0].extra_data == {
+        "reason": "oai_sync_pending.json",
+        "records": 2,
+    }
+
+
 def test_harvest_ignoring_a_stale_journal_keeps_the_cursor(tmp_path, monkeypatch):
     # Refetching the list from the top is expensive, so the rebuild keeps the
     # cursor: only the journal is replaced, not the resume point.
