@@ -36,7 +36,7 @@ RUN chmod +x docker-entrypoint.sh
 
 # `ingestion/` is not copied by default: the image only serves. To (re)build the
 # index, run `python -m ingestion.ingest --all` on the host, or use the `tools`
-# profile below, which mounts the whole backend directory.
+# profile in `docker-compose.yml`, which mounts the whole backend directory.
 COPY ingestion/ /tmp/ingestion-src/
 RUN if [ "$INGEST" = "1" ]; then mv /tmp/ingestion-src /app/ingestion; fi \
     && rm -rf /tmp/ingestion-src
