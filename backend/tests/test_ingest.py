@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 from ingestion import harvest as harvest_module
-from ingestion import ingest, paths, settings as ingestion_settings
+from ingestion import (
+    ingest, locking, paths, reporting, settings as ingestion_settings,
+)
 
 
 class FakeRecord:
@@ -2437,13 +2439,13 @@ def test_ingest_lock_refuses_a_second_writer(tmp_path):
     pytest.importorskip("fcntl")
     lock = tmp_path / ".ingest.lock"
 
-    with ingest.ingest_lock(lock):
-        with pytest.raises(ingest.IngestLocked, match="already running"):
-            with ingest.ingest_lock(lock):
+    with locking.ingest_lock(lock):
+        with pytest.raises(locking.IngestLocked, match="already running"):
+            with locking.ingest_lock(lock):
                 pass
 
     # Released: a later run can take the lock again.
-    with ingest.ingest_lock(lock):
+    with locking.ingest_lock(lock):
         pass
 
 
@@ -2459,7 +2461,7 @@ def test_run_summary_appends_to_history(tmp_path, monkeypatch):
         ),
     )
 
-    ingest._write_run_summary(
+    reporting._write_run_summary(
         status="ok",
         stage="harvest",
         started_at="2026-01-01T00:00:00+00:00",
@@ -2467,7 +2469,7 @@ def test_run_summary_appends_to_history(tmp_path, monkeypatch):
         counts={"records": 5, "documents": 3},
         resume_from={"records": 200, "scanned": 800},
     )
-    ingest._write_run_summary(
+    reporting._write_run_summary(
         status="ok",
         stage="index",
         started_at="2026-01-02T00:00:00+00:00",
@@ -2888,7 +2890,7 @@ def test_run_summary_records_the_device_it_used(tmp_path, monkeypatch):
         ),
     )
 
-    ingest._write_run_summary(
+    reporting._write_run_summary(
         status="ok",
         stage="index",
         started_at="2026-01-01T00:00:00+00:00",
@@ -2896,7 +2898,7 @@ def test_run_summary_records_the_device_it_used(tmp_path, monkeypatch):
         counts={"documents": 3, "device": "cuda"},
     )
     # A no-op run loaded no model, so it has no device to name.
-    ingest._write_run_summary(
+    reporting._write_run_summary(
         status="ok",
         stage="index",
         started_at="2026-01-02T00:00:00+00:00",
