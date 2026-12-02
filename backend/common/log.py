@@ -1,8 +1,10 @@
 """Logging configuration shared by the API and the ingestion CLI.
 
-`uvicorn` installs handlers for its own loggers, so this owns only the
-application side (`aisen.*`). Doing it in one place keeps the two entry points
-consistent and makes the output swappable:
+This installs one handler on the root logger, so it formats every record that
+propagates to it, not only `aisen.*`. `uvicorn` installs handlers for its own
+loggers, which do not propagate, so those lines are left alone; filtering is per
+record by logger name (`_service_name`, `_is_noise`), not by logger. Doing it in
+one place keeps the two entry points consistent and makes the output swappable.
 
 - `LOG_FORMAT=text` (default) — bracketed, column-aligned lines for a terminal.
 - `LOG_FORMAT=json` — one JSON object per line, for a collector.
@@ -84,7 +86,8 @@ LOGGER_CONTENT_WIDTH = max(len(value) for value in LOGGER_VALUES)
 
 # The stamp is `DD-MM-YYYY|HH:MM:SS.mmm` - 23 characters. `strftime` has no
 # `%f`, so the milliseconds come from the record; this constant is only the
-# width, used by the tests only; `watch.py` builds its own stamp by hand.
+# width, read by the tests alone; `watch.py` imports nothing from the package
+# and builds its own stamp by hand.
 TIMESTAMP_WIDTH = len("24-11-2026|15:05:58.883")
 
 # Third-party DEBUG lines are background noise during an ingest: 87% of a real
