@@ -12,10 +12,3 @@ _current = SETTINGS
 def get():
     """The settings in effect right now. Read this at call time, never at import."""
     return _current
-
-
-def set_(value):
-    """Replace active settings. No caller in `backend/` today; tests patch `_current` directly."""
-    global _current
-    _current = value
-    return _current
