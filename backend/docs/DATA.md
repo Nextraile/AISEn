@@ -1,7 +1,7 @@
 # Data Pipeline
 
 How the vector database gets built, and the contract the service depends on.
-Everything here happens in `ingestion/ingest.py` — there is no other ingestion path.
+Everything here happens in the `ingestion/` package, driven by `python -m ingestion.ingest`.
 
 > The app reads `./data/vector_db` and refuses to start without it. That
 > directory, `data/documents.json`, `data/history.json` and `data/temp/` are
@@ -103,12 +103,12 @@ census values.
 | Insert batch | 1,000 (Chroma rejects batches above ~5,461) |
 | Document IDs | `record_<sha256>` from the OAI identifier (preferred) or document URL |
 
-**`ingestion/ingest.py` takes a single writer lock** and records its progress under
+**`ingestion/locking.py` takes a single writer lock** and records its progress under
 `data/temp/`, so both stages are resumable:
 
 | Stage | State it keeps | What a rerun does |
 |---|---|---|
-| Harvest | `data/temp/harvest.jsonl` (append-only journal of accepted records), `data/temp/harvest_state.json` (page cursor, scan counter, target) | Continues from the stored cursor and tops up to `--target` |
+| Harvest | `data/temp/harvest.jsonl` (journal of accepted records; compacted by corpus sync), `data/temp/harvest_state.json` (page cursor, scan counter, target) | Continues from the stored cursor and tops up to `--target` |
 | Index | `data/temp/index_state.json` (phase, corpus fingerprint, model), `data/temp/index_vectors.npy` (finished embedding chunks) | Skips rows already in the collection and vectors already on disk; a finished collection records `corpus_hash` alongside `embedding_model` |
 
 A finished collection records the `corpus_hash` and `embedding_model` it was
@@ -120,11 +120,15 @@ refreshes the collection's full-corpus hash; a following `--index` over that
 same corpus can therefore use this fast path instead of re-embedding every
 record.
 
-`--fresh` is the only thing that throws that state away; without it a rerun
-resumes. When `--fresh` discards a non-empty harvest journal it logs
+`--fresh` is the only flag that deliberately clears this state; without it a
+rerun resumes. When `--fresh` discards a non-empty harvest journal it logs
 `harvest journal discarded | records=<n>` so the number of accepted records
 thrown away is visible; a fresh run with no journal to drop logs nothing. A
-resume is only honoured when the corpus and the model are unchanged.
+resume is only honoured when the corpus and the model are unchanged. One
+exception: when `data/temp/oai_sync_pending.json` exists, the harvest journal
+is first rebuilt from `data/documents.json` before the run resumes, so an
+interrupted sync cannot have its withdrawals undone by a stale journal. The OAI
+cursor is kept, so the harvest still resumes rather than restarting.
 Each Chroma ID is stable for a source record: it is a SHA-256 digest of the OAI
 identifier, falling back to the document URL when the OAI identifier is absent.
 The ordered corpus fingerprint is a SHA-256 over each stable ID and its
@@ -146,7 +150,7 @@ title plus the opening of the abstract — not the whole document.
 
 ## Metadata contract
 
-`ingestion/ingest.py` owns the metadata shape; `service/app.py` reads it. Change both together.
+`ingestion/index.py` owns the metadata shape (`_index_payload`); `service/app.py` reads it. Change both together.
 
 | Chroma metadata key | Source | Returned as | Notes |
 |---|---|---|---|
@@ -212,7 +216,9 @@ Other ingestion commands may still use their normal per-run path overrides. When
    `--target N` to change the record count, and `--query "..."` for a
    similarity check against the fresh index. Add `--fresh` to discard the resume
    state; without it, the same command resumes an interrupted run and tops the
-   harvest up to `--target`.
+   harvest up to `--target`. One exception is a leftover
+   `data/temp/oai_sync_pending.json`: the harvest journal is then rebuilt from
+   `data/documents.json` first, and the run resumes from the stored cursor.
 
    Without Python on the host, the same script ships in the `tools` Compose
    profile (the serving image does not contain it):
@@ -251,9 +257,9 @@ covers harvesting as well as serving.
 - The harvested JSON and the vector DB are both git-ignored. Rebuilding requires
   network access to the Undip OAI endpoint, which is outside this repository's
   control.
-- `ingestion/ingest.py` and `service/app.py` both read the same `common.config.SETTINGS` object, so
-  ingestion and serving cannot drift onto a different model, database path, or
-  collection name.
+- Every ingestion module reads `common.config.SETTINGS` through `ingestion/settings.py`, and
+  `service/app.py` reads the same object, so ingestion and serving cannot drift
+  onto a different model, database path, or collection name.
 - The collection stores the model it was built with and the corpus hash in its
   metadata (`embedding_model`, `corpus_hash`). Changing `EMBEDDING_MODEL`
   without re-running `python -m ingestion.ingest --index` logs a warning at
