@@ -46,7 +46,7 @@ def harvest_into(tmp_path, **kwargs):
     """
     kwargs.setdefault("output", tmp_path / "clean.json")
     kwargs["temp_dir"] = tmp_path / "temp"
-    return ingest.harvest(**kwargs)
+    return harvest_module.harvest(**kwargs)
 
 
 def test_harvest_skips_admin_short_and_broken_records(tmp_path):
@@ -766,7 +766,7 @@ def test_incremental_harvest_merges_updates_additions_and_tombstones(tmp_path):
     # pre-sync records from an older append-only journal.
     journal_items, _ = journal._read_journal(paths.harvest_paths(temp_dir)["journal"])
     assert journal_items == merged
-    harvested = ingest.harvest(
+    harvested = harvest_module.harvest(
         target=len(merged),
         output=output,
         temp_dir=temp_dir,
@@ -1241,7 +1241,7 @@ def test_incremental_harvest_does_not_advance_after_bad_record(tmp_path):
             raise RuntimeError("metadata parser failed")
 
     with pytest.raises(
-        ingest.OAIRecordError,
+        harvest_module.OAIRecordError,
         match="OAI_RECORD_BLOCKED.*could not process record",
     ):
         ingest.incremental_harvest(
@@ -1276,7 +1276,7 @@ def test_incremental_harvest_classifies_missing_header_fields_as_blocked(tmp_pat
     ]
 
     for record, message in cases:
-        with pytest.raises(ingest.OAIRecordError, match=message):
+        with pytest.raises(harvest_module.OAIRecordError, match=message):
             ingest.incremental_harvest(
                 output=output,
                 temp_dir=tmp_path / "temp",
@@ -1301,7 +1301,7 @@ def test_main_persists_greppable_oai_record_failure(tmp_path, monkeypatch, caplo
     monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
 
     def blocked_sync(**kwargs):
-        raise ingest.OAIRecordError(
+        raise harvest_module.OAIRecordError(
             "OAI_RECORD_BLOCKED: record 'oai:test:broken' has no valid metadata"
         )
 
