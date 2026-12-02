@@ -9,8 +9,10 @@ from pathlib import Path
 import pytest
 
 from ingestion import harvest as harvest_module
+from ingestion import sync as sync_module
 from ingestion import (
     ingest, journal, locking, paths, reporting, settings as ingestion_settings,
+    sync_state,
 )
 
 
@@ -731,7 +733,7 @@ def test_incremental_harvest_merges_updates_additions_and_tombstones(tmp_path):
     temp_dir = tmp_path / "temp"
     stats = {}
 
-    result = ingest.incremental_harvest(
+    result = sync_module.incremental_harvest(
         output=output,
         temp_dir=temp_dir,
         now=now,
@@ -822,7 +824,7 @@ def test_incremental_harvest_writes_the_journal_before_the_corpus(tmp_path):
 
     ingest._atomic_write = spy
     try:
-        ingest.incremental_harvest(
+        sync_module.incremental_harvest(
             output=output,
             temp_dir=temp_dir,
             now=now,
@@ -891,7 +893,7 @@ def test_incremental_harvest_writes_the_journal_before_the_corpus_on_replay(
 
     ingest._atomic_write = spy
     try:
-        ingest.incremental_harvest(output=output, temp_dir=temp_dir)
+        sync_module.incremental_harvest(output=output, temp_dir=temp_dir)
     finally:
         ingest._atomic_write = original
 
@@ -925,7 +927,7 @@ def test_incremental_harvest_initial_window_uses_latest_baseline_datestamp(tmp_p
     client = FakeSyncClient([])
     now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
 
-    result = ingest.incremental_harvest(
+    result = sync_module.incremental_harvest(
         output=output,
         temp_dir=tmp_path / "temp",
         now=now,
@@ -953,7 +955,7 @@ def test_incremental_harvest_initial_window_falls_back_without_baseline_datestam
     client = FakeSyncClient([])
     now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
 
-    result = ingest.incremental_harvest(
+    result = sync_module.incremental_harvest(
         output=output,
         temp_dir=tmp_path / "temp",
         now=now,
@@ -991,7 +993,7 @@ def test_incremental_harvest_skips_invalid_records_without_deleting_existing(tmp
     ])
     stats = {}
 
-    result = ingest.incremental_harvest(
+    result = sync_module.incremental_harvest(
         output=output,
         temp_dir=tmp_path / "temp",
         now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
@@ -1037,7 +1039,7 @@ def test_incremental_harvest_handles_no_records_match(tmp_path):
             return empty_stream()
 
     stats = {}
-    result = ingest.incremental_harvest(
+    result = sync_module.incremental_harvest(
         output=output,
         temp_dir=tmp_path / "temp",
         now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
@@ -1079,7 +1081,7 @@ def test_incremental_harvest_reuses_overlapping_date_window(tmp_path):
     client = FakeSyncClient([])
     now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
 
-    result = ingest.incremental_harvest(
+    result = sync_module.incremental_harvest(
         output=output,
         temp_dir=temp,
         now=now,
@@ -1113,7 +1115,7 @@ def test_incremental_harvest_formats_second_granularity(tmp_path):
     )
     now = datetime(2026, 11, 29, 12, 34, 56, tzinfo=timezone.utc)
 
-    result = ingest.incremental_harvest(
+    result = sync_module.incremental_harvest(
         output=output,
         temp_dir=tmp_path / "temp",
         now=now,
@@ -1145,7 +1147,7 @@ def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path
         ),
     ])
     now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
-    first = ingest.incremental_harvest(
+    first = sync_module.incremental_harvest(
         output=output,
         temp_dir=tmp_path / "temp",
         now=now,
@@ -1166,7 +1168,7 @@ def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path
         def ListRecords(self, **params):
             raise AssertionError("pending sync must replay without calling OAI")
 
-    replayed = ingest.incremental_harvest(
+    replayed = sync_module.incremental_harvest(
         output=output,
         temp_dir=tmp_path / "temp",
         now=now,
@@ -1181,7 +1183,7 @@ def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path
     )
     assert journal_items == []
 
-    ingest.save_incremental_sync_state(
+    sync_state.save_incremental_sync_state(
         replayed["state"],
         temp_dir=tmp_path / "temp",
     )
@@ -1203,7 +1205,7 @@ def test_incremental_harvest_refuses_legacy_documents(tmp_path):
     client = FakeSyncClient([])
 
     with pytest.raises(ValueError, match="without OAI identifiers"):
-        ingest.incremental_harvest(
+        sync_module.incremental_harvest(
             output=output,
             temp_dir=tmp_path / "temp",
             sickle_client=client,
@@ -1244,7 +1246,7 @@ def test_incremental_harvest_does_not_advance_after_bad_record(tmp_path):
         harvest_module.OAIRecordError,
         match="OAI_RECORD_BLOCKED.*could not process record",
     ):
-        ingest.incremental_harvest(
+        sync_module.incremental_harvest(
             output=output,
             temp_dir=tmp_path / "temp",
             sickle_client=FakeSyncClient([BrokenRecord()]),
@@ -1277,7 +1279,7 @@ def test_incremental_harvest_classifies_missing_header_fields_as_blocked(tmp_pat
 
     for record, message in cases:
         with pytest.raises(harvest_module.OAIRecordError, match=message):
-            ingest.incremental_harvest(
+            sync_module.incremental_harvest(
                 output=output,
                 temp_dir=tmp_path / "temp",
                 sickle_client=FakeSyncClient([record]),
@@ -1628,7 +1630,7 @@ def test_incremental_sync_state_is_saved_only_on_explicit_commit(tmp_path):
         "last_until": "2026-11-29",
     }
     pending.write_text(json.dumps({"pending": True}), encoding="utf-8")
-    ingest.save_incremental_sync_state(state, temp_dir=tmp_path)
+    sync_state.save_incremental_sync_state(state, temp_dir=tmp_path)
 
     assert json.loads(path.read_text(encoding="utf-8")) == state
     assert not pending.exists()
