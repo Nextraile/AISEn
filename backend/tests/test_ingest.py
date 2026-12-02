@@ -10,7 +10,7 @@ import pytest
 
 from ingestion import harvest as harvest_module
 from ingestion import (
-    ingest, locking, paths, reporting, settings as ingestion_settings,
+    ingest, journal, locking, paths, reporting, settings as ingestion_settings,
 )
 
 
@@ -85,7 +85,7 @@ def test_harvest_journal_preserves_oai_datestamp(tmp_path):
     ]
 
     items = harvest_into(tmp_path, target=10, records=records)
-    journal_items, _ = ingest._read_journal(
+    journal_items, _ = journal._read_journal(
         paths.harvest_paths(tmp_path / "temp")["journal"]
     )
 
@@ -764,7 +764,7 @@ def test_incremental_harvest_merges_updates_additions_and_tombstones(tmp_path):
 
     # A later --harvest must reconstruct the current synced corpus, not the
     # pre-sync records from an older append-only journal.
-    journal_items, _ = ingest._read_journal(paths.harvest_paths(temp_dir)["journal"])
+    journal_items, _ = journal._read_journal(paths.harvest_paths(temp_dir)["journal"])
     assert journal_items == merged
     harvested = ingest.harvest(
         target=len(merged),
@@ -1176,7 +1176,7 @@ def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path
     assert replayed["deleted_identifiers"] == ["oai:test:delete"]
     assert replayed["state"] == first["state"]
     assert json.loads(output.read_text(encoding="utf-8")) == []
-    journal_items, _ = ingest._read_journal(
+    journal_items, _ = journal._read_journal(
         paths.harvest_paths(tmp_path / "temp")["journal"]
     )
     assert journal_items == []
