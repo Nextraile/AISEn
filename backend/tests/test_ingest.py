@@ -3263,3 +3263,28 @@ def test_ingest_module_lookup_names_the_entry_point_when_both_keys_miss(
         index_module._ingest_module()
 
     assert "python -m ingestion.ingest" in str(excinfo.value)
+
+def test_journal_write_lookup_names_the_entry_point_when_both_keys_miss(
+    monkeypatch, tmp_path
+):
+    # `_write` reads both of the same keys `_ingest_module` does, and both can
+    # miss in the same ways. The old body returned `None`, so the write failed
+    # with `AttributeError: 'NoneType' object has no attribute '_atomic_write'`
+    # from inside the write path -- after the harvest had already done its work.
+    #
+    # Patch the `sys` name inside `journal` with a stub, not the real `dict.get`
+    # or the real `sys.modules`: either would break every other import in this
+    # process. The stub only has to reject the two keys `_write` reads.
+    class MissingModules:
+        def get(self, name, default=None):
+            return None
+
+    class StubSys:
+        modules = MissingModules()
+
+    monkeypatch.setattr(journal, "sys", StubSys)
+
+    with pytest.raises(RuntimeError) as excinfo:
+        journal._write(tmp_path / "probe.json", "x")
+
+    assert "python -m ingestion.ingest" in str(excinfo.value)

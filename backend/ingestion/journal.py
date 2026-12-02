@@ -43,8 +43,19 @@ def _write(path: Path, text: str) -> None:
     module as `__main__` and never under its package name. Keying only on
     `__package__ + ".ingest"` therefore raised `KeyError` on every durable write
     the CLI attempted.
+
+    When both lookups miss -- the module registered under some other name -- this
+    raises rather than returning `None`. Returning `None` turned the failure into
+    an `AttributeError: 'NoneType' object has no attribute '_atomic_write'` from
+    inside the write path, after the harvest had already done its work; the error
+    here names the entry point.
     """
     module = sys.modules.get(__package__ + ".ingest") or sys.modules.get("__main__")
+    if module is None:
+        raise RuntimeError(
+            "ingestion.journal cannot resolve the `ingest` module; run the CLI "
+            "as `python -m ingestion.ingest` or import `ingestion.ingest` first"
+        )
     return module._atomic_write(path, text)
 
 
