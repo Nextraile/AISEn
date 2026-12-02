@@ -61,8 +61,19 @@ def _ingest_module():
     module as `__main__` and never under its package name. Keying only on
     `__package__ + ".ingest"` therefore raised `KeyError` the moment the CLI
     touched Chroma.
+
+    When both lookups miss -- the module registered under some other name -- this
+    raises rather than returning `None`. Returning `None` turned the failure into
+    an `AttributeError: 'NoneType' object has no attribute 'chromadb'` at the
+    caller, several frames from the cause; the error here names the entry point.
     """
-    return sys.modules.get(__package__ + ".ingest") or sys.modules.get("__main__")
+    module = sys.modules.get(__package__ + ".ingest") or sys.modules.get("__main__")
+    if module is None:
+        raise RuntimeError(
+            "ingestion.index needs the `ingest` module in sys.modules; run the CLI "
+            "as `python -m ingestion.ingest` or import `ingestion.ingest` first"
+        )
+    return module
 
 
 def delete_index_records(

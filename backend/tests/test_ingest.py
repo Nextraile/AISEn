@@ -3237,3 +3237,29 @@ def test_cli_entry_point_runs_under_python_dash_m():
     assert help_result.returncode == 0, (
         f"stdout:\n{help_result.stdout}\nstderr:\n{help_result.stderr}"
     )
+
+def test_ingest_module_lookup_names_the_entry_point_when_both_keys_miss(
+    monkeypatch,
+):
+    # Both lookups can miss: a test process that imported `ingestion.index`
+    # without importing `ingestion.ingest`, and a `__main__` that is the test
+    # runner rather than the CLI. The old body returned `None`, so the first
+    # caller failed with `AttributeError: 'NoneType' object has no attribute
+    # 'chromadb'` several frames away, naming Chroma instead of the entry point.
+    #
+    # Patch the `sys` name inside `index` with a stub, not the real `dict.get`
+    # or the real `sys.modules`: either would break every other import in this
+    # process. The stub only has to reject the two keys `_ingest_module` reads.
+    class MissingModules:
+        def get(self, name, default=None):
+            return None
+
+    class StubSys:
+        modules = MissingModules()
+
+    monkeypatch.setattr(index_module, "sys", StubSys)
+
+    with pytest.raises(RuntimeError) as excinfo:
+        index_module._ingest_module()
+
+    assert "python -m ingestion.ingest" in str(excinfo.value)
