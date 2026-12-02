@@ -137,7 +137,7 @@ docker run --rm -v aisen_model_cache:/model-cache busybox chown -R "$(id -u):$(i
 
 ### Ingesting without installing Python on the host
 
-The serving image does not contain `ingestion/ingest.py`. A second Compose service,
+The serving image does not contain `ingestion/` package. A second Compose service,
 `tools`, builds the same Dockerfile with `INGEST=1` — so the heavy torch layer is
 reused rather than downloaded twice — and runs the script with the repository
 mounted:
@@ -487,7 +487,7 @@ hang:
   libraries log through the same handler; their DEBUG chatter is indented so it
   reads as background. Use `LOG_FORMAT=json` when a collector is reading, not a
   person.
-- **One writer.** `ingestion/ingest.py` takes an `flock` on `data/temp/.ingest.lock`; a second
+- **One writer.** `ingest.py` takes `flock` through `locking.ingest_lock` on `data/temp/.ingest.lock`; a second
   run exits immediately with `another ingest is already running (pid …)`
   instead of interleaving a delete with the other run's inserts.
 - **Resumable stages.** Both long stages keep their progress under `data/temp/`
@@ -541,7 +541,7 @@ Two facts invert the usual intuition, so start there:
   threshold already decides relevance, so a smaller candidate pool changes *what
   is shown* far less than it changes *how much work each request does*.
 - **`EMBED_*`, `INSERT_BATCH_SIZE` and `PROGRESS_EVERY` are ingest-only.** They
-  change the memory peak and log volume of `ingestion/ingest.py` and have zero
+  change the memory peak and log volume `ingestion/` package and have zero
   effect on the serving container. Lowering them does not make the API cheaper.
 
 ### Fixed costs — no setting reduces these
@@ -639,12 +639,23 @@ SETTINGS`), so every command runs from `backend/`.
 ```
 common/
   config.py                every configurable value, read once from the environment
+  device.py                resolves EMBED_DEVICE into the concrete torch device
   log.py                   text/json/file logging shared by the API and the ingester
 service/
   app.py                   the service: lifespan, schemas, /search, /health, /ready, Gemini
+  ranking.py               rank_results and the similarity filter shared by callers
   watch.py                 /ready poller that logs state changes and optionally alerts
 ingestion/
+  harvest.py               OAI-PMH harvesting and resumable record checkpoints
+  index.py                 Chroma collection build, full rebuild and upsert
   ingest.py                the only ingestion path: OAI-PMH -> JSON -> embeddings -> Chroma
+  journal.py               structured run accounting written to history.json
+  locking.py               ingest_lock: single-writer flock guard for the CLI
+  paths.py                 resolved filesystem paths derived from the settings
+  reporting.py             per-run summaries and progress reporting helpers
+  settings.py              ingestion-specific option and environment handling
+  sync.py                  incremental OAI-PMH update and deletion application
+  sync_state.py            persisted sync cursor, pending changes and failures
 docker/
   Dockerfile               CPU-only image, non-root user, INGEST arg for the tools image
   docker-compose.yml       aisen-api, `watch` service, `tools` ingest profile, model cache
@@ -653,7 +664,8 @@ docker/
 data/                      generated and git-ignored, except .gitkeep which keeps
                            the directory itself tracked (Docker would create a
                            missing bind-mount source as root)
-tests/                     test_app.py, test_ingest.py, test_settings.py
+tests/                     test_app.py, test_device.py, test_ingest.py, test_log.py,
+                           test_settings.py, test_watch.py
                            fake model and fake collection, so no download is needed
 docs/                      API.md, DATA.md, DEMO.md
 pyproject.toml             pytest configuration (pythonpath, testpaths). No
