@@ -872,8 +872,8 @@ def test_incremental_harvest_writes_the_journal_before_the_corpus_on_replay(
         "oai_datestamp": "2026-11-28",
     }
     pending = {
-        "endpoint": ingest.settings.get().oai_endpoint,
-        "state": {"endpoint": ingest.settings.get().oai_endpoint},
+        "endpoint": ingestion_settings.get().oai_endpoint,
+        "state": {"endpoint": ingestion_settings.get().oai_endpoint},
         "changes": [{"identifier": "oai:test:update", "item": updated}],
         "result": {"records_seen": 1},
     }

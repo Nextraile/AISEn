@@ -34,47 +34,18 @@ import chromadb
 from common.log import configure_logging
 from common.device import resolve_device
 from . import settings
-from .settings import SETTINGS
-
-log = logging.getLogger("aisen.ingest")
-
-
-# ---- compatibility re-exports ----------------------------------------------
-# Temporary. tests/test_ingest.py reaches these through `ingestion.ingest`.
-# Removal condition: when the suite imports from the new modules directly, or
-# at the end of the refactor series, whichever comes first.
+from .harvest import OAIRecordError, _resume_snapshot, harvest
+from .index import build_index, delete_index_records, query_demo, upsert_index
+from .journal import _atomic_write
 from .locking import IngestLocked, ingest_lock
 from .reporting import _utc_now, _format_duration, _write_run_summary
-from .paths import (
-    harvest_paths, sync_state_path, sync_pending_path,
-    sync_failure_path, index_state_path,
-)
-from .journal import (
-    _atomic_write, _load_harvest_state, _read_journal,
-    _write_harvest_journal_snapshot,
-)
-from .harvest import (
-    OAIRecordError, _as_list, _default_records, _first, _record_url,
-    _resume_snapshot, _OAI_NS, _page_cursor, _page_record_count, harvest,
-    is_valid_record, record_to_item,
-)
+from .sync import incremental_harvest
 from .sync_state import (
     _validate_sync_paths, _write_sync_failure, _clear_sync_failure,
     save_incremental_sync_state, reset_incremental_sync_state,
 )
-from .sync import (
-    incremental_harvest, _merge_oai_changes, _parse_oai_datestamp,
-    _format_oai_datestamp, OAI_SYNC_OVERLAP, OAI_DAY_GRANULARITY,
-    OAI_SECOND_GRANULARITY,
-)
-from .index import (
-    INDEX_ID_SCHEME, delete_index_records, _record_id, _index_payload,
-    _corpus_fingerprint, _load_index_state, _write_index_state,
-    _resumable_stored_ids, _existing_collection, _encode_in_chunks,
-    _append_vectors, _cached_vectors, _clear_vectors, build_index,
-    upsert_index, query_demo,
-)
 
+log = logging.getLogger("aisen.ingest")
 
 
 # ---- CLI -------------------------------------------------------------------
