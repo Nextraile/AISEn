@@ -3174,3 +3174,56 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
     ) + "\n"
     stored = json.loads(result.stdout)
     assert len(stored) == 1 and stored[0].startswith("record_")
+
+
+def test_cli_entry_point_runs_under_python_dash_m():
+    # The bug survived six refactor branches because no test ran the command the
+    # way an operator does. Every other test imports `ingestion.ingest`, which
+    # registers it under the package name. `python -m` registers it as `__main__`
+    # and never under the package name, and `journal._write` and
+    # `index._ingest_module()` both need that fallback. Only a real subprocess
+    # reproduces the registration.
+    #
+    # The run is done in-process with `runpy._run_module_as_main`, the same helper
+    # CPython's `-m` invokes, so `__main__` is the ingest module itself and
+    # `ingestion.ingest` is absent from `sys.modules` -- exactly the shape that
+    # broke. `runpy.run_module` is not used: it restores `sys.modules["__main__"]`
+    # on exit, hiding the very state under test. `--help` would also pass without
+    # the fallback, because argparse exits before any stage touches it; the two
+    # lookups are the load-bearing part, exercised below without network, Chroma
+    # or the model.
+    script = (
+        "import sys, tempfile, pathlib, runpy\n"
+        "sys.argv = ['ingestion.ingest']\n"
+        "try:\n"
+        "    runpy._run_module_as_main('ingestion.ingest', alter_argv=False)\n"
+        "except SystemExit:\n"
+        "    pass\n"
+        "assert 'ingestion.ingest' not in sys.modules\n"
+        "from ingestion import journal, index\n"
+        "path = pathlib.Path(tempfile.mkdtemp()) / 'probe.json'\n"
+        "journal._write(path, 'hi')\n"
+        "assert path.read_text() == 'hi'\n"
+        "assert index._ingest_module() is sys.modules['__main__']\n"
+        "print('ok')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+
+    # The command an operator runs must at least parse.
+    help_result = subprocess.run(
+        [sys.executable, "-m", "ingestion.ingest", "--help"],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert help_result.returncode == 0, (
+        f"stdout:\n{help_result.stdout}\nstderr:\n{help_result.stderr}"
+    )
