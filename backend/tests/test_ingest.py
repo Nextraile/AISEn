@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from fakes import FakeRecord, make_metadata, write_documents
 from ingestion import harvest as harvest_module
 from ingestion import index as index_module
 from ingestion import sync as sync_module
@@ -15,29 +16,6 @@ from ingestion import (
     ingest, journal, locking, paths, reporting, settings as ingestion_settings,
     sync_state,
 )
-
-
-class FakeRecord:
-    def __init__(self, metadata, identifier=None, datestamp=None):
-        self.metadata = metadata
-        if identifier is not None or datestamp is not None:
-            self.header = type(
-                "Header",
-                (),
-                {"identifier": identifier, "datestamp": datestamp},
-            )()
-
-
-def make_metadata(title, description, url="http://x/1.pdf", creators=None, date=None):
-    metadata = {
-        "title": [title],
-        "description": [description],
-        "identifier": [url],
-        "creator": creators if creators is not None else ["A", "B"],
-    }
-    if date is not None:
-        metadata["date"] = [date]
-    return metadata
 
 
 # ---------- harvest ----------
@@ -149,18 +127,11 @@ def test_harvest_skips_a_record_it_cannot_parse(tmp_path, caplog):
     }
 
 
-def test_harvest_skipped_count_reaches_the_run_summary(tmp_path, monkeypatch):
-    import dataclasses
-
+def test_harvest_skipped_count_reaches_the_run_summary(tmp_path, monkeypatch, ingest_settings):
     data_dir = tmp_path / "data"
-    monkeypatch.setattr(
-        ingestion_settings,
-        "_current",
-        dataclasses.replace(
-            ingestion_settings.get(),
-            ingest_json_path=str(data_dir / "d.json"),
-            temp_dir=str(data_dir / "temp"),
-        ),
+    ingest_settings(
+        ingest_json_path=str(data_dir / "d.json"),
+        temp_dir=str(data_dir / "temp"),
     )
 
     def fake_harvest(**kwargs):
@@ -300,23 +271,6 @@ def _corpus_item(title, identifier):
     }
 
 
-def _harvest_settings(tmp_path, monkeypatch):
-    """Point the harvest's output and temp dir at `tmp_path`, as production does.
-
-    `harvest_paths` falls back to the configured temp dir, and the pending-sync
-    check reads it too, so both must name the same sandbox directory.
-    """
-    import dataclasses
-
-    settings = dataclasses.replace(
-        ingestion_settings.SETTINGS,
-        ingest_json_path=str(tmp_path / "clean.json"),
-        temp_dir=str(tmp_path / "temp"),
-    )
-    monkeypatch.setattr(ingestion_settings, "_current", settings)
-    return settings
-
-
 def _pending_sync(settings, items):
     path = paths.sync_pending_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -333,15 +287,18 @@ def _pending_sync(settings, items):
 
 
 def test_harvest_does_not_resume_a_journal_an_interrupted_sync_left_stale(
-    tmp_path, monkeypatch
+    tmp_path, ingest_settings
 ):
     # A --sync that died after rewriting the journal but before rewriting
     # documents.json leaves the journal post-sync and the corpus pre-sync. The
     # journal now lists a record the sync had withdrawn, so resuming from it
     # would hand that record straight back to the corpus.
-    settings = _harvest_settings(tmp_path, monkeypatch)
+    settings = ingest_settings(
+        ingest_json_path=str(tmp_path / "clean.json"),
+        temp_dir=str(tmp_path / "temp"),
+    )
     withdrawn = _corpus_item("Withdrawn", "oai:test:delete")
-    _write_existing_documents(
+    write_documents(
         tmp_path / "clean.json", [_corpus_item("Kept", "oai:test:kept")]
     )
     _write_journal_lines(
@@ -374,12 +331,15 @@ def test_harvest_does_not_resume_a_journal_an_interrupted_sync_left_stale(
 
 
 def test_harvest_warns_when_the_rebuild_discards_an_unreadable_corpus(
-    tmp_path, monkeypatch, caplog
+    tmp_path, ingest_settings, caplog
 ):
     # An unreadable corpus rebuilds to an empty journal just like a corpus that
     # is genuinely empty, so the destructive case must be distinguishable in the
     # log: it discarded every record the journal held.
-    settings = _harvest_settings(tmp_path, monkeypatch)
+    settings = ingest_settings(
+        ingest_json_path=str(tmp_path / "clean.json"),
+        temp_dir=str(tmp_path / "temp"),
+    )
     withdrawn = _corpus_item("Withdrawn", "oai:test:delete")
     kept = _corpus_item("Kept", "oai:test:kept")
     (tmp_path / "clean.json").write_text("not json at all", encoding="utf-8")
@@ -403,12 +363,17 @@ def test_harvest_warns_when_the_rebuild_discards_an_unreadable_corpus(
     }
 
 
-def test_harvest_ignoring_a_stale_journal_keeps_the_cursor(tmp_path, monkeypatch):
+def test_harvest_ignoring_a_stale_journal_keeps_the_cursor(
+    tmp_path, monkeypatch, ingest_settings
+):
     # Refetching the list from the top is expensive, so the rebuild keeps the
     # cursor: only the journal is replaced, not the resume point.
-    settings = _harvest_settings(tmp_path, monkeypatch)
+    settings = ingest_settings(
+        ingest_json_path=str(tmp_path / "clean.json"),
+        temp_dir=str(tmp_path / "temp"),
+    )
     withdrawn = _corpus_item("Withdrawn", "oai:test:delete")
-    _write_existing_documents(tmp_path / "clean.json", [])
+    write_documents(tmp_path / "clean.json", [])
     _write_journal_lines(tmp_path / "temp", [withdrawn])
     _pending_sync(settings, [withdrawn])
     paths.harvest_paths()["state"].write_text(
@@ -427,11 +392,14 @@ def test_harvest_ignoring_a_stale_journal_keeps_the_cursor(tmp_path, monkeypatch
     assert current == ["offset=100"]
 
 
-def test_harvest_still_resumes_when_no_sync_is_pending(tmp_path, monkeypatch):
+def test_harvest_still_resumes_when_no_sync_is_pending(tmp_path, ingest_settings):
     # Without a pending sync the journal is authoritative, so the resumed
     # record stays: nothing recorded that it was withdrawn.
-    _harvest_settings(tmp_path, monkeypatch)
-    _write_existing_documents(tmp_path / "clean.json", [])
+    ingest_settings(
+        ingest_json_path=str(tmp_path / "clean.json"),
+        temp_dir=str(tmp_path / "temp"),
+    )
+    write_documents(tmp_path / "clean.json", [])
     _write_journal_lines(tmp_path / "temp", [_corpus_item("Kept", "oai:test:kept")])
 
     items = harvest_into(
@@ -680,11 +648,6 @@ class FakeSyncClient:
         return iter(self.records)
 
 
-def _write_existing_documents(path, items):
-    path.write_text(json.dumps(items), encoding="utf-8")
-    return path
-
-
 def test_incremental_harvest_merges_updates_additions_and_tombstones(tmp_path):
     output = tmp_path / "documents.json"
     existing = [
@@ -707,7 +670,7 @@ def test_incremental_harvest_merges_updates_additions_and_tombstones(tmp_path):
             "oai_datestamp": "2026-11-20",
         },
     ]
-    _write_existing_documents(output, existing)
+    write_documents(output, existing)
     client = FakeSyncClient([
         FakeSyncRecord(
             "oai:test:update",
@@ -783,7 +746,7 @@ def test_incremental_harvest_writes_the_journal_before_the_corpus(tmp_path):
     # A crash between these two writes must leave the journal post-sync and the
     # corpus pre-sync; the reverse leaves the journal behind the corpus, which a
     # later --harvest resume would silently undo. Nothing else pins the order.
-    output = _write_existing_documents(
+    output = write_documents(
         tmp_path / "documents.json",
         [
             {
@@ -843,7 +806,7 @@ def test_incremental_harvest_writes_the_journal_before_the_corpus_on_replay(
 ):
     # The replay path (a pending sync from an interrupted run) makes the same
     # two writes and must keep the same order.
-    output = _write_existing_documents(
+    output = write_documents(
         tmp_path / "documents.json",
         [
             {
@@ -902,7 +865,7 @@ def test_incremental_harvest_writes_the_journal_before_the_corpus_on_replay(
 
 
 def test_incremental_harvest_initial_window_uses_latest_baseline_datestamp(tmp_path):
-    output = _write_existing_documents(
+    output = write_documents(
         tmp_path / "documents.json",
         [
             {
@@ -942,7 +905,7 @@ def test_incremental_harvest_initial_window_uses_latest_baseline_datestamp(tmp_p
 
 
 def test_incremental_harvest_initial_window_falls_back_without_baseline_datestamps(tmp_path):
-    output = _write_existing_documents(
+    output = write_documents(
         tmp_path / "documents.json",
         [{
             "title": "No datestamp",
@@ -968,7 +931,7 @@ def test_incremental_harvest_initial_window_falls_back_without_baseline_datestam
 
 
 def test_incremental_harvest_skips_invalid_records_without_deleting_existing(tmp_path):
-    output = _write_existing_documents(
+    output = write_documents(
         tmp_path / "documents.json",
         [{
             "title": "Existing paper",
@@ -1027,7 +990,7 @@ def test_incremental_harvest_handles_no_records_match(tmp_path):
         "oai_identifier": "oai:test:existing",
         "oai_datestamp": "2026-11-20",
     }]
-    output = _write_existing_documents(tmp_path / "documents.json", original)
+    output = write_documents(tmp_path / "documents.json", original)
 
     class EmptySyncClient(FakeSyncClient):
         def ListRecords(self, **params):
@@ -1057,7 +1020,7 @@ def test_incremental_harvest_handles_no_records_match(tmp_path):
 
 
 def test_incremental_harvest_reuses_overlapping_date_window(tmp_path):
-    output = _write_existing_documents(
+    output = write_documents(
         tmp_path / "documents.json",
         [{
             "title": "Existing",
@@ -1095,7 +1058,7 @@ def test_incremental_harvest_reuses_overlapping_date_window(tmp_path):
 
 
 def test_incremental_harvest_formats_second_granularity(tmp_path):
-    output = _write_existing_documents(
+    output = write_documents(
         tmp_path / "documents.json",
         [{
             "title": "Existing",
@@ -1138,7 +1101,7 @@ def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path
         "oai_identifier": "oai:test:delete",
         "oai_datestamp": "2026-11-20",
     }]
-    _write_existing_documents(output, original)
+    write_documents(output, original)
     client = FakeSyncClient([
         FakeSyncRecord(
             "oai:test:delete",
@@ -1193,7 +1156,7 @@ def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path
 
 
 def test_incremental_harvest_refuses_legacy_documents(tmp_path):
-    output = _write_existing_documents(
+    output = write_documents(
         tmp_path / "documents.json",
         [{
             "title": "Legacy",
@@ -1216,7 +1179,7 @@ def test_incremental_harvest_refuses_legacy_documents(tmp_path):
 
 
 def test_incremental_harvest_does_not_advance_after_bad_record(tmp_path):
-    output = _write_existing_documents(
+    output = write_documents(
         tmp_path / "documents.json",
         [{
             "title": "Existing",
@@ -1258,7 +1221,7 @@ def test_incremental_harvest_does_not_advance_after_bad_record(tmp_path):
 
 
 def test_incremental_harvest_classifies_missing_header_fields_as_blocked(tmp_path):
-    output = _write_existing_documents(
+    output = write_documents(
         tmp_path / "documents.json",
         [{
             "title": "Existing",
@@ -1288,18 +1251,13 @@ def test_incremental_harvest_classifies_missing_header_fields_as_blocked(tmp_pat
         assert not (tmp_path / "temp" / "oai_sync_state.json").exists()
 
 
-def test_main_persists_greppable_oai_record_failure(tmp_path, monkeypatch, caplog):
-    import dataclasses
-
+def test_main_persists_greppable_oai_record_failure(
+    tmp_path, monkeypatch, caplog, ingest_settings
+):
     data_dir = tmp_path / "data"
-    monkeypatch.setattr(
-        ingestion_settings,
-        "_current",
-        dataclasses.replace(
-            ingestion_settings.get(),
-            ingest_json_path=str(data_dir / "documents.json"),
-            temp_dir=str(data_dir / "temp"),
-        ),
+    ingest_settings(
+        ingest_json_path=str(data_dir / "documents.json"),
+        temp_dir=str(data_dir / "temp"),
     )
     monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
 
@@ -1328,20 +1286,15 @@ def test_main_persists_greppable_oai_record_failure(tmp_path, monkeypatch, caplo
     assert blocked_logs[0].extra_data["code"] == "OAI_RECORD_BLOCKED"
 
 
-def test_successful_sync_clears_previous_oai_failure_marker(tmp_path, monkeypatch):
-    import dataclasses
-
+def test_successful_sync_clears_previous_oai_failure_marker(
+    tmp_path, monkeypatch, ingest_settings
+):
     data_dir = tmp_path / "data"
     temp_dir = data_dir / "temp"
     temp_dir.mkdir(parents=True)
-    monkeypatch.setattr(
-        ingestion_settings,
-        "_current",
-        dataclasses.replace(
-            ingestion_settings.get(),
-            ingest_json_path=str(data_dir / "documents.json"),
-            temp_dir=str(temp_dir),
-        ),
+    ingest_settings(
+        ingest_json_path=str(data_dir / "documents.json"),
+        temp_dir=str(temp_dir),
     )
     marker = data_dir / "oai_sync_failure.json"
     marker.write_text(json.dumps({"status": "blocked"}), encoding="utf-8")
@@ -1402,18 +1355,14 @@ def test_main_sync_rejects_other_operation_flags(monkeypatch, extra_args):
 
 @pytest.mark.parametrize("override", ["--json", "--db"])
 def test_main_sync_refuses_per_run_corpus_or_database_overrides(
-    tmp_path, monkeypatch, override
+    tmp_path, monkeypatch, override, ingest_settings
 ):
-    import dataclasses
-
     data_dir = tmp_path / "configured"
-    settings = dataclasses.replace(
-        ingestion_settings.SETTINGS,
+    settings = ingest_settings(
         ingest_json_path=str(data_dir / "documents.json"),
         db_path=str(data_dir / "vector_db"),
         temp_dir=str(data_dir / "temp"),
     )
-    monkeypatch.setattr(ingestion_settings, "_current", settings)
 
     lock_calls = []
     monkeypatch.setattr(
@@ -1435,18 +1384,14 @@ def test_main_sync_refuses_per_run_corpus_or_database_overrides(
 
 
 def test_main_all_resets_incremental_sync_state_after_harvest_and_index(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, ingest_settings
 ):
-    import dataclasses
-
     data_dir = tmp_path / "data"
     temp_dir = data_dir / "temp"
-    settings = dataclasses.replace(
-        ingestion_settings.SETTINGS,
+    settings = ingest_settings(
         ingest_json_path=str(data_dir / "documents.json"),
         temp_dir=str(temp_dir),
     )
-    monkeypatch.setattr(ingestion_settings, "_current", settings)
     monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
 
     state_path = paths.sync_state_path()
@@ -1548,21 +1493,18 @@ def test_main_sync_commits_checkpoint_after_chroma_changes(tmp_path, monkeypatch
     assert sync_complete.extra_data["skipped"] == 3
 
 
-def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch):
-    import dataclasses
+def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch, ingest_settings):
     from pathlib import Path
 
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     json_path = _write_json(data_dir, n=2)
     db_path = tmp_path / "vector_db"
-    settings = dataclasses.replace(
-        ingestion_settings.SETTINGS,
+    settings = ingest_settings(
         ingest_json_path=str(json_path),
         db_path=str(db_path),
         temp_dir=str(data_dir / "temp"),
     )
-    monkeypatch.setattr(ingestion_settings, "_current", settings)
 
     client = FakeClient()
     index_module.build_index(
@@ -1990,9 +1932,7 @@ def test_index_restarts_when_the_corpus_changed(tmp_path):
     assert [len(b["ids"]) for b in client.collection.batches] == [5]
 
 
-def test_index_restarts_when_the_model_changed(tmp_path, monkeypatch):
-    import dataclasses
-
+def test_index_restarts_when_the_model_changed(tmp_path, ingest_settings):
     json_path = _write_json(tmp_path, n=4)
     temp = tmp_path / "temp"
 
@@ -2007,11 +1947,7 @@ def test_index_restarts_when_the_model_changed(tmp_path, monkeypatch):
 
     # A partial collection embedded with another model is not a prefix of this
     # build: the stored vectors and the query model would disagree.
-    monkeypatch.setattr(
-        ingestion_settings,
-        "_current",
-        dataclasses.replace(ingestion_settings.get(), model_name="other/model"),
-    )
+    ingest_settings(model_name="other/model")
     client = CountingClient()
     total = index_module.build_index(
         json_path=json_path, model=FakeModel(), client=client, temp_dir=temp
@@ -2452,17 +2388,9 @@ def test_ingest_lock_refuses_a_second_writer(tmp_path):
         pass
 
 
-def test_run_summary_appends_to_history(tmp_path, monkeypatch):
-    import dataclasses
-
+def test_run_summary_appends_to_history(tmp_path, ingest_settings):
     data_dir = tmp_path / "data"
-    monkeypatch.setattr(
-        ingestion_settings,
-        "_current",
-        dataclasses.replace(
-            ingestion_settings.get(), ingest_json_path=str(data_dir / "d.json")
-        ),
-    )
+    ingest_settings(ingest_json_path=str(data_dir / "d.json"))
 
     reporting._write_run_summary(
         status="ok",
@@ -2493,18 +2421,12 @@ def test_run_summary_appends_to_history(tmp_path, monkeypatch):
     assert second["stage"] == "index"
 
 
-def test_failed_run_does_not_touch_history(tmp_path, monkeypatch, caplog):
+def test_failed_run_does_not_touch_history(
+    tmp_path, monkeypatch, caplog, ingest_settings
+):
     # The incident this guards: a traceback scrolls past and a --rm container
     # takes the only copy with it, so nothing says the run failed.
-    import dataclasses
-
-    monkeypatch.setattr(
-        ingestion_settings,
-        "_current",
-        dataclasses.replace(
-            ingestion_settings.get(), ingest_json_path=str(tmp_path / "d.json")
-        ),
-    )
+    ingest_settings(ingest_json_path=str(tmp_path / "d.json"))
 
     def boom(**kwargs):
         raise TypeError("sequence item 1: expected str instance, NoneType found")
@@ -2528,18 +2450,13 @@ def test_failed_run_does_not_touch_history(tmp_path, monkeypatch, caplog):
     assert not (tmp_path / "history.json").exists()
 
 
-def test_successful_run_records_what_it_resumed_from(tmp_path, monkeypatch):
-    import dataclasses
-
+def test_successful_run_records_what_it_resumed_from(
+    tmp_path, monkeypatch, ingest_settings
+):
     data_dir = tmp_path / "data"
-    monkeypatch.setattr(
-        ingestion_settings,
-        "_current",
-        dataclasses.replace(
-            ingestion_settings.get(),
-            ingest_json_path=str(data_dir / "d.json"),
-            temp_dir=str(data_dir / "temp"),
-        ),
+    ingest_settings(
+        ingest_json_path=str(data_dir / "d.json"),
+        temp_dir=str(data_dir / "temp"),
     )
     journal = data_dir / "temp" / "harvest.jsonl"
     journal.parent.mkdir(parents=True)
@@ -2562,18 +2479,11 @@ def test_successful_run_records_what_it_resumed_from(tmp_path, monkeypatch):
     assert entry["resume_from"] == {"records": 2, "scanned": 812}
 
 
-def test_fresh_run_records_no_resume_state(tmp_path, monkeypatch):
-    import dataclasses
-
+def test_fresh_run_records_no_resume_state(tmp_path, monkeypatch, ingest_settings):
     data_dir = tmp_path / "data"
-    monkeypatch.setattr(
-        ingestion_settings,
-        "_current",
-        dataclasses.replace(
-            ingestion_settings.get(),
-            ingest_json_path=str(data_dir / "d.json"),
-            temp_dir=str(data_dir / "temp"),
-        ),
+    ingest_settings(
+        ingest_json_path=str(data_dir / "d.json"),
+        temp_dir=str(data_dir / "temp"),
     )
     monkeypatch.setattr(ingest, "harvest", lambda **kwargs: [{"title": "A"}])
 
@@ -2881,17 +2791,9 @@ def test_build_index_loads_the_model_on_the_resolved_device(tmp_path, monkeypatc
     assert stats["device"] == "cuda"
 
 
-def test_run_summary_records_the_device_it_used(tmp_path, monkeypatch):
-    import dataclasses
-
+def test_run_summary_records_the_device_it_used(tmp_path, ingest_settings):
     data_dir = tmp_path / "data"
-    monkeypatch.setattr(
-        ingestion_settings,
-        "_current",
-        dataclasses.replace(
-            ingestion_settings.get(), ingest_json_path=str(data_dir / "d.json")
-        ),
-    )
+    ingest_settings(ingest_json_path=str(data_dir / "d.json"))
 
     reporting._write_run_summary(
         status="ok",
@@ -2918,14 +2820,12 @@ def test_run_summary_records_the_device_it_used(tmp_path, monkeypatch):
 
 
 # ---------- ingest history metrics ----------
-def _index_settings(tmp_path, monkeypatch, client, n=3):
+def _index_settings(tmp_path, monkeypatch, client, ingest_settings, n=3):
     """A corpus, a fake Chroma client, and a fake model for `main --index`.
 
     `--index` calls `build_index` without a model, so without the stub it would
     load the real `SentenceTransformer` and download weights.
     """
-    import dataclasses
-
     class FakeTransformer:
         def __init__(self, name, device=None):
             pass
@@ -2936,15 +2836,10 @@ def _index_settings(tmp_path, monkeypatch, client, n=3):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     json_path = _write_json(data_dir, n=n)
-    monkeypatch.setattr(
-        ingestion_settings,
-        "_current",
-        dataclasses.replace(
-            ingestion_settings.get(),
-            ingest_json_path=str(json_path),
-            db_path=str(tmp_path / "vector_db"),
-            temp_dir=str(data_dir / "temp"),
-        ),
+    ingest_settings(
+        ingest_json_path=str(json_path),
+        db_path=str(tmp_path / "vector_db"),
+        temp_dir=str(data_dir / "temp"),
     )
     monkeypatch.setattr(ingest.chromadb, "PersistentClient", lambda path: client)
     # These tests are about the history counts: no weights, and no torch import.
@@ -2957,8 +2852,8 @@ def _index_settings(tmp_path, monkeypatch, client, n=3):
     return json_path, data_dir
 
 
-def test_index_run_records_how_many_rows_it_added(tmp_path, monkeypatch):
-    _, data_dir = _index_settings(tmp_path, monkeypatch, FakeClient())
+def test_index_run_records_how_many_rows_it_added(tmp_path, monkeypatch, ingest_settings):
+    _, data_dir = _index_settings(tmp_path, monkeypatch, FakeClient(), ingest_settings)
 
     assert ingest.main(["--index"]) == 0
 
@@ -2969,8 +2864,8 @@ def test_index_run_records_how_many_rows_it_added(tmp_path, monkeypatch):
     assert entry["documents_added"] == 3
 
 
-def test_up_to_date_index_run_records_zero_added(tmp_path, monkeypatch):
-    _, data_dir = _index_settings(tmp_path, monkeypatch, FakeClient())
+def test_up_to_date_index_run_records_zero_added(tmp_path, monkeypatch, ingest_settings):
+    _, data_dir = _index_settings(tmp_path, monkeypatch, FakeClient(), ingest_settings)
 
     assert ingest.main(["--index"]) == 0
     assert ingest.main(["--index"]) == 0

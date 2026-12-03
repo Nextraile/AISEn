@@ -1,0 +1,29 @@
+import json
+
+
+class FakeRecord:
+    def __init__(self, metadata, identifier=None, datestamp=None):
+        self.metadata = metadata
+        if identifier is not None or datestamp is not None:
+            self.header = type(
+                "Header",
+                (),
+                {"identifier": identifier, "datestamp": datestamp},
+            )()
+
+
+def make_metadata(title, description, url="http://x/1.pdf", creators=None, date=None):
+    metadata = {
+        "title": [title],
+        "description": [description],
+        "identifier": [url],
+        "creator": creators if creators is not None else ["A", "B"],
+    }
+    if date is not None:
+        metadata["date"] = [date]
+    return metadata
+
+
+def write_documents(path, items):
+    path.write_text(json.dumps(items), encoding="utf-8")
+    return path
