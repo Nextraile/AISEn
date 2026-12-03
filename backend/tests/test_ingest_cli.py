@@ -1,9 +1,21 @@
+"""CLI tests for ingestion.ingest.
+
+Four concerns, one subject — the command:
+
+- ingest CLI sequencing: ``build_parser`` and the order ``main`` runs stages in;
+- locking: ``ingest_lock`` makes ``main`` single-writer;
+- reporting: ``_write_run_summary``, called only by ``main``;
+- ``python -m`` resolution: the package finds itself as ``__main__``.
+
+Hazard: these tests patch stage functions as globals of ``ingestion/ingest.py``.
+If ``main`` moves, the patches stop biting and the tests stay green while proving
+nothing.
+"""
+
 import json
 import subprocess
 import sys
-import types
 from contextlib import nullcontext
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -11,13 +23,11 @@ import pytest
 from fakes import FakeRecord, make_metadata, write_documents
 from ingestion import harvest as harvest_module
 from ingestion import index as index_module
-from ingestion import sync as sync_module
 from ingestion import (
     ingest, journal, locking, paths, reporting, settings as ingestion_settings,
-    sync_state,
 )
 
-# ---------- harvest ----------
+# ---------- ingest: build_parser and main sequencing ----------
 def test_harvest_skipped_count_reaches_the_run_summary(tmp_path, monkeypatch, ingest_settings):
     data_dir = tmp_path / "data"
     ingest_settings(
@@ -277,53 +287,6 @@ def test_main_sync_commits_checkpoint_after_chroma_changes(tmp_path, monkeypatch
     assert sync_complete.extra_data["skipped"] == 3
 
 
-def test_ingest_lock_refuses_a_second_writer(tmp_path):
-    pytest.importorskip("fcntl")
-    lock = tmp_path / ".ingest.lock"
-
-    with locking.ingest_lock(lock):
-        with pytest.raises(locking.IngestLocked, match="already running"):
-            with locking.ingest_lock(lock):
-                pass
-
-    # Released: a later run can take the lock again.
-    with locking.ingest_lock(lock):
-        pass
-
-
-def test_run_summary_appends_to_history(tmp_path, ingest_settings):
-    data_dir = tmp_path / "data"
-    ingest_settings(ingest_json_path=str(data_dir / "d.json"))
-
-    reporting._write_run_summary(
-        status="ok",
-        stage="harvest",
-        started_at="2026-01-01T00:00:00+00:00",
-        duration_s=12.5,
-        counts={"records": 5, "documents": 3},
-        resume_from={"records": 200, "scanned": 800},
-    )
-    reporting._write_run_summary(
-        status="ok",
-        stage="index",
-        started_at="2026-01-02T00:00:00+00:00",
-        duration_s=3.0,
-        counts={"records": 500},
-    )
-
-    # Append-only JSONL, one line per run, and the first entry survives intact.
-    lines = (data_dir / "history.json").read_text(encoding="utf-8").splitlines()
-    assert len(lines) == 2
-
-    first, second = (json.loads(line) for line in lines)
-    assert first["records_harvested"] == 5
-    assert first["documents_indexed"] == 3
-    assert first["resume_from"] == {"records": 200, "scanned": 800}
-    # A run that started from scratch says so, rather than omitting the key.
-    assert second["resume_from"] is None
-    assert second["stage"] == "index"
-
-
 def test_failed_run_does_not_touch_history(
     tmp_path, monkeypatch, caplog, ingest_settings
 ):
@@ -396,6 +359,55 @@ def test_fresh_run_records_no_resume_state(tmp_path, monkeypatch, ingest_setting
     assert entry["resume_from"] is None
 
 
+# ---------- locking: ingest_lock makes main single-writer ----------
+def test_ingest_lock_refuses_a_second_writer(tmp_path):
+    pytest.importorskip("fcntl")
+    lock = tmp_path / ".ingest.lock"
+
+    with locking.ingest_lock(lock):
+        with pytest.raises(locking.IngestLocked, match="already running"):
+            with locking.ingest_lock(lock):
+                pass
+
+    # Released: a later run can take the lock again.
+    with locking.ingest_lock(lock):
+        pass
+
+
+# ---------- reporting: _write_run_summary, called only by main ----------
+def test_run_summary_appends_to_history(tmp_path, ingest_settings):
+    data_dir = tmp_path / "data"
+    ingest_settings(ingest_json_path=str(data_dir / "d.json"))
+
+    reporting._write_run_summary(
+        status="ok",
+        stage="harvest",
+        started_at="2026-01-01T00:00:00+00:00",
+        duration_s=12.5,
+        counts={"records": 5, "documents": 3},
+        resume_from={"records": 200, "scanned": 800},
+    )
+    reporting._write_run_summary(
+        status="ok",
+        stage="index",
+        started_at="2026-01-02T00:00:00+00:00",
+        duration_s=3.0,
+        counts={"records": 500},
+    )
+
+    # Append-only JSONL, one line per run, and the first entry survives intact.
+    lines = (data_dir / "history.json").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+
+    first, second = (json.loads(line) for line in lines)
+    assert first["records_harvested"] == 5
+    assert first["documents_indexed"] == 3
+    assert first["resume_from"] == {"records": 200, "scanned": 800}
+    # A run that started from scratch says so, rather than omitting the key.
+    assert second["resume_from"] is None
+    assert second["stage"] == "index"
+
+
 def test_run_summary_records_the_device_it_used(tmp_path, ingest_settings):
     data_dir = tmp_path / "data"
     ingest_settings(ingest_json_path=str(data_dir / "d.json"))
@@ -424,7 +436,7 @@ def test_run_summary_records_the_device_it_used(tmp_path, ingest_settings):
     assert second["device"] is None
 
 
-# ---------- `python -m` module resolution ----------
+# ---------- python -m: the package resolves itself as __main__ ----------
 def test_journal_write_resolves_the_module_under_main(tmp_path):
     # The CLI registers the ingest module as `__main__`, never under its package
     # name; every other test reaches it through `from ingestion import ingest`,
