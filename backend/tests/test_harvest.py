@@ -453,6 +453,35 @@ def test_harvest_survives_a_torn_journal_line(tmp_path):
     assert [item["title"] for item in items] == ["Utuh", "Baru"]
 
 
+def test_journal_read_reports_the_lines_it_dropped(tmp_path, caplog):
+    journal_path = tmp_path / "temp" / "harvest.jsonl"
+    journal_path.parent.mkdir(parents=True)
+    good = {
+        "title": "Utuh",
+        "creators": [],
+        "description": "a" * 60,
+        "url": "u",
+        "date": "2024",
+        "_identifier": "x1",
+    }
+    journal_path.write_text(
+        json.dumps(good) + '\n{"title": "terpo', encoding="utf-8"
+    )
+
+    with caplog.at_level("INFO"):
+        items, _ = journal._read_journal(journal_path)
+
+    assert [item["title"] for item in items] == ["Utuh"]
+    complete = next(
+        record for record in caplog.records
+        if record.getMessage() == "journal read complete"
+    )
+    assert complete.extra_data["scanned"] == 2
+    assert complete.extra_data["kept"] == 1
+    assert complete.extra_data["dropped"] == {"malformed_json": 1}
+    assert complete.extra_data["dropped_total"] == 1
+
+
 # ---------- harvest: OAI page boundaries ----------
 class FakeRequest:
     def __init__(self, token):
