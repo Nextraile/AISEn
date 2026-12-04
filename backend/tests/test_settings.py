@@ -65,7 +65,16 @@ def test_empty_values_are_ignored():
 
 
 def test_empty_cors_falls_back_to_default():
-    assert Settings.from_env({"CORS_ALLOW_ORIGINS": " , "}).cors_allow_origins == ("*",)
+    assert Settings.from_env({"CORS_ALLOW_ORIGINS": ""}).cors_allow_origins == ("*",)
+    assert Settings.from_env({"CORS_ALLOW_ORIGINS": " "}).cors_allow_origins == ("*",)
+
+
+@pytest.mark.parametrize("raw", [" , ", ","])
+def test_cors_list_with_no_entries_is_rejected(raw):
+    # A value with separators but no entries is a typo, not "use the default":
+    # treating it as "*" would silently open the API to every origin.
+    with pytest.raises(ValueError, match="CORS_ALLOW_ORIGINS"):
+        Settings.from_env({"CORS_ALLOW_ORIGINS": raw})
 
 
 # ---------- validation ----------

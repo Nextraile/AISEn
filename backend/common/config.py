@@ -94,7 +94,9 @@ def _csv(env: Mapping[str, str], name: str, default: tuple[str, ...]) -> tuple[s
     if raw is None or raw.strip() == "":
         return default
     items = tuple(part.strip() for part in raw.split(",") if part.strip())
-    return items or default
+    if not items:
+        raise ValueError(f"{name}={raw!r} must contain at least one value.")
+    return items
 
 
 @dataclass(frozen=True)
