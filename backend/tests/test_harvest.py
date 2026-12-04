@@ -544,7 +544,7 @@ def test_harvest_resume_sends_the_saved_cursor(tmp_path, monkeypatch):
     asked = {}
 
     class FakeSickle:
-        def __init__(self, endpoint):
+        def __init__(self, endpoint, **kwargs):
             pass
 
         def ListRecords(self, **params):
@@ -576,7 +576,7 @@ def test_harvest_first_page_has_no_cursor_to_resume_from(tmp_path, monkeypatch):
     asked = {}
 
     class FakeSickle:
-        def __init__(self, endpoint):
+        def __init__(self, endpoint, **kwargs):
             pass
 
         def ListRecords(self, **params):
@@ -589,6 +589,25 @@ def test_harvest_first_page_has_no_cursor_to_resume_from(tmp_path, monkeypatch):
     harvest_into(tmp_path, target=3, records=None)
 
     assert "resumptionToken" not in asked
+
+def test_harvest_bounds_the_oai_request_with_a_timeout(tmp_path, monkeypatch):
+    recorded = {}
+
+    class FakeSickle:
+        def __init__(self, endpoint, **kwargs):
+            recorded["endpoint"] = endpoint
+            recorded["kwargs"] = kwargs
+
+        def ListRecords(self, **params):
+            return iter([])
+
+    import sickle
+
+    monkeypatch.setattr(sickle, "Sickle", FakeSickle)
+    harvest_into(tmp_path, target=1, records=None)
+
+    assert harvest_module.OAI_REQUEST_TIMEOUT_SECONDS == 60
+    assert recorded["kwargs"]["timeout"] == harvest_module.OAI_REQUEST_TIMEOUT_SECONDS
 
 def test_harvest_accepts_a_custom_progress_interval(tmp_path):
     records = [

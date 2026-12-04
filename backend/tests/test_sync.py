@@ -669,6 +669,47 @@ def test_incremental_harvest_classifies_missing_header_fields_as_blocked(tmp_pat
         assert not (tmp_path / "temp" / "oai_sync_state.json").exists()
 
 
+def test_incremental_sync_bounds_the_oai_request_with_a_timeout(
+    tmp_path, monkeypatch
+):
+    output = write_documents(
+        tmp_path / "documents.json",
+        [{
+            "title": "Baseline",
+            "creators": ["A"],
+            "description": "a" * 60,
+            "url": "http://x/1.pdf",
+            "date": "2024",
+            "oai_identifier": "oai:test:baseline",
+            "oai_datestamp": "2026-11-20",
+        }],
+    )
+    recorded = {}
+
+    class RecordingSickle:
+        def __init__(self, endpoint, **kwargs):
+            recorded["endpoint"] = endpoint
+            recorded["kwargs"] = kwargs
+
+        def Identify(self):
+            return FakeIdentify()
+
+        def ListRecords(self, **params):
+            return iter([])
+
+    import sickle
+
+    monkeypatch.setattr(sickle, "Sickle", RecordingSickle)
+    sync_module.incremental_harvest(
+        output=output,
+        temp_dir=tmp_path / "temp",
+        now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
+    )
+
+    assert harvest_module.OAI_REQUEST_TIMEOUT_SECONDS == 60
+    assert recorded["kwargs"]["timeout"] == harvest_module.OAI_REQUEST_TIMEOUT_SECONDS
+
+
 def test_incremental_sync_state_is_saved_only_on_explicit_commit(tmp_path):
     path = paths.sync_state_path(tmp_path)
     pending = paths.sync_pending_path(tmp_path)

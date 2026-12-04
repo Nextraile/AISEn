@@ -23,6 +23,10 @@ log = logging.getLogger("aisen.ingest")
 # users, so it stays Indonesian.
 UNKNOWN_DATE = "Tanggal tidak diketahui"
 
+# `sickle` forwards extra constructor kwargs to `requests`, so this bounds each
+# socket operation (connect and read), not the whole page transfer.
+OAI_REQUEST_TIMEOUT_SECONDS = 60
+
 class OAIRecordError(ValueError):
     """A malformed OAI record blocks sync checkpoint advancement.
 
@@ -120,7 +124,7 @@ def _default_records(endpoint: str, token: str | None = None) -> Iterable:
     # used: one page carries 39 headers flagged deleted that `is_valid_record`
     # then drops. Switching it changes page contents, so it is never inferred at
     # resume time — a resumed run must see the same stream the first one did.
-    return Sickle(endpoint).ListRecords(**params)
+    return Sickle(endpoint, timeout=OAI_REQUEST_TIMEOUT_SECONDS).ListRecords(**params)
 
 
 def _resume_snapshot() -> dict | None:
