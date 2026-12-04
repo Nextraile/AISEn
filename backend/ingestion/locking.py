@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 from contextlib import contextmanager
@@ -40,13 +41,19 @@ def ingest_lock(path: Path | None = None) -> Iterator[None]:
 
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        holder = lock_path.read_text(encoding="utf-8").strip()
+    except OSError as error:
+        if error.errno not in {errno.EAGAIN, errno.EWOULDBLOCK}:
+            handle.close()
+            raise
+        try:
+            holder = lock_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            holder = ""
         handle.close()
         raise IngestLocked(
             "another ingest is already running"
             + (f" ({holder})" if holder else "")
-            + f"; wait for it to finish, or remove {lock_path} if it is stale"
+            + "; wait for it to finish"
         ) from None
 
     handle.seek(0)
