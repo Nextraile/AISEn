@@ -442,7 +442,15 @@ def build_index(
     db_path = db_path if db_path is not None else s.db_path
     batch_size = batch_size if batch_size is not None else s.insert_batch_size
     source = Path(json_path)
-    data = json.loads(source.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(source.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ValueError(f"{json_path} is missing: run --harvest first") from None
+    except (OSError, ValueError) as error:
+        raise ValueError(
+            f"{json_path} cannot be read as JSON: {type(error).__name__}: {error}. "
+            "Re-run --harvest to rebuild it."
+        ) from None
     if not data:
         raise ValueError(f"{json_path} is empty: run --harvest first")
 
@@ -706,7 +714,16 @@ def upsert_index(
     json_path = json_path if json_path is not None else s.ingest_json_path
     db_path = db_path if db_path is not None else s.db_path
     batch_size = batch_size if batch_size is not None else s.insert_batch_size
-    data = json.loads(Path(json_path).read_text(encoding="utf-8"))
+    data = None
+    try:
+        data = json.loads(Path(json_path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ValueError(f"{json_path} is missing: run --harvest first") from None
+    except (OSError, ValueError) as error:
+        raise ValueError(
+            f"{json_path} cannot be read as JSON: {type(error).__name__}: {error}. "
+            "Re-run --harvest to rebuild it."
+        ) from None
     if not isinstance(data, list):
         raise ValueError(f"{json_path} must contain a JSON list of records.")
 

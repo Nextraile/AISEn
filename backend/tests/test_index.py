@@ -308,6 +308,18 @@ def test_build_index_rejects_empty_json(tmp_path):
         index_module.build_index(json_path=json_path, model=FakeModel(), client=FakeClient())
 
 
+def test_build_index_names_a_missing_corpus(tmp_path):
+    missing_path = tmp_path / "never-created.json"
+    with pytest.raises(ValueError) as excinfo:
+        index_module.build_index(
+            json_path=missing_path, model=FakeModel(), client=FakeClient()
+        )
+
+    message = str(excinfo.value)
+    assert str(missing_path) in message
+    assert "--harvest first" in message
+
+
 class CountingCollection(FakeCollection):
     """A fake collection that supports the resume and incremental read paths."""
 
@@ -785,6 +797,17 @@ def test_upsert_index_requires_an_existing_collection(tmp_path):
     assert not client.creation_attempted
     assert client.collection.count() == 0
 
+
+def test_upsert_index_names_a_missing_corpus(tmp_path):
+    missing_path = tmp_path / "never-created.json"
+    with pytest.raises(ValueError) as excinfo:
+        index_module.upsert_index(
+            json_path=missing_path, model=FakeModel(), client=FakeClient()
+        )
+
+    message = str(excinfo.value)
+    assert str(missing_path) in message
+    assert "--harvest first" in message
 
 def test_upsert_index_refuses_legacy_positional_collection(tmp_path):
     json_path = _write_json(tmp_path, n=2)
