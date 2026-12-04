@@ -605,35 +605,41 @@ def harvest(
                 break
 
             scanned += 1
-            identifier = ""
+            header = getattr(record, "header", None)
+            identifier = str(getattr(header, "identifier", "") or "")
+            datestamp = str(getattr(header, "datestamp", "") or "")
+
             try:
                 metadata = record.metadata
             except AttributeError:
+                # a deleted record carries no metadata: not an error
                 dropped["deleted"] = dropped.get("deleted", 0) + 1
                 report_progress()
                 continue
             except Exception as error:  # noqa: BLE001 - malformed record payload
+                # A metadata accessor that raises counts as one parse-error
+                # drop, so `scanned == kept + dropped_total` still holds; the
+                # warning carries the identifier because the cursor is
+                # page-granular and this record will not be fetched again.
                 skipped += 1
                 dropped["parse_error"] = dropped.get("parse_error", 0) + 1
-                try:
-                    header = getattr(record, "header", None)
-                    identifier = getattr(header, "identifier", "") or ""
-                except Exception:  # noqa: BLE001 - identifier may be malformed too
-                    identifier = ""
                 log.warning(
                     "harvest skipped record",
                     extra={"event": "harvest_record_metadata_parse_failed", "extra_data": {
                         "id": identifier or "-",
-                        "reason": "{}: {}".format(type(error).__name__, error),
+                        "reason": "metadata: {}: {}".format(type(error).__name__, error),
                     }},
                 )
                 report_progress()
                 continue
 
+            # Both the filter and the mapping read fields that a broken record
+            # can leave malformed (a non-list <dc:creator>, a value that is not
+            # a string), so both are guarded: one bad record must not abort a
+            # 48k-record harvest. Skipping is safe because the cursor is
+            # page-granular, so the record will not be fetched again; the
+            # warning is the only trace, which is why it carries the identifier.
             try:
-                header = getattr(record, "header", None)
-                identifier = str(getattr(header, "identifier", "") or "")
-                datestamp = str(getattr(header, "datestamp", "") or "")
                 if not is_valid_record(metadata):
                     dropped["unsuitable"] = dropped.get("unsuitable", 0) + 1
                     report_progress()

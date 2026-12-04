@@ -28,13 +28,15 @@ def test_harvest_skips_admin_short_and_broken_records(tmp_path):
     ]
 
     output = tmp_path / "clean.json"
-    items = harvest_into(tmp_path, target=10, records=records)
+    stats: dict = {}
+    items = harvest_into(tmp_path, target=10, records=records, stats=stats)
 
     assert len(items) == 1
     assert items[0]["title"] == "Layak"
     assert items[0]["date"] == "2024"
     assert items[0]["creators"] == ["A", "B"]
     assert json.loads(output.read_text(encoding="utf-8")) == items
+    assert stats["skipped"] == 0
 
 
 def test_harvest_fills_default_date(tmp_path):
@@ -116,6 +118,38 @@ def test_harvest_skips_a_record_it_cannot_parse(tmp_path, caplog):
     assert skipped[0].extra_data == {
         "id": "oai:bad",
         "reason": "TypeError: sequence item 1: expected str instance, NoneType found",
+    }
+
+
+def test_harvest_skips_a_record_whose_metadata_raises(tmp_path, caplog):
+    class RaisingMetadata:
+        def __init__(self, identifier):
+            self.header = type(
+                "Header", (), {"identifier": identifier, "datestamp": "2026-11-28"}
+            )()
+
+        @property
+        def metadata(self):
+            raise RuntimeError("boom")
+
+    records = [
+        FakeRecord(make_metadata("Baik 1", "a" * 60), identifier="oai:good1"),
+        RaisingMetadata("oai:bad"),
+        FakeRecord(make_metadata("Baik 2", "a" * 60), identifier="oai:good2"),
+    ]
+    stats: dict = {}
+
+    with caplog.at_level("WARNING"):
+        items = harvest_into(tmp_path, target=10, records=records, stats=stats)
+
+    assert [item["title"] for item in items] == ["Baik 1", "Baik 2"]
+    assert stats["skipped"] == 1
+
+    skipped = [r for r in caplog.records if r.getMessage() == "harvest skipped record"]
+    assert len(skipped) == 1
+    assert skipped[0].extra_data == {
+        "id": "oai:bad",
+        "reason": "metadata: RuntimeError: boom",
     }
 
 
