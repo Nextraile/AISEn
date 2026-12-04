@@ -1324,3 +1324,25 @@ def test_corrupt_index_state_is_reported_and_ignored(tmp_path, caplog):
     with caplog.at_level("WARNING"):
         assert index_module._load_index_state(tmp_path / "absent.json") is None
     assert caplog.records == []
+
+
+def test_vector_cache_width_header_is_written_atomically(tmp_path, monkeypatch):
+    # A torn `.width` file made `_cached_vectors` read `int("")` and return [],
+    # discarding a finished encode cache. The header now goes through the same
+    # atomic write as the rest of the state files.
+    writes = []
+    real_atomic_write = ingest._atomic_write
+
+    def spy(path, text):
+        writes.append(path)
+        real_atomic_write(path, text)
+
+    monkeypatch.setattr(ingest, "_atomic_write", spy)
+
+    cache_path = tmp_path / "index_vectors.npy"
+    index_module._append_vectors(cache_path, [[1.0, 0.0], [0.0, 1.0]])
+
+    assert cache_path.with_name(cache_path.name + ".width") in writes
+    assert (tmp_path / "index_vectors.npy.width").read_text(encoding="utf-8") == "2"
+    assert list(tmp_path.glob("*.tmp")) == []
+    assert cache_path.stat().st_size == 16

@@ -372,7 +372,7 @@ def _append_vectors(cache_path: Path, rows: Sequence[Sequence[float]]) -> None:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     header = cache_path.parent / (cache_path.name + ".width")
     if not header.exists():
-        header.write_text(str(width), encoding="utf-8")
+        _write(header, str(width))
     matrix = np.asarray(rows, dtype=np.float32)
     with cache_path.open("ab") as handle:
         handle.write(matrix.tobytes())
