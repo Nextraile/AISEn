@@ -419,6 +419,49 @@ def test_fresh_run_records_no_resume_state(tmp_path, monkeypatch):
     assert entry["resume_from"] is None
     assert not (data_dir / "ingest_in_progress.json").exists()
 
+def test_failed_history_write_still_exits_zero(
+    tmp_path, monkeypatch, caplog, ingest_settings
+):
+    # The corpus already advanced by the time the summary is written, so a
+    # read-only mount or a full disk must not turn a finished run into a failure.
+    data_dir = tmp_path / "data"
+    ingest_settings(
+        ingest_json_path=str(data_dir / "d.json"),
+        temp_dir=str(data_dir / "temp"),
+    )
+    monkeypatch.setattr(ingest, "harvest", lambda **kwargs: [{"title": "A"}])
+
+    def full_disk(**kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ingest, "_write_run_summary", full_disk)
+
+    finished = []
+    real_finish_run = reporting.finish_run
+
+    def spy_finish_run():
+        finished.append(True)
+        real_finish_run()
+
+    monkeypatch.setattr(ingest, "finish_run", spy_finish_run)
+
+    with caplog.at_level("INFO"):
+        code = ingest.main(["--harvest"])
+
+    assert code == 0
+    failed = [r for r in caplog.records if r.getMessage() == "ingest history write failed"]
+    assert len(failed) == 1, caplog.text
+    assert failed[0].levelname == "ERROR"
+    assert "disk full" in failed[0].extra_data["error"]
+    complete = [r for r in caplog.records if r.getMessage() == "ingest complete"]
+    assert complete, caplog.text
+    # finish_run() must still clear the in-progress marker even though the
+    # history write raised; an early return would leak the marker and make the
+    # next run warn about an interrupted run that actually completed.
+    assert finished == [True]
+    assert not (data_dir / "ingest_in_progress.json").exists()
+
+
 # ---------- locking: ingest_lock makes main single-writer ----------
 def test_ingest_lock_refuses_a_second_writer(tmp_path):
     pytest.importorskip("fcntl")
