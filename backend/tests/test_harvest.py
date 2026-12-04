@@ -481,6 +481,24 @@ def test_journal_read_reports_the_lines_it_dropped(tmp_path, caplog):
     assert complete.extra_data["dropped"] == {"malformed_json": 1}
     assert complete.extra_data["dropped_total"] == 1
 
+def test_atomic_write_fsyncs_the_directory(tmp_path, monkeypatch):
+    seen = []
+    original = journal._fsync_directory
+
+    def record(directory):
+        seen.append(directory)
+        return original(directory)
+
+    monkeypatch.setattr(journal, "_fsync_directory", record)
+    sub = tmp_path / "sub"
+    sub.mkdir()
+
+    journal._atomic_write(sub / "file.txt", "x")
+
+    assert seen == [sub]
+    assert (sub / "file.txt").read_text(encoding="utf-8") == "x"
+    assert journal._fsync_directory(tmp_path / "does-not-exist") is None
+
 
 # ---------- harvest: OAI page boundaries ----------
 class FakeRequest:
