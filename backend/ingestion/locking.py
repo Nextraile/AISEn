@@ -33,7 +33,7 @@ def ingest_lock(path: Path | None = None) -> Iterator[None]:
     try:
         import fcntl  # POSIX only; Docker and WSL both have it
     except ImportError:
-        log.debug("fcntl unavailable on this platform; skipping the ingest lock")
+        log.debug("fcntl unavailable on this platform; skipping the ingest lock", extra={"event": "ingest_lock_unavailable"})
         yield
         handle.close()
         return

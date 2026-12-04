@@ -12,14 +12,17 @@ If ``main`` moves, the patches stop biting and the tests stay green while provin
 nothing.
 """
 
+import ast
 import json
 import subprocess
 import sys
+import time
 from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
 
+from common.log import EVENT_NAMES, RunIdFilter
 from fakes import FakeRecord, make_metadata, write_documents
 from ingestion import harvest as harvest_module
 from ingestion import index as index_module
@@ -28,6 +31,17 @@ from ingestion import (
 )
 
 # ---------- ingest: build_parser and main sequencing ----------
+def test_parser_names_progress_interval_units_explicitly():
+    args = ingest.build_parser().parse_args(
+        ["--harvest", "--progress-interval-seconds", "2"]
+    )
+    assert args.progress_interval_seconds == 2
+
+    with pytest.raises(SystemExit) as exc_info:
+        ingest.build_parser().parse_args(["--harvest", "--progress-every", "250"])
+    assert exc_info.value.code == 2
+
+
 def test_harvest_skipped_count_reaches_the_run_summary(tmp_path, monkeypatch, ingest_settings):
     data_dir = tmp_path / "data"
     ingest_settings(
@@ -48,13 +62,18 @@ def test_harvest_skipped_count_reaches_the_run_summary(tmp_path, monkeypatch, in
     assert entry["records_harvested"] == 1
 
 
-def test_main_persists_greppable_oai_record_failure(
-    tmp_path, monkeypatch, caplog, ingest_settings
-):
+def test_main_persists_greppable_oai_record_failure(tmp_path, monkeypatch, caplog):
+    import dataclasses
+
     data_dir = tmp_path / "data"
-    ingest_settings(
-        ingest_json_path=str(data_dir / "documents.json"),
-        temp_dir=str(data_dir / "temp"),
+    monkeypatch.setattr(
+        ingestion_settings,
+        "_current",
+        dataclasses.replace(
+            ingestion_settings.get(),
+            ingest_json_path=str(data_dir / "documents.json"),
+            temp_dir=str(data_dir / "temp"),
+        ),
     )
     monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
 
@@ -81,7 +100,10 @@ def test_main_persists_greppable_oai_record_failure(
     ]
     assert len(blocked_logs) == 1
     assert blocked_logs[0].extra_data["code"] == "OAI_RECORD_BLOCKED"
-
+    assert blocked_logs[0].extra_data["scanned"] == 1
+    assert blocked_logs[0].extra_data["kept"] == 0
+    assert blocked_logs[0].extra_data["dropped_total"] == 1
+    assert blocked_logs[0].extra_data["blocked_reason"] == "blocked"
 
 def test_successful_sync_clears_previous_oai_failure_marker(
     tmp_path, monkeypatch, ingest_settings
@@ -287,12 +309,36 @@ def test_main_sync_commits_checkpoint_after_chroma_changes(tmp_path, monkeypatch
     assert sync_complete.extra_data["skipped"] == 3
 
 
-def test_failed_run_does_not_touch_history(
-    tmp_path, monkeypatch, caplog, ingest_settings
-):
+def test_failed_run_does_not_touch_history(tmp_path, monkeypatch, caplog):
     # The incident this guards: a traceback scrolls past and a --rm container
     # takes the only copy with it, so nothing says the run failed.
-    ingest_settings(ingest_json_path=str(tmp_path / "d.json"))
+    import dataclasses
+
+    monkeypatch.setattr(
+        ingestion_settings,
+        "_current",
+        dataclasses.replace(
+            ingestion_settings.get(), ingest_json_path=str(tmp_path / "d.json")
+        ),
+    )
+
+    class LockThatChecksFailureMarker:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            if exc_type is not None:
+                marker = json.loads(
+                    (tmp_path / "ingest_in_progress.json").read_text(
+                        encoding="utf-8"
+                    )
+                )
+                assert marker["status"] == "failed"
+            return False
+
+    monkeypatch.setattr(
+        ingest, "ingest_lock", lambda: LockThatChecksFailureMarker()
+    )
 
     def boom(**kwargs):
         raise TypeError("sequence item 1: expected str instance, NoneType found")
@@ -314,7 +360,13 @@ def test_failed_run_does_not_touch_history(
     # A failure must not be appended: /ready reads the last line as the state of
     # the data, and a failed run produced none.
     assert not (tmp_path / "history.json").exists()
-
+    run_marker = json.loads(
+        (tmp_path / "ingest_in_progress.json").read_text(encoding="utf-8")
+    )
+    assert run_marker["status"] == "failed"
+    assert run_marker["run_id"]
+    assert run_marker["stage"] == "harvest"
+    assert run_marker["error"].startswith("TypeError: sequence item 1")
 
 def test_successful_run_records_what_it_resumed_from(
     tmp_path, monkeypatch, ingest_settings
@@ -345,11 +397,18 @@ def test_successful_run_records_what_it_resumed_from(
     assert entry["resume_from"] == {"records": 2, "scanned": 812}
 
 
-def test_fresh_run_records_no_resume_state(tmp_path, monkeypatch, ingest_settings):
+def test_fresh_run_records_no_resume_state(tmp_path, monkeypatch):
+    import dataclasses
+
     data_dir = tmp_path / "data"
-    ingest_settings(
-        ingest_json_path=str(data_dir / "d.json"),
-        temp_dir=str(data_dir / "temp"),
+    monkeypatch.setattr(
+        ingestion_settings,
+        "_current",
+        dataclasses.replace(
+            ingestion_settings.get(),
+            ingest_json_path=str(data_dir / "d.json"),
+            temp_dir=str(data_dir / "temp"),
+        ),
     )
     monkeypatch.setattr(ingest, "harvest", lambda **kwargs: [{"title": "A"}])
 
@@ -357,7 +416,7 @@ def test_fresh_run_records_no_resume_state(tmp_path, monkeypatch, ingest_setting
 
     entry = json.loads((data_dir / "history.json").read_text(encoding="utf-8"))
     assert entry["resume_from"] is None
-
+    assert not (data_dir / "ingest_in_progress.json").exists()
 
 # ---------- locking: ingest_lock makes main single-writer ----------
 def test_ingest_lock_refuses_a_second_writer(tmp_path):
@@ -636,3 +695,310 @@ def test_journal_write_lookup_names_the_entry_point_when_both_keys_miss(
         journal._write(tmp_path / "probe.json", "x")
 
     assert "python -m ingestion.ingest" in str(excinfo.value)
+
+
+# ---------- run observability ----------
+
+def test_run_summary_persists_run_and_stage_durations(tmp_path, monkeypatch):
+    import dataclasses
+
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(
+        ingestion_settings,
+        "_current",
+        dataclasses.replace(
+            ingestion_settings.get(),
+            ingest_json_path=str(data_dir / "documents.json"),
+        ),
+    )
+    reporting._write_run_summary(
+        status="ok",
+        stage="index",
+        started_at="2026-01-01T00:00:00+00:00",
+        duration_s=8.0,
+        counts={"stage_durations_s": {"harvest": 3.0, "index": 4.0}},
+    )
+    entry = json.loads((data_dir / "history.json").read_text(encoding="utf-8"))
+    assert entry["run_duration_s"] == 8.0
+    assert entry["duration_s"] == 8.0
+    assert entry["stage_durations_s"] == {"harvest": 3.0, "index": 4.0}
+
+def test_main_reports_stage_local_durations_separately_from_run(tmp_path, monkeypatch, caplog):
+    import dataclasses
+
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(
+        ingestion_settings,
+        "_current",
+        dataclasses.replace(
+            ingestion_settings.get(),
+            ingest_json_path=str(data_dir / "documents.json"),
+            temp_dir=str(data_dir / "temp"),
+        ),
+    )
+    monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
+    monkeypatch.setattr(ingest, "reset_incremental_sync_state", lambda: None)
+
+    class Clock:
+        now = 0.0
+
+        def monotonic(self):
+            return self.now
+
+        def advance(self, seconds):
+            self.now += seconds
+
+    clock = Clock()
+    monkeypatch.setattr(ingest.time, "monotonic", clock.monotonic)
+
+    def fake_harvest(**kwargs):
+        clock.advance(2.0)
+        kwargs["stats"].update({
+            "scanned": 3, "kept": 2, "dropped": {"unsuitable": 1},
+            "dropped_total": 1, "skipped": 0,
+        })
+        return [{"title": "A"}, {"title": "B"}]
+
+    def fake_index(**kwargs):
+        clock.advance(3.0)
+        return 2
+
+    monkeypatch.setattr(ingest, "harvest", fake_harvest)
+    monkeypatch.setattr(ingest, "build_index", fake_index)
+    summary = {}
+    monkeypatch.setattr(
+        ingest, "_write_run_summary", lambda **kwargs: summary.update(kwargs)
+    )
+
+    with caplog.at_level("INFO"):
+        assert ingest.main(["--all"]) == 0
+
+    assert summary["duration_s"] == 5.0
+    assert summary["counts"]["stage_durations_s"] == {"harvest": 2.0, "index": 3.0}
+    stage_lines = [
+        record for record in caplog.records
+        if record.getMessage() == "stage complete"
+    ]
+    durations = {
+        record.extra_data["stage"]: record.extra_data["duration_s"]
+        for record in stage_lines
+    }
+    assert durations == {"harvest": 2.0, "index": 3.0}
+
+def test_main_assigns_one_run_id_to_pipeline_and_heartbeat_records(
+    tmp_path, monkeypatch, caplog, ingest_settings
+):
+    data_dir = tmp_path / "data"
+    ingest_settings(
+        ingest_json_path=str(data_dir / "documents.json"),
+        temp_dir=str(data_dir / "temp"),
+    )
+    monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
+    caplog.handler.addFilter(RunIdFilter())
+
+    def fake_harvest(**kwargs):
+        from ingestion.reporting import ProgressReporter
+
+        # ProgressReporter enforces a 100 ms minimum heartbeat interval.
+        reporter = ProgressReporter("harvest", interval_s=0.01)
+        with reporter.heartbeat(lambda: (0, {"probe": "heartbeat"})):
+            time.sleep(0.15)
+        reporter.report(1, force=True)
+        kwargs["stats"].update({
+            "scanned": 1, "kept": 1, "dropped": {}, "dropped_total": 0,
+        })
+        return [{"title": "A"}]
+
+    monkeypatch.setattr(ingest, "harvest", fake_harvest)
+
+    with caplog.at_level("INFO"):
+        assert ingest.main(["--harvest", "--fresh"]) == 0
+        first_records = [
+            record for record in caplog.records if record.name == "aisen.ingest"
+        ]
+        first_ids = {getattr(record, "run_id", None) for record in first_records}
+        assert len(first_ids) == 1
+        first_id = next(iter(first_ids))
+        assert first_id
+
+        heartbeat_records = [
+            record for record in first_records
+            if record.threadName.startswith("aisen-progress-harvest")
+        ]
+        assert heartbeat_records
+        assert all(record.run_id == first_id for record in heartbeat_records)
+
+        caplog.clear()
+        assert ingest.main(["--harvest", "--fresh"]) == 0
+        second_records = [
+            record for record in caplog.records if record.name == "aisen.ingest"
+        ]
+        second_ids = {getattr(record, "run_id", None) for record in second_records}
+        assert len(second_ids) == 1
+        second_id = next(iter(second_ids))
+        assert second_id
+        assert second_id != first_id
+
+    history = [
+        json.loads(line)
+        for line in (data_dir / "history.json").read_text(encoding="utf-8").splitlines()
+    ]
+    assert [entry["run_id"] for entry in history] == [first_id, second_id]
+
+
+def test_main_resets_run_context_after_keyboard_interrupt(
+    tmp_path, monkeypatch, caplog, ingest_settings
+):
+    data_dir = tmp_path / "data"
+    ingest_settings(
+        ingest_json_path=str(data_dir / "documents.json"),
+        temp_dir=str(data_dir / "temp"),
+    )
+    monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
+    caplog.handler.addFilter(RunIdFilter())
+
+    def interrupt(**kwargs):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(ingest, "harvest", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        ingest.main(["--harvest"])
+
+    marker = json.loads(
+        (data_dir / "ingest_in_progress.json").read_text(encoding="utf-8")
+    )
+    assert marker["status"] == "running"
+    assert marker["run_id"]
+
+    ingest.log.info("outside ingestion run", extra={"event": "external_log"})
+    outside = next(
+        record for record in reversed(caplog.records)
+        if record.getMessage() == "outside ingestion run"
+    )
+    assert not hasattr(outside, "run_id")
+
+
+def test_run_marker_reports_interrupted_previous_stage(tmp_path, monkeypatch, caplog):
+    import dataclasses
+
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(
+        ingestion_settings,
+        "_current",
+        dataclasses.replace(
+            ingestion_settings.get(), ingest_json_path=str(data_dir / "documents.json")
+        ),
+    )
+
+    reporting.begin_run(
+        started_at="2026-12-01T00:00:00+00:00",
+        stage="index",
+        run_id="dead-run-123",
+    )
+    reporting.set_run_stage(
+        started_at="2026-12-01T00:00:00+00:00",
+        stage="embedding",
+        run_id="dead-run-123",
+    )
+
+    with caplog.at_level("WARNING"):
+        reporting.begin_run(
+            started_at="2026-12-02T00:00:00+00:00",
+            stage="harvest",
+            run_id="new-run-456",
+        )
+
+    warning = next(
+        record for record in caplog.records
+        if record.getMessage() == "previous ingestion run did not complete"
+    )
+    assert warning.event == "ingest_previous_run_incomplete"
+    assert warning.extra_data["previous_run_id"] == "dead-run-123"
+    assert warning.extra_data["previous_started_at"] == "2026-12-01T00:00:00+00:00"
+    assert warning.extra_data["previous_stage"] == "embedding"
+    assert warning.extra_data["previous_status"] == "running"
+
+    marker = json.loads(
+        (data_dir / "ingest_in_progress.json").read_text(encoding="utf-8")
+    )
+    assert marker == {
+        "status": "running",
+        "run_id": "new-run-456",
+        "started_at": "2026-12-02T00:00:00+00:00",
+        "stage": "harvest",
+    }
+
+def test_run_summary_compares_corpus_fingerprints(tmp_path, monkeypatch):
+    import dataclasses
+
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(
+        ingestion_settings,
+        "_current",
+        dataclasses.replace(
+            ingestion_settings.get(), ingest_json_path=str(data_dir / "documents.json")
+        ),
+    )
+
+    reporting._write_run_summary(
+        status="ok",
+        stage="index",
+        started_at="2026-12-01T00:00:00+00:00",
+        duration_s=10.0,
+        counts={"corpus_hash": "corpus-a"},
+    )
+    reporting._write_run_summary(
+        status="ok",
+        stage="upsert",
+        started_at="2026-12-02T00:00:00+00:00",
+        duration_s=5.0,
+        counts={"corpus_hash": "corpus-b"},
+    )
+
+    first, second = [
+        json.loads(line)
+        for line in (data_dir / "history.json").read_text(encoding="utf-8").splitlines()
+    ]
+    assert first["corpus_hash"] == "corpus-a"
+    assert first["previous_corpus_hash"] is None
+    assert first["corpus_changed"] is None
+    assert second["corpus_hash"] == "corpus-b"
+    assert second["previous_corpus_hash"] == "corpus-a"
+    assert second["corpus_changed"] is True
+
+
+# Event names used by application call sites must belong to the shared registry.
+def test_application_event_literals_are_registered():
+    backend_root = Path(__file__).resolve().parents[1]
+    unregistered: list[tuple[str, str]] = []
+
+    def string_literals(node: ast.AST) -> set[str]:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return {node.value}
+        if isinstance(node, (ast.Dict, ast.List, ast.Tuple, ast.Set)):
+            values: set[str] = set()
+            for child in ast.iter_child_nodes(node):
+                values.update(string_literals(child))
+            return values
+        if isinstance(node, ast.IfExp):
+            return string_literals(node.body) | string_literals(node.orelse)
+        return set()
+
+    for source_path in backend_root.rglob("*.py"):
+        if "__pycache__" in source_path.parts:
+            continue
+        try:
+            tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
+        except (OSError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Dict):
+                continue
+            for key, value in zip(node.keys, node.values):
+                if isinstance(key, ast.Constant) and key.value == "event":
+                    for event in string_literals(value):
+                        if event not in EVENT_NAMES:
+                            unregistered.append((str(source_path.relative_to(backend_root)), event))
+
+    assert unregistered == []

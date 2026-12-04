@@ -8,12 +8,16 @@ after either would force the other to import across a responsibility boundary.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from pathlib import Path
 from typing import Sequence
 
 from .paths import harvest_paths
+from .reporting import ProgressReporter
+
+log = logging.getLogger("aisen.ingest")
 
 
 def _atomic_write(path: Path, text: str) -> None:
@@ -67,38 +71,106 @@ def _load_harvest_state(path: Path) -> dict | None:
         return None
 
 
-def _read_journal(path: Path) -> tuple[list[dict], set[str]]:
-    """Rebuild the record list from the journal, dropping duplicated identifiers.
+def _read_journal(
+    path: Path,
+    *,
+    stats: dict | None = None,
+) -> tuple[list[dict], set[str]]:
+    """Load valid journal records and account for every discarded entry.
 
-    A page is appended before the cursor advances, so an interrupted run can
-    leave a page that the cursor will fetch again. Dedup by the OAI identifier
-    makes replay harmless and keeps the document order identical.
+    A page is appended before the cursor advances, so replay can leave duplicate
+    identifiers in the journal. A hard kill can also leave a torn final line.
+    Both are recoverable, but neither is silently discarded: the completion
+    event reports each reason and reconciles scanned = kept + dropped_total.
     """
     items: list[dict] = []
     seen: set[str] = set()
     try:
         handle = path.open("r", encoding="utf-8")
     except OSError:
+        if stats is not None:
+            stats.update({
+                "scanned": 0, "kept": 0, "dropped": {},
+                "dropped_total": 0, "bytes_read": 0,
+            })
         return items, seen
+
+    # The number of entries is not known without a second full file pass.
+    # Keep the shared progress unit as records and expose bytes as a secondary
+    # counter rather than making this stage's done/rate units differ.
+    progress = ProgressReporter(
+        "journal_read", total=None, message="journal read progress"
+    )
+    bytes_read = 0
+    records_scanned = 0
+    dropped: dict[str, int] = {}
+    def read_snapshot() -> tuple[int, dict[str, object]]:
+        return records_scanned, {
+            "kept": len(items),
+            "dropped": dropped.copy(),
+            "dropped_total": sum(dropped.values()),
+            "bytes_read": bytes_read,
+        }
+
     with handle:
-        for line in handle:
-            line = line.strip()
-            if not line:
+        for line in progress.iterate(handle, read_snapshot):
+            bytes_read += len(line.encode("utf-8"))
+            stripped = line.strip()
+            if not stripped:
                 continue
+
+            records_scanned += 1
             try:
-                entry = json.loads(line)
+                entry = json.loads(stripped)
             except ValueError:
                 # A torn final line from a hard kill: the cursor is authoritative.
-                continue
-            identifier = entry.pop("_identifier", "")
-            if identifier and identifier in seen:
-                continue
-            if identifier:
-                # Older journals kept the OAI identifier only in this private
-                # field; restore it to the public harvest output on resume.
-                entry.setdefault("oai_identifier", identifier)
-            seen.add(identifier)
-            items.append(entry)
+                dropped["malformed_json"] = dropped.get("malformed_json", 0) + 1
+            else:
+                if not isinstance(entry, dict):
+                    dropped["invalid_entry"] = dropped.get("invalid_entry", 0) + 1
+                else:
+                    raw_identifier = entry.pop("_identifier", None)
+                    identifier = str(
+                        raw_identifier
+                        or entry.get("oai_identifier")
+                        or (f"url:{entry.get('url')}" if entry.get("url") else "")
+                    ).strip()
+                    if not identifier:
+                        dropped["missing_identity"] = dropped.get("missing_identity", 0) + 1
+                    elif identifier in seen:
+                        dropped["duplicate"] = dropped.get("duplicate", 0) + 1
+                    else:
+                        # URL fallback identities are journal deduplication
+                        # keys, not OAI identifiers. Preserve the empty OAI
+                        # field so the index continues to use its URL fallback.
+                        if not identifier.startswith("url:"):
+                            entry.setdefault("oai_identifier", identifier)
+                        seen.add(identifier)
+                        items.append(entry)
+
+            progress.report(
+                records_scanned,
+                extra={
+                    "kept": len(items),
+                    "dropped": dropped.copy(),
+                    "dropped_total": sum(dropped.values()),
+                    "bytes_read": bytes_read,
+                },
+            )
+
+    result = {
+        "scanned": records_scanned,
+        "kept": len(items),
+        "dropped": dropped.copy(),
+        "dropped_total": sum(dropped.values()),
+        "bytes_read": bytes_read,
+    }
+    if stats is not None:
+        stats.update(result)
+    log.info(
+        "journal read complete",
+        extra={"event": "journal_read_completed", "extra_data": {"stage": "journal_read", **result}},
+    )
     return items, seen
 
 
@@ -114,14 +186,26 @@ def _write_harvest_journal_snapshot(
     """
     journal = harvest_paths(temp_dir)["journal"]
     lines: list[str] = []
-    for position, item in enumerate(items):
+    progress = ProgressReporter(
+        "journal_snapshot", total=len(items), message="journal snapshot progress"
+    )
+    snapshot_done = 0
+
+    def snapshot_progress() -> tuple[int, dict[str, object]]:
+        return snapshot_done, {"records_written": snapshot_done}
+
+    for position, item in progress.iterate(
+        enumerate(items, start=1), snapshot_progress
+    ):
         identifier = str(item.get("oai_identifier") or "").strip()
         if not identifier:
             raise ValueError(
                 "Cannot snapshot the harvest journal: record at position "
-                f"{position} has no OAI identifier."
+                f"{position - 1} has no OAI identifier."
             )
         payload = dict(item)
         payload["_identifier"] = identifier
         lines.append(json.dumps(payload, ensure_ascii=False))
+        snapshot_done = position
+        progress.report(position, extra={"records_written": position})
     _write(journal, "".join(line + "\n" for line in lines))

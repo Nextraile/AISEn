@@ -22,6 +22,8 @@ the CLI flags below still win over them.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+from functools import wraps
 import logging
 import sys
 import time
@@ -31,14 +33,17 @@ from typing import Sequence
 # `ingest.chromadb.PersistentClient` and `ingest.resolve_device`; the moved index
 # code resolves both through this module. Do not remove them as unused.
 import chromadb
-from common.log import configure_logging
+from common.log import configure_logging, new_run_id, reset_run_id, set_run_id
 from common.device import resolve_device
 from . import settings
 from .harvest import OAIRecordError, _resume_snapshot, harvest
 from .index import build_index, delete_index_records, query_demo, upsert_index
 from .journal import _atomic_write
 from .locking import IngestLocked, ingest_lock
-from .reporting import _utc_now, _format_duration, _write_run_summary
+from .reporting import (
+    _utc_now, _format_duration, _write_run_summary,
+    begin_run, set_run_stage, preserve_failed_run_marker, finish_run,
+)
 from .sync import incremental_harvest
 from .sync_state import (
     _validate_sync_paths, _write_sync_failure, _clear_sync_failure,
@@ -78,10 +83,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="number of valid records to collect",
     )
     parser.add_argument(
-        "--progress-every",
+        "--progress-interval-seconds",
         type=int,
-        default=s.progress_every,
-        help="log a harvest progress line every N valid records",
+        default=s.progress_interval_seconds,
+        help="minimum seconds between harvest progress lines",
     )
     parser.add_argument(
         "--embed-chunk-size",
@@ -117,7 +122,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _with_run_id(function):
+    """Give one CLI invocation a run ID and always restore its context."""
+    @wraps(function)
+    def wrapped(argv: Sequence[str] | None = None) -> int:
+        run_id = new_run_id()
+        token = set_run_id(run_id)
+        try:
+            return function(argv, _run_id=run_id)
+        finally:
+            reset_run_id(token)
+
+    return wrapped
+
+
+@_with_run_id
+def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
     configure_logging("aisen.ingest")
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -130,6 +150,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     started_at = _utc_now()
     started = time.monotonic()
+    stage_started = started
+    stage_durations: dict[str, float] = {}
     counts: dict[str, object] = {}
     stage = (
         "harvest"
@@ -143,50 +165,83 @@ def main(argv: Sequence[str] | None = None) -> int:
     # What this run inherited, so a history entry for a 500-record run that
     # started at 200 is explainable instead of looking like a shrunk corpus.
     resume_from: dict | None = None
+    run_id = _run_id
 
     def elapsed() -> float:
         return time.monotonic() - started
+
+    def finish_stage(name: str) -> float:
+        duration = time.monotonic() - stage_started
+        stage_durations[name] = duration
+        return duration
+
+    @contextmanager
+    def tracked_ingest_lock():
+        with ingest_lock():
+            begin_run(started_at=started_at, stage=stage, run_id=run_id)
+            with preserve_failed_run_marker(
+                started_at=started_at, stage=lambda: stage, run_id=run_id
+            ):
+                yield
 
     try:
         if args.sync:
             _validate_sync_paths(args.json, args.db)
 
-        with ingest_lock():
+        with tracked_ingest_lock():
             if args.all or args.harvest:
                 stage = "harvest"
+                set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
+                stage_started = time.monotonic()
                 log.info(
                     "ingest start",
-                    extra={"extra_data": {"stage": "harvest", "target": args.target, "endpoint": args.endpoint}},
+                    extra={"event": "ingest_started", "extra_data": {"stage": "harvest", "target": args.target, "endpoint": args.endpoint}},
                 )
                 before = _resume_snapshot()
                 if before:
                     resume_from = before
-                harvest_stats: dict[str, int] = {}
+                harvest_stats: dict[str, object] = {}
                 counts["records"] = len(
                     harvest(
                         target=args.target,
                         endpoint=args.endpoint,
                         output=args.json,
-                        progress_every=args.progress_every,
+                        progress_interval_seconds=args.progress_interval_seconds,
                         fresh=args.fresh,
                         stats=harvest_stats,
                     )
                 )
                 counts["skipped"] = int(harvest_stats.get("skipped") or 0)
+                counts["records_scanned"] = int(harvest_stats.get("scanned") or 0)
+                counts["records_kept"] = int(harvest_stats.get("kept") or counts["records"] or 0)
+                counts["records_dropped"] = dict(harvest_stats.get("dropped") or {})
+                counts["dropped_total"] = int(
+                    harvest_stats.get("dropped_total")
+                    if harvest_stats.get("dropped_total") is not None
+                    else sum(counts["records_dropped"].values())
+                )
+                duration = finish_stage("harvest")
                 log.info(
                     "stage complete",
-                    extra={"extra_data": {
+                    extra={"event": "stage_completed", "extra_data": {
                         "stage": "harvest",
                         "records": counts["records"],
+                        "scanned": counts["records_scanned"],
+                        "kept": counts["records_kept"],
+                        "dropped": counts["records_dropped"],
+                        "dropped_total": counts["dropped_total"],
                         "skipped": counts["skipped"],
-                        "took": _format_duration(elapsed()),
+                        "status": "ok",
+                        "duration_s": duration,
                     }},
                 )
             if args.all or args.index:
                 stage = "index"
+                set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
+                stage_started = time.monotonic()
                 log.info(
                     "stage start",
-                    extra={"extra_data": {"stage": "index", "source": args.json, "db": args.db}},
+                    extra={"event": "stage_started", "extra_data": {"stage": "index", "source": args.json, "db": args.db}},
                 )
                 index_stats: dict[str, object] = {}
                 counts["documents"] = build_index(
@@ -198,20 +253,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 if "device" in index_stats:
                     counts["device"] = index_stats["device"]
+                counts["corpus_hash"] = index_stats.get("corpus_hash")
                 counts["added"] = int(index_stats.get("added") or 0)
+                duration = finish_stage("index")
                 log.info(
                     "stage complete",
-                    extra={"extra_data": {
+                    extra={"event": "stage_completed", "extra_data": {
                         "stage": "index",
                         "documents": counts["documents"],
-                        "took": _format_duration(elapsed()),
+                        "status": "ok",
+                        "duration_s": duration,
                     }},
                 )
             if args.upsert:
                 stage = "upsert"
+                set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
+                stage_started = time.monotonic()
                 log.info(
                     "stage start",
-                    extra={"extra_data": {"stage": "upsert", "source": args.json, "db": args.db}},
+                    extra={"event": "stage_started", "extra_data": {"stage": "upsert", "source": args.json, "db": args.db}},
                 )
                 upsert_stats: dict[str, object] = {}
                 counts["documents_updated"] = upsert_index(
@@ -229,23 +289,27 @@ def main(argv: Sequence[str] | None = None) -> int:
                 counts["added"] = int(upsert_stats.get("added") or 0)
                 if "device" in upsert_stats:
                     counts["device"] = upsert_stats["device"]
+                counts["corpus_hash"] = upsert_stats.get("corpus_hash")
                 log.info(
                     "stage complete",
-                    extra={"extra_data": {
+                    extra={"event": "stage_completed", "extra_data": {
                         "stage": "upsert",
                         "updated": counts["documents_updated"],
                         "reembedded": counts["documents_reembedded"],
                         "metadata_updated": counts["documents_metadata_updated"],
                         "unchanged": counts["documents_unchanged"],
                         "documents": counts["documents"],
-                        "took": _format_duration(elapsed()),
+                        "status": "ok",
+                        "duration_s": finish_stage("upsert"),
                     }},
                 )
             if args.sync:
                 stage = "sync"
+                set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
+                stage_started = time.monotonic()
                 log.info(
                     "stage start",
-                    extra={"extra_data": {"stage": "sync", "source": args.json, "db": args.db}},
+                    extra={"event": "stage_started", "extra_data": {"stage": "sync", "source": args.json, "db": args.db}},
                 )
                 harvest_stats: dict[str, object] = {}
                 sync_result = incremental_harvest(
@@ -272,6 +336,30 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _clear_sync_failure()
 
                 counts["records_seen"] = int(sync_result["records_seen"])
+                counts["records_scanned"] = int(sync_result.get("scanned") or counts["records_seen"])
+                counts["tombstones"] = int(sync_result.get("tombstones") or 0)
+                counts["invalid"] = int(sync_result.get("invalid") or 0)
+                dropped_by_reason = sync_result.get("dropped")
+                if dropped_by_reason is None:
+                    dropped_by_reason = {
+                        reason: count
+                        for reason, count in (
+                            ("deleted", counts["tombstones"]),
+                            ("unsuitable", counts["invalid"]),
+                        )
+                        if count
+                    }
+                counts["records_dropped"] = dict(dropped_by_reason)
+                counts["dropped_total"] = int(
+                    sync_result.get("dropped_total")
+                    if sync_result.get("dropped_total") is not None
+                    else sum(counts["records_dropped"].values())
+                )
+                counts["records_kept"] = int(
+                    sync_result.get("records_kept")
+                    if sync_result.get("records_kept") is not None
+                    else max(0, counts["records_scanned"] - counts["dropped_total"])
+                )
                 counts["records_added"] = int(sync_result["records_added"])
                 # The rows the accompanying upsert actually inserted, which is
                 # the same definition as every other stage's `added`: a record
@@ -294,20 +382,26 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 if "device" in upsert_stats:
                     counts["device"] = upsert_stats["device"]
+                counts["corpus_hash"] = upsert_stats.get("corpus_hash")
                 log.info(
                     "stage complete",
-                    extra={"extra_data": {
+                    extra={"event": "stage_completed", "extra_data": {
                         "stage": "sync",
                         "from": sync_result["from"],
                         "until": sync_result["until"],
                         "records_seen": counts["records_seen"],
+                        "scanned": counts["records_scanned"],
+                        "kept": counts["records_kept"],
+                        "dropped": counts["records_dropped"],
+                        "dropped_total": counts["dropped_total"],
                         "skipped": counts["skipped"],
                         "added": counts["records_added"],
                         "removed": counts["records_removed"],
                         "updated": counts["documents_updated"],
                         "unchanged": counts["documents_unchanged"],
                         "documents": counts["documents"],
-                        "took": _format_duration(elapsed()),
+                        "status": "ok",
+                        "duration_s": finish_stage("sync"),
                     }},
                 )
             if args.all:
@@ -317,6 +411,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             if args.query:
                 stage = "query"
+                set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
+                stage_started = time.monotonic()
                 results = query_demo(
                     args.query, db_path=args.db, min_similarity=args.min_similarity
                 )
@@ -327,16 +423,47 @@ def main(argv: Sequence[str] | None = None) -> int:
                         f"No document reached similarity >= {args.min_similarity:.2f}.",
                         file=sys.stderr,
                     )
+                log.info("stage complete", extra={"event": "stage_completed", "extra_data": {
+                    "stage": "query",
+                    "status": "ok",
+                    "duration_s": finish_stage("query"),
+                }})
+
+            # Persist the successful run and clear its marker before releasing
+            # the ingestion lock, so another process cannot mistake this run
+            # for an interrupted one or overwrite its marker.
+            run_duration = elapsed()
+            counts["stage_durations_s"] = stage_durations
+            _write_run_summary(
+                status="ok",
+                stage=stage,
+                started_at=started_at,
+                duration_s=run_duration,
+                counts=counts,
+                resume_from=resume_from,
+                run_id=run_id,
+            )
+            finish_run()
     except IngestLocked as error:
-        log.error("INGEST REFUSED", extra={"extra_data": {"reason": error}})
+        log.error("INGEST REFUSED", extra={"event": "ingest_refused", "extra_data": {"reason": str(error)}})
         return 2
     except Exception as error:  # noqa: BLE001 - the last line must state the cause
+        blocked_counts: dict[str, object] = {}
         if isinstance(error, OAIRecordError):
+            blocked_counts = {
+                "scanned": error.records_seen,
+                "kept": error.records_kept,
+                "dropped": error.dropped,
+                "dropped_total": sum(error.dropped.values()),
+                "blocked_identifier": error.identifier or "-",
+                "blocked_reason": error.reason,
+            }
             log.error(
                 "OAI SYNC BLOCKED",
-                extra={"extra_data": {
+                extra={"event": "oai_sync_blocked", "extra_data": {
                     "code": "OAI_RECORD_BLOCKED",
                     "error": str(error),
+                    **blocked_counts,
                 }},
             )
             try:
@@ -344,13 +471,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             except OSError as marker_error:
                 log.error(
                     "OAI SYNC FAILURE MARKER WRITE FAILED",
-                    extra={"extra_data": {"error": marker_error}},
+                    extra={"event": "ingest_failure_marker_write_failed", "extra_data": {"error": str(marker_error)}},
                 )
         log.error(
             "INGEST FAILED",
-            extra={"extra_data": {
+            extra={"event": "ingest_failed", "extra_data": {
                 "stage": stage,
-                "after": _format_duration(elapsed()),
+                "duration_s": time.monotonic() - stage_started,
+                "run_duration_s": elapsed(),
+                **blocked_counts,
                 "error": "{}: {}".format(type(error).__name__, error),
             }},
             exc_info=True,
@@ -361,23 +490,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         # half-finished run as if it were data.
         return 1
 
-    _write_run_summary(
-        status="ok",
-        stage=stage,
-        started_at=started_at,
-        duration_s=elapsed(),
-        counts=counts,
-        resume_from=resume_from,
-    )
     log.info(
         "ingest complete",
-        extra={"extra_data": {
-            "took": _format_duration(elapsed()),
-            **{name: value for name, value in counts.items()},
+        extra={"event": "ingest_completed", "extra_data": {
+            "run_duration_s": run_duration,
+            "stage_durations_s": stage_durations,
+            **{name: value for name, value in counts.items() if name != "stage_durations_s"},
         }},
     )
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

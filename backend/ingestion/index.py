@@ -38,7 +38,7 @@ from . import settings
 from .harvest import UNKNOWN_DATE, _as_list, _first
 from .journal import _write
 from .paths import index_state_path
-from .reporting import _format_duration, _utc_now
+from .reporting import ProgressReporter, _format_duration, _utc_now
 
 log = logging.getLogger("aisen.ingest")
 
@@ -106,15 +106,34 @@ def delete_index_records(
             "before deleting records with --sync."
         )
 
-    ids = [
-        _record_id({"oai_identifier": identifier})
-        for identifier in identifiers
-    ]
-    existing = collection.get(ids=ids, include=[])
-    present_ids = existing.get("ids", [])
-    if present_ids:
-        collection.delete(ids=present_ids)
-    return len(present_ids)
+    batch_size = max(1, s.insert_batch_size)
+    progress = ProgressReporter(
+        "sync", total=len(identifiers), message="index deletion progress"
+    )
+    removed = 0
+    done = 0
+
+    def deletion_snapshot() -> tuple[int, dict[str, object]]:
+        return done, {"requested": done, "deleted": removed}
+
+    with progress.heartbeat(deletion_snapshot):
+        for start in range(0, len(identifiers), batch_size):
+            window = identifiers[start : start + batch_size]
+            ids = [
+                _record_id({"oai_identifier": identifier})
+                for identifier in window
+            ]
+            existing = collection.get(ids=ids, include=[])
+            present_ids = existing.get("ids", [])
+            if present_ids:
+                collection.delete(ids=present_ids)
+                removed += len(present_ids)
+            done = start + len(window)
+            progress.report(
+                done,
+                extra={"requested": done, "deleted": removed},
+            )
+    return removed
 
 
 # ---- index -----------------------------------------------------------------
@@ -166,17 +185,26 @@ def _index_payload(item: dict) -> tuple[str, dict]:
     return document, metadata
 
 
-def _corpus_fingerprint(documents: Sequence[str]) -> str:
-    """Fingerprint an ordered sequence of stable record IDs and record hashes.
-
-    NUL separators prevent adjacent values from becoming ambiguous. The caller
-    includes each source ID and its content/metadata hash, so metadata-only
-    changes invalidate a partial full-index build.
-    """
+def _corpus_fingerprint(
+    documents: Sequence[str], *, stage: str = "index"
+) -> str:
+    """Fingerprint ordered IDs and hashes, with progress for large corpora."""
     digest = hashlib.sha256()
-    for text in documents:
+    progress = ProgressReporter(
+        stage, total=len(documents), message=f"{stage} fingerprint progress"
+    )
+    hashed = 0
+
+    def hash_snapshot() -> tuple[int, dict[str, object]]:
+        return hashed, {"records_hashed": hashed}
+
+    for position, text in progress.iterate(
+        enumerate(documents, start=1), hash_snapshot
+    ):
         digest.update(text.encode("utf-8"))
         digest.update(b"\x00")
+        hashed = position
+        progress.report(position, extra={"records_hashed": position})
     return digest.hexdigest()
 
 
@@ -219,7 +247,7 @@ def _resumable_stored_ids(
     if state.get("fingerprint") != fingerprint or state.get("model") != model_name:
         log.info(
             "index restart",
-            extra={"extra_data": {
+            extra={"event": "index_resume_restarted", "extra_data": {
                 "reason": "corpus or model changed since the partial build",
                 "started_with": state.get("fingerprint"),
                 "now": fingerprint,
@@ -241,11 +269,17 @@ def _resumable_stored_ids(
         },
     )
     stored = set(collection.get(include=[])["ids"])
+    target = state.get("target")
     log.info(
         "index resume",
-        extra={"extra_data": {
-            "stored": len(stored),
-            "target": state.get("target"),
+        extra={"event": "resume", "extra_data": {
+            "stage": "index",
+            "done": len(stored),
+            "total": target,
+            "percent": 100.0 * len(stored) / target if target else None,
+            "rate_per_s": None,
+            "eta_s": None,
+            "reused": len(stored),
         }},
     )
     return stored
@@ -269,6 +303,9 @@ def _encode_in_chunks(
     documents: Sequence[str],
     chunk_size: int | None = None,
     cache_path: Path | None = None,
+    *,
+    progress_offset: int = 0,
+    progress_total: int | None = None,
 ) -> list[list[float]]:
     """Embed `documents` in chunks, logging after each one.
 
@@ -281,36 +318,34 @@ def _encode_in_chunks(
     and a rerun skips straight past them. The cache is keyed by caller to one
     corpus and one model, and it is deleted once the rows are in the collection.
     """
-    total = len(documents)
+    total = progress_total if progress_total is not None else len(documents) + progress_offset
     s = settings.get()
-    size = max(1, chunk_size or s.embed_chunk_size)
+    # Bound each model call so a huge encode call cannot make the CLI appear hung.
+    size = min(max(1, chunk_size or s.embed_chunk_size), 256)
     vectors: list[list[float]] = []
-    started = time.monotonic()
+    progress = ProgressReporter(
+        "embedding", total=total, start_done=progress_offset,
+        message="embedding progress",
+    )
 
-    for start in range(0, total, size):
-        chunk = list(documents[start : start + size])
-        vectors.extend(
-            model.encode(
+    done = progress_offset
+
+    def progress_snapshot() -> tuple[int, dict[str, object]]:
+        return done, {"phase": "encode"}
+
+    with progress.heartbeat(progress_snapshot):
+        for start in range(0, len(documents), size):
+            chunk = list(documents[start : start + size])
+            encoded = model.encode(
                 chunk,
                 batch_size=s.embed_batch_size,
                 show_progress_bar=False,
             ).tolist()
-        )
-        if cache_path is not None:
-            _append_vectors(cache_path, vectors[len(vectors) - len(chunk) :])
-        done = len(vectors)
-        elapsed = time.monotonic() - started
-        rate = done / elapsed if elapsed > 0 else 0.0
-        eta = (total - done) / rate if rate > 0 else 0.0
-        log.info(
-            "embedding",
-            extra={"extra_data": {
-                "done": "{}/{}".format(done, total),
-                "pct": "{:.0f}%".format(100.0 * done / total),
-                "rate": "{:.1f}/s".format(rate),
-                "eta": _format_duration(eta),
-            }},
-        )
+            vectors.extend(encoded)
+            if cache_path is not None:
+                _append_vectors(cache_path, encoded)
+            done = progress_offset + len(vectors)
+            progress.report(done, extra={"phase": "encode"})
 
     return vectors
 
@@ -407,11 +442,22 @@ def build_index(
     cache_path = state_path.parent / "index_vectors.npy"
 
     documents, metadatas, ids = [], [], []
-    for idx, item in enumerate(data):
-        document, metadata = _index_payload(item)
-        documents.append(document)
-        metadatas.append(metadata)
-        ids.append(_record_id(item))
+    prepare_progress = ProgressReporter(
+        "index", total=len(data), message="index preparation progress"
+    )
+    prepare_done = 0
+
+    def prepare_snapshot() -> tuple[int, dict[str, object]]:
+        return prepare_done, {"phase": "prepare"}
+
+    with prepare_progress.heartbeat(prepare_snapshot):
+        for idx, item in enumerate(data, start=1):
+            document, metadata = _index_payload(item)
+            documents.append(document)
+            metadatas.append(metadata)
+            ids.append(_record_id(item))
+            prepare_done = idx
+            prepare_progress.report(idx, extra={"phase": "prepare"})
 
     if len(set(ids)) != len(ids):
         raise ValueError(
@@ -424,7 +470,9 @@ def build_index(
     fingerprint = _corpus_fingerprint([
         f"{record_id}:{metadata['record_hash']}"
         for record_id, metadata in zip(ids, metadatas)
-    ])
+    ], stage="index")
+    if stats is not None:
+        stats["corpus_hash"] = fingerprint
 
     previous = None if fresh else _load_index_state(state_path)
     if fresh:
@@ -457,7 +505,7 @@ def build_index(
     ):
         log.info(
             "index up to date",
-            extra={"extra_data": {"documents": document_count}},
+            extra={"event": "index_up_to_date", "extra_data": {"documents": document_count}},
         )
         # A crashed build can leave resume state behind while the collection
         # already matches; drop it so a later run cannot resume against a
@@ -485,7 +533,7 @@ def build_index(
 
     log.info(
         "embedding",
-        extra={"extra_data": {
+        extra={"event": "embedding_started", "extra_data": {
             "documents": len(todo),
             "chunk": embed_chunk_size or s.embed_chunk_size,
             "batch": s.embed_batch_size,
@@ -505,9 +553,14 @@ def build_index(
         if cached:
             log.info(
                 "embed resume",
-                extra={"extra_data": {
-                    "cached": len(cached),
-                    "of": document_count,
+                extra={"event": "resume", "extra_data": {
+                    "stage": "embedding",
+                    "done": len(cached),
+                    "total": document_count,
+                    "percent": 100.0 * len(cached) / document_count if document_count else None,
+                    "rate_per_s": None,
+                    "eta_s": None,
+                    "reused": len(cached),
                 }},
             )
     else:
@@ -524,7 +577,7 @@ def build_index(
             stats["device"] = device
         log.info(
             "embedding device",
-            extra={"extra_data": {
+            extra={"event": "embedding_device_resolved", "extra_data": {
                 "requested": s.embed_device,
                 "device": device,
             }},
@@ -555,7 +608,12 @@ def build_index(
             },
         )
         encoded = _encode_in_chunks(
-            model, [documents[index] for index in wanted], embed_chunk_size, cache_path
+            model,
+            [documents[index] for index in wanted],
+            embed_chunk_size,
+            cache_path,
+            progress_offset=cached_rows,
+            progress_total=document_count,
         )
         vectors.update(dict(zip(wanted, encoded)))
     embeddings = vectors
@@ -589,24 +647,26 @@ def build_index(
         },
     )
 
-    if stored:
-        log.info(
-            "index resume",
-            extra={"extra_data": {"stored": len(stored), "remaining": len(todo)}},
-        )
+    store_progress = ProgressReporter(
+        "index", total=document_count, start_done=len(stored),
+        message="index storage progress",
+    )
+    store_done = len(stored)
 
-    for start in range(0, len(todo), batch_size):
-        window = todo[start : start + batch_size]
-        collection.add(
-            ids=[ids[index] for index in window],
-            embeddings=[embeddings[index] for index in window],
-            metadatas=[metadatas[index] for index in window],
-            documents=[documents[index] for index in window],
-        )
-        log.info(
-            "storing",
-            extra={"extra_data": {"done": "{}/{}".format(len(stored) + start + len(window), document_count)}},
-        )
+    def store_snapshot() -> tuple[int, dict[str, object]]:
+        return store_done, {"phase": "storage"}
+
+    with store_progress.heartbeat(store_snapshot):
+        for start in range(0, len(todo), batch_size):
+            window = todo[start : start + batch_size]
+            collection.add(
+                ids=[ids[index] for index in window],
+                embeddings=[embeddings[index] for index in window],
+                metadatas=[metadatas[index] for index in window],
+                documents=[documents[index] for index in window],
+            )
+            store_done = len(stored) + start + len(window)
+            store_progress.report(store_done, extra={"phase": "storage"})
 
     total = collection.count()
     # The corpus is in the collection now: the cache and the marker have done
@@ -614,7 +674,7 @@ def build_index(
     # build that already finished.
     _clear_vectors(cache_path)
     state_path.unlink(missing_ok=True)
-    log.info("index complete", extra={"extra_data": {"documents": total, "metadata": collection.metadata}})
+    log.info("index complete", extra={"event": "index_completed", "extra_data": {"documents": total, "metadata": collection.metadata}})
     return total
 
 
@@ -668,52 +728,97 @@ def upsert_index(
 
     prepared: list[tuple[str, str, dict]] = []
     seen: set[str] = set()
-    for position, item in enumerate(data):
-        document, metadata = _index_payload(item)
-        record_id = _record_id(item)
-        if record_id in seen:
-            raise ValueError(
-                "Harvest contains duplicate stable record identifiers; "
-                "refusing to upsert ambiguous OAI records."
-            )
-        seen.add(record_id)
-        prepared.append((record_id, document, metadata))
+    prepare_progress = ProgressReporter(
+        "upsert", total=len(data), message="upsert preparation progress"
+    )
+    prepare_done = 0
+
+    def prepare_snapshot() -> tuple[int, dict[str, object]]:
+        return prepare_done, {"phase": "prepare"}
+
+    with prepare_progress.heartbeat(prepare_snapshot):
+        for position, item in enumerate(data, start=1):
+            document, metadata = _index_payload(item)
+            record_id = _record_id(item)
+            if record_id in seen:
+                raise ValueError(
+                    "Harvest contains duplicate stable record identifiers; "
+                    "refusing to upsert ambiguous OAI records."
+                )
+            seen.add(record_id)
+            prepared.append((record_id, document, metadata))
+            prepare_done = position
+            prepare_progress.report(position, extra={"phase": "prepare"})
 
     corpus_fingerprint = _corpus_fingerprint([
         f"{record_id}:{metadata['record_hash']}"
         for record_id, _, metadata in prepared
-    ])
+    ], stage="upsert")
+    if stats is not None:
+        stats["corpus_hash"] = corpus_fingerprint
 
     changed: list[tuple[str, str, dict]] = []
     metadata_only: list[tuple[str, dict]] = []
     unchanged = 0
     added = 0
-    for start in range(0, len(prepared), batch_size):
-        window = prepared[start : start + batch_size]
-        existing = collection.get(
-            ids=[record_id for record_id, _, _ in window],
-            include=["metadatas"],
-        )
-        stored = dict(zip(existing.get("ids", []), existing.get("metadatas", [])))
-        for record_id, document, metadata in window:
-            previous = stored.get(record_id) or {}
-            if previous.get("record_hash") == metadata["record_hash"]:
-                unchanged += 1
-            elif previous.get("content_hash") == metadata["content_hash"]:
-                metadata_only.append((record_id, metadata))
-            else:
-                # `stored` is the truth for "not there before": `previous`
-                # collapses absent records and present-but-empty metadata.
-                if record_id not in stored:
-                    added += 1
-                changed.append((record_id, document, metadata))
+    compare_progress = ProgressReporter(
+        "upsert", total=len(prepared), message="upsert comparison progress"
+    )
+    compare_done = 0
 
-    for start in range(0, len(metadata_only), batch_size):
-        window = metadata_only[start : start + batch_size]
-        collection.update(
-            ids=[record_id for record_id, _ in window],
-            metadatas=[metadata for _, metadata in window],
-        )
+    def compare_snapshot() -> tuple[int, dict[str, object]]:
+        return compare_done, {
+            "phase": "compare",
+            "unchanged": unchanged,
+            "metadata_only": len(metadata_only),
+            "changed": len(changed),
+        }
+
+    with compare_progress.heartbeat(compare_snapshot):
+        for start in range(0, len(prepared), batch_size):
+            window = prepared[start : start + batch_size]
+            existing = collection.get(
+                ids=[record_id for record_id, _, _ in window],
+                include=["metadatas"],
+            )
+            stored = dict(zip(existing.get("ids", []), existing.get("metadatas", [])))
+            for record_id, document, metadata in window:
+                previous = stored.get(record_id) or {}
+                if previous.get("record_hash") == metadata["record_hash"]:
+                    unchanged += 1
+                elif previous.get("content_hash") == metadata["content_hash"]:
+                    metadata_only.append((record_id, metadata))
+                else:
+                    # Stored IDs distinguish absent rows from empty metadata.
+                    if record_id not in stored:
+                        added += 1
+                    changed.append((record_id, document, metadata))
+            compare_done = start + len(window)
+            compare_progress.report(
+                compare_done,
+                extra={"phase": "compare", "unchanged": unchanged,
+                       "metadata_only": len(metadata_only), "changed": len(changed)},
+            )
+
+    metadata_progress = ProgressReporter(
+        "upsert", total=len(metadata_only), message="upsert metadata progress"
+    )
+    metadata_done = 0
+
+    def metadata_snapshot() -> tuple[int, dict[str, object]]:
+        return metadata_done, {"phase": "metadata_update"}
+
+    with metadata_progress.heartbeat(metadata_snapshot):
+        for start in range(0, len(metadata_only), batch_size):
+            window = metadata_only[start : start + batch_size]
+            collection.update(
+                ids=[record_id for record_id, _ in window],
+                metadatas=[metadata for _, metadata in window],
+            )
+            metadata_done = start + len(window)
+            metadata_progress.report(
+                metadata_done, extra={"phase": "metadata_update"}
+            )
 
     if changed:
         if model is None:
@@ -724,7 +829,7 @@ def upsert_index(
                 stats["device"] = device
             log.info(
                 "embedding device",
-                extra={"extra_data": {
+                extra={"event": "embedding_device_resolved", "extra_data": {
                     "requested": s.embed_device,
                     "device": device,
                 }},
@@ -736,14 +841,27 @@ def upsert_index(
             [document for _, document, _ in changed],
             chunk_size=embed_chunk_size,
         )
-        for start in range(0, len(changed), batch_size):
-            window = changed[start : start + batch_size]
-            collection.upsert(
-                ids=[record_id for record_id, _, _ in window],
-                embeddings=vectors[start : start + len(window)],
-                metadatas=[metadata for _, _, metadata in window],
-                documents=[document for _, document, _ in window],
-            )
+        upsert_progress = ProgressReporter(
+            "upsert", total=len(changed), message="upsert vector progress"
+        )
+        upsert_done = 0
+
+        def upsert_snapshot() -> tuple[int, dict[str, object]]:
+            return upsert_done, {"phase": "vector_upsert"}
+
+        with upsert_progress.heartbeat(upsert_snapshot):
+            for start in range(0, len(changed), batch_size):
+                window = changed[start : start + batch_size]
+                collection.upsert(
+                    ids=[record_id for record_id, _, _ in window],
+                    embeddings=vectors[start : start + len(window)],
+                    metadatas=[metadata for _, _, metadata in window],
+                    documents=[document for _, document, _ in window],
+                )
+                upsert_done = start + len(window)
+                upsert_progress.report(
+                    upsert_done, extra={"phase": "vector_upsert"}
+                )
 
     # Keep the full-index fast path accurate after an incremental update.
     # This is written only after every metadata/vector operation has succeeded.
@@ -763,7 +881,7 @@ def upsert_index(
         })
     log.info(
         "index upsert complete",
-        extra={"extra_data": {
+        extra={"event": "index_upsert_completed", "extra_data": {
             "updated": len(changed) + len(metadata_only),
             "reembedded": len(changed),
             "metadata_updated": len(metadata_only),
@@ -794,7 +912,7 @@ def query_demo(
         device = _ingest_module().resolve_device(s.embed_device)
         log.info(
             "embedding device",
-            extra={"extra_data": {
+            extra={"event": "embedding_device_resolved", "extra_data": {
                 "requested": s.embed_device,
                 "device": device,
             }},

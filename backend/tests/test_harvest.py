@@ -4,7 +4,7 @@ import pytest
 
 from fakes import FakeRecord, make_metadata, write_documents
 from ingestion import harvest as harvest_module
-from ingestion import ingest, journal, paths
+from ingestion import ingest, journal, paths, reporting
 
 
 # ---------- harvest ----------
@@ -65,7 +65,10 @@ def test_harvest_journal_preserves_oai_datestamp(tmp_path):
 
 
 def test_harvest_stops_at_target(tmp_path):
-    records = [FakeRecord(make_metadata(f"J{i}", "a" * 60)) for i in range(10)]
+    records = [
+        FakeRecord(make_metadata(f"J{i}", "a" * 60, url=f"http://x/{i}.pdf"))
+        for i in range(10)
+    ]
     assert len(harvest_into(tmp_path, target=3, records=records)) == 3
 
 
@@ -117,7 +120,10 @@ def test_harvest_skips_a_record_it_cannot_parse(tmp_path, caplog):
 
 
 def test_harvest_journals_records_and_writes_output(tmp_path):
-    records = [FakeRecord(make_metadata(f"J{i}", "a" * 60)) for i in range(3)]
+    records = [
+        FakeRecord(make_metadata(f"J{i}", "a" * 60, url=f"http://x/{i}.pdf"))
+        for i in range(3)
+    ]
 
     harvest_into(tmp_path, target=10, records=records)
 
@@ -300,7 +306,7 @@ def test_harvest_does_not_resume_a_journal_an_interrupted_sync_left_stale(
 
 
 def test_harvest_warns_when_the_rebuild_discards_an_unreadable_corpus(
-    tmp_path, ingest_settings, caplog
+    tmp_path, caplog, ingest_settings
 ):
     # An unreadable corpus rebuilds to an empty journal just like a corpus that
     # is genuinely empty, so the destructive case must be distinguishable in the
@@ -327,10 +333,18 @@ def test_harvest_warns_when_the_rebuild_discards_an_unreadable_corpus(
     assert len(warnings) == 1
     assert warnings[0].levelname == "WARNING"
     assert warnings[0].extra_data == {
+        "stage": "harvest_journal_rebuild",
         "reason": "oai_sync_pending.json",
-        "records": 2,
+        "scanned": 2,
+        "kept": 0,
+        "dropped": {"corpus_unreadable": 2},
+        "dropped_total": 2,
+        "source_readable": False,
     }
-
+    assert (
+        warnings[0].extra_data["scanned"]
+        == warnings[0].extra_data["kept"] + warnings[0].extra_data["dropped_total"]
+    )
 
 def test_harvest_ignoring_a_stale_journal_keeps_the_cursor(
     tmp_path, monkeypatch, ingest_settings
@@ -576,13 +590,16 @@ def test_harvest_first_page_has_no_cursor_to_resume_from(tmp_path, monkeypatch):
 
     assert "resumptionToken" not in asked
 
-def test_harvest_accepts_a_custom_progress_every(tmp_path):
-    records = [FakeRecord(make_metadata(f"J{i}", "a" * 60)) for i in range(5)]
+def test_harvest_accepts_a_custom_progress_interval(tmp_path):
+    records = [
+        FakeRecord(make_metadata(f"J{i}", "a" * 60, url=f"http://x/{i}.pdf"))
+        for i in range(5)
+    ]
     items = harvest_into(
         tmp_path,
         target=10,
         records=records,
-        progress_every=2,
+        progress_interval_seconds=2,
     )
     assert len(items) == 5
 
@@ -603,8 +620,17 @@ def test_harvest_fresh_logs_the_discarded_journal(tmp_path, caplog):
         if record.getMessage() == "harvest journal discarded"
     ]
     assert discarded
-    assert discarded[0].extra_data == {"records": 2}
-
+    assert discarded[0].extra_data == {
+        "stage": "harvest_journal_reset",
+        "scanned": 2,
+        "kept": 0,
+        "dropped": {"fresh_reset": 2},
+        "dropped_total": 2,
+    }
+    assert (
+        discarded[0].extra_data["scanned"]
+        == discarded[0].extra_data["kept"] + discarded[0].extra_data["dropped_total"]
+    )
 
 def test_harvest_fresh_without_a_journal_is_silent(tmp_path, caplog):
     with caplog.at_level("INFO"):
@@ -612,3 +638,368 @@ def test_harvest_fresh_without_a_journal_is_silent(tmp_path, caplog):
 
     assert "harvest journal discarded" not in caplog.text
 
+
+
+# ---------- progress, journal accounting, and ingestion observability ----------
+
+def test_harvest_final_counts_reconcile_every_drop_reason(tmp_path, caplog):
+    records = [
+        object(),  # deleted: no metadata
+        FakeRecord(make_metadata("Penilaian Sejawat", "a" * 100)),
+        FakeRecord(make_metadata("Kept", "a" * 60), identifier="oai:kept"),
+        FakeRecord(make_metadata("Duplicate", "a" * 60), identifier="oai:kept"),
+    ]
+    stats = {}
+    with caplog.at_level("INFO"):
+        items = harvest_into(tmp_path, target=10, records=records, stats=stats)
+
+    complete = next(
+        record for record in caplog.records
+        if record.getMessage() == "harvest complete"
+    )
+    data = complete.extra_data
+    assert data["scanned"] == 4
+    assert data["kept"] == len(items) == 1
+    assert data["dropped"] == {"deleted": 1, "unsuitable": 1, "duplicate": 1}
+    assert data["dropped_total"] == 3
+    assert data["scanned"] == data["kept"] + data["dropped_total"]
+    assert stats["dropped"] == data["dropped"]
+
+def test_harvest_progress_is_time_based_and_checks_rejected_records(tmp_path, monkeypatch, caplog):
+    ticks = iter([0.0, 1.1, 2.2, 3.3])
+    monkeypatch.setattr(reporting.time, "monotonic", lambda: next(ticks))
+    records = [
+        FakeRecord(make_metadata("Penilaian Sejawat", "a" * 100)),
+        FakeRecord(make_metadata("Kept", "a" * 60)),
+        FakeRecord(make_metadata("Penilaian Sejawat", "b" * 100)),
+    ]
+    with caplog.at_level("INFO"):
+        harvest_into(tmp_path, target=10, records=records, progress_interval_seconds=1)
+
+    lines = [
+        record for record in caplog.records
+        if record.getMessage() == "harvest progress"
+    ]
+    assert len(lines) >= 2
+
+def test_harvest_resume_reconciles_journal_written_ahead_of_checkpoint(tmp_path, caplog):
+    # The page journal is fsynced before harvest_state.json is updated. Simulate
+    # a crash between those writes: the journal has two persisted records while
+    # the checkpoint still remembers only the prior one.
+    first = [
+        _corpus_item("A", "oai:A"),
+        _corpus_item("B", "oai:B"),
+    ]
+    _write_journal_lines(tmp_path / "temp", first)
+    state_path = paths.harvest_paths(tmp_path / "temp")["state"]
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(
+        json.dumps({"valid": 1, "scanned": 1, "next_token": None, "dropped": {}}),
+        encoding="utf-8",
+    )
+
+    replay = [
+        FakeRecord(make_metadata("A", "a" * 60), identifier="oai:A"),
+        FakeRecord(make_metadata("B", "b" * 60), identifier="oai:B"),
+        FakeRecord(make_metadata("C", "c" * 60), identifier="oai:C"),
+    ]
+    with caplog.at_level("INFO"):
+        items = harvest_into(tmp_path, target=3, records=replay)
+
+    complete = next(
+        record for record in caplog.records
+        if record.getMessage() == "harvest complete"
+    )
+    data = complete.extra_data
+    assert [item["oai_identifier"] for item in items] == ["oai:A", "oai:B", "oai:C"]
+    assert data["scanned"] == 5
+    assert data["kept"] == 3
+    assert data["dropped"] == {"duplicate": 2}
+    assert data["dropped_total"] == 2
+    assert data["scanned"] == data["kept"] + data["dropped_total"]
+
+def test_journal_read_accounts_for_malformed_invalid_and_duplicate_records(
+    tmp_path, caplog
+):
+    journal_path = tmp_path / "harvest.jsonl"
+    first = {"_identifier": "oai:test:one", "title": "First"}
+    duplicate = {"_identifier": "oai:test:one", "title": "Duplicate"}
+    journal_path.write_text(
+        chr(10).join([
+            json.dumps(first),
+            json.dumps(duplicate),
+            "{malformed",
+            "null",
+            "",
+        ]),
+        encoding="utf-8",
+    )
+
+    with caplog.at_level("INFO"):
+        items, seen = journal._read_journal(journal_path)
+
+    complete = next(
+        record for record in caplog.records
+        if record.getMessage() == "journal read complete"
+    )
+    data = complete.extra_data
+    assert len(items) == 1
+    assert seen == {"oai:test:one"}
+    assert data["scanned"] == 4
+    assert data["kept"] == 1
+    assert data["dropped"] == {
+        "duplicate": 1,
+        "malformed_json": 1,
+        "invalid_entry": 1,
+    }
+    assert data["dropped_total"] == 3
+    assert data["scanned"] == data["kept"] + data["dropped_total"]
+
+def test_journal_rebuild_accounts_for_invalid_missing_and_duplicate_records(
+    tmp_path, caplog
+):
+    output = tmp_path / "documents.json"
+    journal_path = tmp_path / "harvest.jsonl"
+    valid = _corpus_item("First", "oai:test:one")
+    duplicate = _corpus_item("Duplicate", "oai:test:one")
+    output.write_text(
+        json.dumps([valid, {"title": "No OAI ID"}, "not a record", duplicate]),
+        encoding="utf-8",
+    )
+
+    with caplog.at_level("INFO"):
+        written, discarded, readable = harvest_module._rebuild_journal_from_corpus(
+            output, journal_path
+        )
+
+    complete = next(
+        record for record in caplog.records
+        if record.getMessage() == "harvest journal rebuild complete"
+    )
+    data = complete.extra_data
+    assert readable is True
+    assert written == 1
+    assert discarded == 0
+    assert data["scanned"] == 4
+    assert data["kept"] == 1
+    assert data["dropped"] == {
+        "missing_identifier": 1,
+        "invalid_entry": 1,
+        "duplicate": 1,
+    }
+    assert data["dropped_total"] == 3
+    assert data["scanned"] == data["kept"] + data["dropped_total"]
+    rebuilt, _ = journal._read_journal(journal_path)
+    assert len(rebuilt) == 1
+    assert rebuilt[0]["oai_identifier"] == "oai:test:one"
+
+def test_unreadable_corpus_accounts_for_every_discarded_journal_record(
+    tmp_path, caplog
+):
+    output = tmp_path / "documents.json"
+    journal_path = tmp_path / "harvest.jsonl"
+    existing = {"_identifier": "oai:test:one", "title": "Existing"}
+    journal_path.write_text(
+        json.dumps(existing) + chr(10) + "{malformed" + chr(10),
+        encoding="utf-8",
+    )
+    output.write_text("{not-json", encoding="utf-8")
+
+    with caplog.at_level("WARNING"):
+        written, discarded, readable = harvest_module._rebuild_journal_from_corpus(
+            output, journal_path
+        )
+
+    warning = next(
+        record for record in caplog.records
+        if record.getMessage() == "harvest journal discarded, corpus unreadable"
+    )
+    data = warning.extra_data
+    assert readable is False
+    assert written == 0
+    assert discarded == 1
+    assert data["scanned"] == 2
+    assert data["kept"] == 0
+    assert data["dropped"] == {
+        "corpus_unreadable": 1,
+        "malformed_json": 1,
+    }
+    assert data["dropped_total"] == 2
+    assert data["scanned"] == data["kept"] + data["dropped_total"]
+    assert journal_path.read_text(encoding="utf-8") == ""
+
+def test_progress_reporter_heartbeat_runs_during_a_blocked_iterator(caplog):
+    import logging
+    from threading import Event
+
+    progress = reporting.ProgressReporter(
+        "test", total=10, interval_s=0.1, message="blocked iterator progress"
+    )
+    second_heartbeat = Event()
+
+    class SecondHeartbeatHandler(logging.Handler):
+        def __init__(self):
+            super().__init__()
+            self.count = 0
+
+        def emit(self, record):
+            if record.getMessage() == "blocked iterator progress":
+                self.count += 1
+                if self.count >= 2:
+                    second_heartbeat.set()
+
+    handler = SecondHeartbeatHandler()
+    logger = logging.getLogger("aisen.ingest")
+    logger.addHandler(handler)
+
+    def blocked_items():
+        assert second_heartbeat.wait(timeout=1), (
+            "the background reporter did not emit two heartbeats while next() blocked"
+        )
+        yield "record"
+
+    try:
+        with caplog.at_level("INFO"):
+            assert list(progress.iterate(
+                blocked_items(), lambda: (0, {"kept": 0})
+            )) == ["record"]
+    finally:
+        logger.removeHandler(handler)
+
+    lines = [
+        record for record in caplog.records
+        if record.getMessage() == "blocked iterator progress"
+    ]
+    assert len(lines) >= 2
+    assert all(record.extra_data["stage"] == "test" for record in lines)
+
+def test_progress_reporter_emits_recurring_wall_clock_updates(monkeypatch, caplog):
+    ticks = iter([0.0, 4.9, 5.0, 9.9, 10.0])
+    monkeypatch.setattr(reporting.time, "monotonic", lambda: next(ticks))
+    progress = reporting.ProgressReporter("test", total=10, interval_s=5)
+
+    with caplog.at_level("INFO"):
+        assert progress.report(1) is False
+        assert progress.report(2) is True
+        assert progress.report(3) is False
+        assert progress.report(4) is True
+
+    lines = [
+        record for record in caplog.records
+        if record.getMessage() == "test progress"
+    ]
+    assert len(lines) == 2
+    assert all(record.event == "ingest_progress" for record in lines)
+    assert [record.extra_data["done"] for record in lines] == [2, 4]
+
+def test_journal_replacement_accounts_for_old_records_absent_from_corpus(
+    tmp_path, caplog
+):
+    output = tmp_path / "documents.json"
+    journal_path = tmp_path / "harvest.jsonl"
+    old_journal = [
+        {"_identifier": "oai:test:kept", "title": "Old version"},
+        {"_identifier": "oai:test:withdrawn", "title": "Withdrawn"},
+        {"title": "No stable ID"},
+    ]
+    journal_path.write_text(
+        chr(10).join(json.dumps(item) for item in old_journal) + chr(10),
+        encoding="utf-8",
+    )
+    output.write_text(
+        json.dumps([_corpus_item("Current version", "oai:test:kept")]),
+        encoding="utf-8",
+    )
+
+    with caplog.at_level("INFO"):
+        harvest_module._rebuild_journal_from_corpus(output, journal_path)
+
+    replacement = next(
+        record for record in caplog.records
+        if record.getMessage() == "harvest journal replacement complete"
+    )
+    data = replacement.extra_data
+    assert data["scanned"] == 3
+    assert data["kept"] == 1
+    assert data["dropped"] == {
+        "absent_from_corpus": 1,
+        "missing_identity": 1,
+    }
+    assert data["dropped_total"] == 2
+    assert data["scanned"] == data["kept"] + data["dropped_total"]
+
+def test_harvest_drops_records_without_effective_identity_and_deduplicates_urls(tmp_path, caplog):
+    records = [
+        FakeRecord(make_metadata("URL-only", "a" * 60, url="http://x/shared.pdf")),
+        FakeRecord(make_metadata("Duplicate URL", "b" * 60, url="http://x/shared.pdf")),
+        FakeRecord(make_metadata("No identity", "c" * 60, url="")),
+    ]
+    stats = {}
+    with caplog.at_level("INFO"):
+        items = harvest_into(tmp_path, target=10, records=records, stats=stats)
+    assert len(items) == 1
+    assert items[0]["oai_identifier"] == ""
+    assert stats["dropped"] == {"duplicate": 1, "missing_identity": 1}
+    assert stats["scanned"] == stats["kept"] + stats["dropped_total"]
+
+def test_harvest_resume_percent_never_exceeds_100(tmp_path, caplog):
+    existing = [_corpus_item(f"Record {i}", f"oai:test:{i}") for i in range(3)]
+    _write_journal_lines(tmp_path / "temp", existing)
+    with caplog.at_level("INFO"):
+        result = harvest_into(tmp_path, target=2, records=[])
+    resume = next(record for record in caplog.records if record.getMessage() == "harvest resume")
+    assert len(result) == 3
+    assert resume.extra_data["percent"] == 100.0
+
+def test_harvest_initial_sickle_request_has_heartbeat(tmp_path, monkeypatch, caplog):
+    from threading import Event
+    import logging
+    heartbeat_seen = Event()
+    class Handler(logging.Handler):
+        def emit(self, record):
+            if record.getMessage() == "harvest progress":
+                heartbeat_seen.set()
+    handler = Handler()
+    logger = logging.getLogger("aisen.ingest")
+    logger.addHandler(handler)
+    def blocked_default_records(endpoint, token=None):
+        assert heartbeat_seen.wait(timeout=1), "initial OAI request had no heartbeat"
+        return []
+    monkeypatch.setattr(harvest_module, "_default_records", blocked_default_records)
+    try:
+        with caplog.at_level("INFO"):
+            harvest_into(tmp_path, target=1, progress_interval_seconds=0.1)
+    finally:
+        logger.removeHandler(handler)
+
+def test_url_fallback_identity_survives_journal_round_trip(tmp_path):
+    record = FakeRecord(make_metadata("URL-only", "a" * 60, url="http://x/only.pdf"))
+    items = harvest_into(tmp_path, target=1, records=[record])
+    restored, seen = journal._read_journal(paths.harvest_paths(tmp_path / "temp")["journal"])
+    assert len(restored) == 1
+    assert restored[0]["oai_identifier"] == ""
+    assert seen == {"url:http://x/only.pdf"}
+
+def test_journal_read_drops_records_without_any_identity(tmp_path, caplog):
+    journal_path = tmp_path / "harvest.jsonl"
+    journal_path.write_text(
+        json.dumps({"title": "No identity"}) + chr(10)
+        + json.dumps({"title": "URL fallback", "url": "https://example.test/a.pdf"})
+        + chr(10),
+        encoding="utf-8",
+    )
+
+    with caplog.at_level("INFO"):
+        items, seen = journal._read_journal(journal_path)
+
+    complete = next(
+        record for record in caplog.records
+        if record.getMessage() == "journal read complete"
+    )
+    assert len(items) == 1
+    assert items[0]["title"] == "URL fallback"
+    assert seen == {"url:https://example.test/a.pdf"}
+    assert complete.extra_data["scanned"] == 2
+    assert complete.extra_data["kept"] == 1
+    assert complete.extra_data["dropped"] == {"missing_identity": 1}
+    assert complete.extra_data["dropped_total"] == 1

@@ -115,6 +115,11 @@ def test_incremental_harvest_merges_updates_additions_and_tombstones(tmp_path):
     assert merged[0]["creators"] == ["New author"]
     assert merged[1]["title"] == "New title"
     assert result["records_seen"] == 3
+    assert result["scanned"] == 3
+    assert result["records_kept"] == 2
+    assert result["dropped"] == {"deleted": 1}
+    assert result["dropped_total"] == 1
+    assert result["scanned"] == result["records_kept"] + result["dropped_total"]
     assert result["records_added"] == 1
     assert result["records_removed"] == 1
     assert result["tombstones"] == 1
@@ -141,7 +146,6 @@ def test_incremental_harvest_merges_updates_additions_and_tombstones(tmp_path):
     )
     assert harvested == merged
     assert json.loads(output.read_text(encoding="utf-8")) == merged
-
 
 def test_incremental_harvest_writes_the_journal_before_the_corpus(
     tmp_path, monkeypatch
@@ -487,7 +491,7 @@ def test_incremental_harvest_formats_second_granularity(tmp_path):
     assert result["until"] == "2026-11-29T12:34:56Z"
 
 
-def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path):
+def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path, caplog):
     output = tmp_path / "documents.json"
     original = [{
         "title": "Withdrawn",
@@ -529,15 +533,30 @@ def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path
         def ListRecords(self, **params):
             raise AssertionError("pending sync must replay without calling OAI")
 
-    replayed = sync_module.incremental_harvest(
-        output=output,
-        temp_dir=tmp_path / "temp",
-        now=now,
-        sickle_client=NoNetworkClient(),
-    )
+    with caplog.at_level("INFO"):
+        replayed = sync_module.incremental_harvest(
+            output=output,
+            temp_dir=tmp_path / "temp",
+            now=now,
+            sickle_client=NoNetworkClient(),
+        )
 
     assert replayed["deleted_identifiers"] == ["oai:test:delete"]
     assert replayed["state"] == first["state"]
+
+    resume_line = next(
+        record for record in caplog.records
+        if record.getMessage() == "replayed pending incremental OAI sync"
+    )
+    resume_data = resume_line.extra_data
+    assert resume_line.event == "resume"
+    assert resume_data["stage"] == "sync"
+    assert resume_data["done"] == 1
+    assert resume_data["total"] == 1
+    assert resume_data["percent"] == 100.0
+    assert resume_data["rate_per_s"] is None
+    assert resume_data["eta_s"] is None
+    assert resume_data["reused"] == 1
     assert json.loads(output.read_text(encoding="utf-8")) == []
     journal_items, _ = journal._read_journal(
         paths.harvest_paths(tmp_path / "temp")["journal"]
@@ -550,7 +569,6 @@ def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path
     )
     assert not pending_path.exists()
     assert paths.sync_state_path(tmp_path / "temp").exists()
-
 
 def test_incremental_harvest_refuses_legacy_documents(tmp_path):
     output = write_documents(
@@ -606,16 +624,19 @@ def test_incremental_harvest_does_not_advance_after_bad_record(tmp_path):
     with pytest.raises(
         harvest_module.OAIRecordError,
         match="OAI_RECORD_BLOCKED.*could not process record",
-    ):
+    ) as error:
         sync_module.incremental_harvest(
             output=output,
             temp_dir=tmp_path / "temp",
             sickle_client=FakeSyncClient([BrokenRecord()]),
         )
 
+    assert error.value.records_seen == 1
+    assert error.value.records_kept == 0
+    assert error.value.dropped["parse_error"] == 1
+    assert sum(error.value.dropped.values()) == 1
     assert output.read_text(encoding="utf-8") == original
     assert not (tmp_path / "temp" / "oai_sync_state.json").exists()
-
 
 def test_incremental_harvest_classifies_missing_header_fields_as_blocked(tmp_path):
     output = write_documents(
@@ -663,3 +684,96 @@ def test_incremental_sync_state_is_saved_only_on_explicit_commit(tmp_path):
 
     assert json.loads(path.read_text(encoding="utf-8")) == state
     assert not pending.exists()
+
+
+# ---------- observability and drop accounting ----------
+
+def test_incremental_sync_counts_every_drop_reason(tmp_path):
+    output = write_documents(
+        tmp_path / "documents.json",
+        [
+            {
+                "title": "To withdraw", "creators": [], "description": "existing",
+                "url": "http://x/delete.pdf", "date": "2024",
+                "oai_identifier": "oai:test:delete", "oai_datestamp": "2026-11-20",
+            },
+            {
+                "title": "Existing", "creators": [], "description": "existing",
+                "url": "http://x/existing.pdf", "date": "2024",
+                "oai_identifier": "oai:test:existing", "oai_datestamp": "2026-11-20",
+            },
+        ],
+    )
+    records = [
+        FakeSyncRecord(
+            "oai:test:new", "2026-11-29",
+            make_metadata("New record", "valid abstract " + "x" * 60),
+        ),
+        FakeSyncRecord(
+            "oai:test:new", "2026-11-29",
+            make_metadata("Duplicate", "valid abstract " + "y" * 60),
+        ),
+        FakeSyncRecord(
+            "oai:test:unsuitable", "2026-11-29",
+            make_metadata("Too short", "tiny"),
+        ),
+        FakeSyncRecord(
+            "oai:test:delete", "2026-11-29", metadata=None, deleted=True,
+        ),
+    ]
+    result = sync_module.incremental_harvest(
+        output=output,
+        temp_dir=tmp_path / "temp",
+        now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
+        sickle_client=FakeSyncClient(records),
+    )
+
+    assert result["scanned"] == 4
+    assert result["records_kept"] == 1
+    assert result["dropped"] == {
+        "deleted": 1, "unsuitable": 1, "duplicate": 1,
+    }
+    assert result["dropped_total"] == 3
+    assert result["scanned"] == result["records_kept"] + result["dropped_total"]
+
+def test_sync_initial_oai_requests_have_heartbeats(tmp_path, monkeypatch):
+    import dataclasses
+    import logging
+    from threading import Event
+    monkeypatch.setattr(
+        ingestion_settings, "_current",
+        dataclasses.replace(ingestion_settings.get(), progress_interval_seconds=0.1),
+    )
+    identify_seen = Event()
+    list_records_seen = Event()
+    class Handler(logging.Handler):
+        def emit(self, record):
+            if record.getMessage() == "OAI Identify request progress":
+                identify_seen.set()
+            elif record.getMessage() == "incremental harvest progress":
+                list_records_seen.set()
+    class BlockingClient(FakeSyncClient):
+        def Identify(self):
+            assert identify_seen.wait(timeout=1), "Identify request had no heartbeat"
+            return self.identify
+        def ListRecords(self, **params):
+            assert list_records_seen.wait(timeout=1), "ListRecords request had no heartbeat"
+            self.request = params
+            return iter(self.records)
+    output = write_documents(tmp_path / "documents.json", [{
+        "title": "Baseline", "creators": [], "description": "abstract",
+        "url": "http://x/base.pdf", "date": "2024",
+        "oai_identifier": "oai:test:base", "oai_datestamp": "2026-11-20",
+    }])
+    handler = Handler()
+    logger = logging.getLogger("aisen.ingest")
+    logger.addHandler(handler)
+    try:
+        client = BlockingClient([])
+        sync_module.incremental_harvest(
+            output=output, temp_dir=tmp_path / "temp",
+            now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
+            sickle_client=client,
+        )
+    finally:
+        logger.removeHandler(handler)

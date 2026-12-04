@@ -22,6 +22,7 @@ def test_defaults_match_previous_constants():
     assert (s.insert_batch_size, s.embed_batch_size) == (1000, 64)
     assert s.min_description_chars == 50
     assert s.embed_device == "auto"
+    assert s.progress_interval_seconds == 5
     # Empty on purpose: a host run inherits the machine's zone. Docker supplies
     # Asia/Jakarta in the Compose files.
     assert s.timezone == ""
@@ -37,6 +38,7 @@ def test_overrides_are_read_with_the_right_type():
             "LOG_LEVEL": "warning",
             "THRESHOLD_DEFAULT": "0.6",
             "EMBED_DEVICE": " CUDA ",
+            "PROGRESS_INTERVAL_SECONDS": "12",
         }
     )
     assert s.model_name == "model/lain"  # whitespace stripped
@@ -46,6 +48,7 @@ def test_overrides_are_read_with_the_right_type():
     assert s.llm_timeout_seconds == 2.5
     assert s.log_level == "WARNING"  # normalised to upper case
     assert s.threshold_default == 0.6
+    assert s.progress_interval_seconds == 12
 
 
 def test_cors_list_is_comma_separated():
@@ -91,6 +94,7 @@ def test_invalid_number_names_the_variable(env):
         {"LOG_LEVEL": "VERBOSE"},
         {"INSERT_BATCH_SIZE": "6000"},  # above the ChromaDB limit
         {"EMBED_BATCH_SIZE": "0"},
+        {"PROGRESS_INTERVAL_SECONDS": "0"},
         {"EMBED_DEVICE": "gpu"},  # not auto/cpu/cuda
         {"TZ": "Asia/Jakrta"},  # typo: would silently log in UTC
         {"TZ": "WIB"},  # an abbreviation is not an IANA zone
@@ -104,6 +108,11 @@ def test_invalid_combination_rejected(env):
 def test_validate_returns_self_when_valid():
     # Returns `self` so `from_env()` can build and validate in one expression.
     assert Settings().validate() == Settings()
+
+
+def test_legacy_progress_every_is_rejected_with_migration_message():
+    with pytest.raises(ValueError, match="PROGRESS_EVERY is no longer supported"):
+        Settings.from_env({"PROGRESS_EVERY": "250"})
 
 
 # ---------- timezone ----------

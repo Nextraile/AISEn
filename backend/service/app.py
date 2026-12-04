@@ -104,7 +104,7 @@ def _uptime_seconds(target_app: FastAPI) -> float | None:
 def _log_configuration() -> None:
     log.info(
         "configuration",
-        extra={"extra_data": {
+        extra={"event": "service_configuration", "extra_data": {
             "model": SETTINGS.model_name,
             "collection": SETTINGS.collection_name,
             "db": SETTINGS.db_path,
@@ -121,7 +121,7 @@ def _open_collection(target_app: FastAPI) -> None:
     """Open the Chroma collection and warn about anything that would make scores meaningless."""
     # Log before touching the DB: on a network share (e.g. \\wsl.localhost from
     # Windows) SQLite can hang silently, and this line marks where it stopped.
-    log.info("opening database", extra={"extra_data": {"path": SETTINGS.db_path}})
+    log.info("opening database", extra={"event": "service_database_opening", "extra_data": {"path": SETTINGS.db_path}})
     client = chromadb.PersistentClient(path=SETTINGS.db_path)
 
     try:
@@ -139,7 +139,7 @@ def _open_collection(target_app: FastAPI) -> None:
     total_documents = collection.count()
     log.info(
         "database ready",
-        extra={"extra_data": {
+        extra={"event": "service_database_ready", "extra_data": {
             "documents": total_documents,
             "collection": SETTINGS.collection_name,
             "path": SETTINGS.db_path,
@@ -149,7 +149,7 @@ def _open_collection(target_app: FastAPI) -> None:
         log.warning(
             "collection is EMPTY, every search will return no_results even "
             "though the startup checks pass",
-            extra={"extra_data": {
+            extra={"event": "service_collection_empty", "extra_data": {
                 "collection": SETTINGS.collection_name,
                 "fix": "python -m ingestion.ingest --all (or the tools profile)",
             }},
@@ -159,7 +159,7 @@ def _open_collection(target_app: FastAPI) -> None:
     if metadata.get("hnsw:space") != "cosine":
         log.warning(
             "collection does not use cosine space, similarity scores are meaningless",
-            extra={"extra_data": {
+            extra={"event": "service_collection_metric_mismatch", "extra_data": {
                 "collection": SETTINGS.collection_name,
                 "hnsw_space": metadata.get("hnsw:space") or "unset",
             }},
@@ -173,7 +173,7 @@ def _open_collection(target_app: FastAPI) -> None:
         log.warning(
             "collection was built with a different model, re-run "
             "`python -m ingestion.ingest --index`",
-            extra={"extra_data": {
+            extra={"event": "service_collection_model_mismatch", "extra_data": {
                 "collection": SETTINGS.collection_name,
                 "built_with": recorded_model,
                 "embedding_model": SETTINGS.model_name,
@@ -185,7 +185,7 @@ def _load_model(target_app: FastAPI) -> None:
     """Create the embedding model and pick up the optional LLM configuration."""
     log.info(
         "loading model",
-        extra={"extra_data": {
+        extra={"event": "service_model_loading", "extra_data": {
             "model": SETTINGS.model_name,
             "note": "the first download can take a while",
         }},
@@ -201,7 +201,7 @@ def _load_model(target_app: FastAPI) -> None:
     target_app.state.model = SentenceTransformer(SETTINGS.model_name, device=device)
     log.info(
         "model ready",
-        extra={"extra_data": {"model": SETTINGS.model_name, "device": device}},
+        extra={"event": "service_model_ready", "extra_data": {"model": SETTINGS.model_name, "device": device}},
     )
     target_app.state.summarize = summarize_with_llm
 
@@ -209,10 +209,10 @@ def _load_model(target_app: FastAPI) -> None:
     if not (os.getenv("GEMINI_API_KEY") and gemini_model):
         log.warning(
             "AI summaries disabled, the API returns the journal list only",
-            extra={"extra_data": {"reason": "GEMINI_API_KEY / GEMINI_MODEL are not set"}},
+            extra={"event": "service_llm_summaries_disabled", "extra_data": {"reason": "GEMINI_API_KEY / GEMINI_MODEL are not set"}},
         )
     else:
-        log.info("AI summaries enabled", extra={"extra_data": {"gemini_model": gemini_model}})
+        log.info("AI summaries enabled", extra={"event": "service_llm_summaries_enabled", "extra_data": {"gemini_model": gemini_model}})
 
 
 @asynccontextmanager
@@ -256,7 +256,7 @@ async def request_context(request: Request, call_next):
     except Exception:  # noqa: BLE001 - logged with the id, re-raised to the handle
         log.exception(
             "request failed",
-            extra={"extra_data": {
+            extra={"event": "service_request_failed", "extra_data": {
                 "request_id": request_id,
                 "method": request.method,
                 "path": request.url.path,
@@ -268,7 +268,7 @@ async def request_context(request: Request, call_next):
     response.headers["X-Request-ID"] = request_id
     log.info(
         "request",
-        extra={"extra_data": {
+        extra={"event": "service_request_completed", "extra_data": {
             "request_id": request_id,
             "method": request.method,
             "path": request.url.path,
@@ -285,7 +285,7 @@ async def unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
     request_id = getattr(request.state, "request_id", "-")
     log.exception(
         "unhandled error",
-        extra={"extra_data": {"request_id": request_id}},
+        extra={"event": "service_unhandled_error", "extra_data": {"request_id": request_id}},
         exc_info=exc,
     )
     return JSONResponse(
@@ -359,7 +359,7 @@ def sanitize_citations(text: str, valid: set[int]) -> str:
         kept = [n for n in numbers if n in valid]
         dropped = [n for n in numbers if n not in valid]
         if dropped:
-            log.warning("dropped invalid citations", extra={"extra_data": {"citations": dropped}})
+            log.warning("dropped invalid citations", extra={"event": "service_citations_dropped", "extra_data": {"citations": dropped}})
         return " ".join(f"[{n}]" for n in kept)
 
     return _CITATION.sub(keep, text)
@@ -503,14 +503,14 @@ async def _summarize(query: str, results: list[SearchResult]) -> str:
     except asyncio.TimeoutError:
         log.warning(
             "LLM timed out",
-            extra={"extra_data": {"timeout": "{}s".format(SETTINGS.llm_timeout_seconds)}},
+            extra={"event": "service_llm_timeout", "extra_data": {"timeout": "{}s".format(SETTINGS.llm_timeout_seconds)}},
         )
         raise SummaryError("LLM tidak merespons tepat waktu. Coba lagi.") from None
     except LLMError as exc:
-        log.warning("LLM failed", extra={"extra_data": {"reason": exc}})
+        log.warning("LLM failed", extra={"event": "service_llm_failed", "extra_data": {"reason": str(exc)}})
         raise SummaryError(str(exc)) from exc
     except Exception:
-        log.exception("LLM failed", extra={"extra_data": {"reason": "unexpected error"}})
+        log.exception("LLM failed", extra={"event": "service_llm_unexpected_failure", "extra_data": {"reason": "unexpected error"}})
         raise SummaryError("Ringkasan gagal dibuat. Coba lagi.") from None
 
 
@@ -548,7 +548,7 @@ async def search(payload: SearchRequest, request: Request) -> SearchResponse:
 
     log.info(
         "search",
-        extra={"extra_data": {
+        extra={"event": "service_search_completed", "extra_data": {
             "request_id": getattr(request.state, "request_id", "-"),
             "status": status,
             "count": len(results),
