@@ -1279,3 +1279,25 @@ def test_upsert_index_metadata_only_change_reports_nothing_added(tmp_path):
     # It updated an existing row; it inserted none.
     assert stats["metadata_updated"] == 1
     assert stats["added"] == 0
+
+
+def test_corrupt_index_state_is_reported_and_ignored(tmp_path, caplog):
+    # A missing state file is the normal first build; a corrupt one used to look
+    # identical and silently fall into _resumable_stored_ids, which deletes the
+    # collection. It still returns None, but now it says so.
+    state = tmp_path / "index_state.json"
+    state.write_text("{", encoding="utf-8")
+
+    with caplog.at_level("WARNING"):
+        assert index_module._load_index_state(state) is None
+
+    warnings = [
+        r for r in caplog.records if r.getMessage() == "index resume state unreadable"
+    ]
+    assert len(warnings) == 1
+    assert warnings[0].extra_data["path"] == state
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        assert index_module._load_index_state(tmp_path / "absent.json") is None
+    assert caplog.records == []

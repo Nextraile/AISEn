@@ -211,7 +211,16 @@ def _corpus_fingerprint(
 def _load_index_state(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as error:
+        log.warning(
+            "index resume state unreadable",
+            extra={"extra_data": {
+                "path": path,
+                "reason": "{}: {}".format(type(error).__name__, error),
+            }},
+        )
         return None
 
 
