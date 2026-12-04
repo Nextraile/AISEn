@@ -211,6 +211,44 @@ def test_harvest_resumes_from_the_journal_without_refetching(tmp_path):
     ]
 
 
+def test_harvest_refuses_an_unreadable_journal(tmp_path):
+    documents = write_documents(
+        tmp_path / "documents.json",
+        [{
+            "title": "Kept",
+            "creators": ["A"],
+            "description": "a" * 60,
+            "url": "http://x/1.pdf",
+            "date": "2024",
+            "oai_identifier": "oai:test:kept",
+            "oai_datestamp": "2026-11-20",
+        }],
+    )
+    temp = tmp_path / "temp"
+    (temp / "harvest.jsonl").mkdir(parents=True)
+    # a directory: open("r") raises for any uid
+    (temp / "harvest_state.json").write_text(
+        json.dumps({"next_token": "offset=100", "scanned": 1}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="--fresh") as excinfo:
+        harvest_into(tmp_path, output=documents, target=5, records=[])
+
+    message = str(excinfo.value)
+    assert str(temp / "harvest.jsonl") in message
+    assert "smaller corpus" in message
+    assert json.loads(documents.read_text(encoding="utf-8")) == [
+        {
+            "title": "Kept",
+            "creators": ["A"],
+            "description": "a" * 60,
+            "url": "http://x/1.pdf",
+            "date": "2024",
+            "oai_identifier": "oai:test:kept",
+            "oai_datestamp": "2026-11-20",
+        }
+    ]
+
+
 def test_harvest_at_target_does_not_append_one_more(tmp_path):
     # Resuming with the target already met must be a no-op: a top-up request for
     # the same number used to fetch one extra record.

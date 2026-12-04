@@ -127,6 +127,18 @@ def _default_records(endpoint: str, token: str | None = None) -> Iterable:
     return Sickle(endpoint, timeout=OAI_REQUEST_TIMEOUT_SECONDS).ListRecords(**params)
 
 
+def _journal_unreadable(path: Path) -> bool:
+    """True when the journal is there but cannot be opened for reading."""
+    if not path.exists():
+        return False
+    try:
+        with path.open("r", encoding="utf-8"):
+            pass
+    except OSError:
+        return True
+    return False
+
+
 def _resume_snapshot() -> dict | None:
     """What a run is about to inherit, or None if it starts from scratch.
 
@@ -444,6 +456,16 @@ def harvest(
                     "dropped_total": len(discarded),
                 }},
             )
+
+    if _journal_unreadable(journal):
+        raise ValueError(
+            f"harvest journal {journal} exists but cannot be read; refusing to resume "
+            "from a cursor whose records are unreadable. Fix its permissions, or re-run "
+            "with --fresh: that deletes harvest.jsonl and harvest_state.json and rebuilds "
+            "documents.json from the new harvest alone, capped at --target "
+            f"({target}); without a larger --target the result is a smaller corpus than "
+            "the one on disk."
+        )
 
     # A sync that died between its journal rewrite and its documents.json write
     # leaves the journal post-sync and the corpus pre-sync. Resuming from that
