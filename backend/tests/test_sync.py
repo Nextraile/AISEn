@@ -706,8 +706,11 @@ def test_incremental_sync_bounds_the_oai_request_with_a_timeout(
         now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
     )
 
-    assert harvest_module.OAI_REQUEST_TIMEOUT_SECONDS == 60
-    assert recorded["kwargs"]["timeout"] == harvest_module.OAI_REQUEST_TIMEOUT_SECONDS
+    assert harvest_module.settings.get().oai_request_timeout_seconds == 60
+    assert (
+        recorded["kwargs"]["timeout"]
+        == harvest_module.settings.get().oai_request_timeout_seconds
+    )
 
 
 def test_incremental_sync_state_is_saved_only_on_explicit_commit(tmp_path):

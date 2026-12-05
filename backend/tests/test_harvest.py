@@ -725,8 +725,11 @@ def test_harvest_bounds_the_oai_request_with_a_timeout(tmp_path, monkeypatch):
     monkeypatch.setattr(sickle, "Sickle", FakeSickle)
     harvest_into(tmp_path, target=1, records=None)
 
-    assert harvest_module.OAI_REQUEST_TIMEOUT_SECONDS == 60
-    assert recorded["kwargs"]["timeout"] == harvest_module.OAI_REQUEST_TIMEOUT_SECONDS
+    assert harvest_module.settings.get().oai_request_timeout_seconds == 60
+    assert (
+        recorded["kwargs"]["timeout"]
+        == harvest_module.settings.get().oai_request_timeout_seconds
+    )
 
 def test_harvest_accepts_a_custom_progress_interval(tmp_path):
     records = [

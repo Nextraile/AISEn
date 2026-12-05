@@ -14,9 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import settings
-from .harvest import (
-    OAI_REQUEST_TIMEOUT_SECONDS, OAIRecordError, is_valid_record, record_to_item,
-)
+from .harvest import OAIRecordError, is_valid_record, record_to_item
 from .journal import (
     _load_harvest_state, _write, _write_harvest_journal_snapshot,
 )
@@ -239,7 +237,9 @@ def incremental_harvest(
     from sickle import Sickle
     from sickle.oaiexceptions import NoRecordsMatch
 
-    client = sickle_client or Sickle(endpoint, timeout=OAI_REQUEST_TIMEOUT_SECONDS)
+    client = sickle_client or Sickle(
+        endpoint, timeout=s.oai_request_timeout_seconds
+    )
     identify_progress = ProgressReporter(
         "sync", total=None, message="OAI Identify request progress"
     )
