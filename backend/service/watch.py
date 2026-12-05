@@ -23,9 +23,18 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
+
+def _env_seconds(name: str, default: str) -> float:
+    raw = os.getenv(name, default)
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        raise SystemExit(f"{name}={raw!r} is not a number of seconds.") from None
+
+
 WATCH_URL = os.getenv("WATCH_URL", "http://127.0.0.1:8000/ready")
-INTERVAL = float(os.getenv("WATCH_INTERVAL_SECONDS", "30"))
-TIMEOUT = float(os.getenv("WATCH_TIMEOUT_SECONDS", "5"))
+INTERVAL = _env_seconds("WATCH_INTERVAL_SECONDS", "30")
+TIMEOUT = _env_seconds("WATCH_TIMEOUT_SECONDS", "5")
 WEBHOOK = os.getenv("ALERT_WEBHOOK_URL", "")
 
 # `probe()` has three outcomes for the persisted failure, not two: a parsed

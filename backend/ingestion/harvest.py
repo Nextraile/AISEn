@@ -23,6 +23,9 @@ log = logging.getLogger("aisen.ingest")
 # users, so it stays Indonesian.
 UNKNOWN_DATE = "Tanggal tidak diketahui"
 
+# `sickle` forwards extra constructor kwargs to `requests`, so this bounds each
+# socket operation (connect and read), not the whole page transfer.
+
 class OAIRecordError(ValueError):
     """A malformed OAI record blocks sync checkpoint advancement.
 
@@ -120,7 +123,21 @@ def _default_records(endpoint: str, token: str | None = None) -> Iterable:
     # used: one page carries 39 headers flagged deleted that `is_valid_record`
     # then drops. Switching it changes page contents, so it is never inferred at
     # resume time — a resumed run must see the same stream the first one did.
-    return Sickle(endpoint).ListRecords(**params)
+    return Sickle(
+        endpoint, timeout=settings.get().oai_request_timeout_seconds
+    ).ListRecords(**params)
+
+
+def _journal_unreadable(path: Path) -> bool:
+    """True when the journal is there but cannot be opened for reading."""
+    if not path.exists():
+        return False
+    try:
+        with path.open("r", encoding="utf-8"):
+            pass
+    except OSError:
+        return True
+    return False
 
 
 def _resume_snapshot() -> dict | None:
@@ -441,6 +458,16 @@ def harvest(
                 }},
             )
 
+    if _journal_unreadable(journal):
+        raise ValueError(
+            f"harvest journal {journal} exists but cannot be read; refusing to resume "
+            "from a cursor whose records are unreadable. Fix its permissions, or re-run "
+            "with --fresh: that deletes harvest.jsonl and harvest_state.json and rebuilds "
+            "documents.json from the new harvest alone, capped at --target "
+            f"({target}); without a larger --target the result is a smaller corpus than "
+            "the one on disk."
+        )
+
     # A sync that died between its journal rewrite and its documents.json write
     # leaves the journal post-sync and the corpus pre-sync. Resuming from that
     # journal would restore records the sync had just withdrawn, so the journal
@@ -601,35 +628,41 @@ def harvest(
                 break
 
             scanned += 1
-            identifier = ""
+            header = getattr(record, "header", None)
+            identifier = str(getattr(header, "identifier", "") or "")
+            datestamp = str(getattr(header, "datestamp", "") or "")
+
             try:
                 metadata = record.metadata
             except AttributeError:
+                # a deleted record carries no metadata: not an error
                 dropped["deleted"] = dropped.get("deleted", 0) + 1
                 report_progress()
                 continue
             except Exception as error:  # noqa: BLE001 - malformed record payload
+                # A metadata accessor that raises counts as one parse-error
+                # drop, so `scanned == kept + dropped_total` still holds; the
+                # warning carries the identifier because the cursor is
+                # page-granular and this record will not be fetched again.
                 skipped += 1
                 dropped["parse_error"] = dropped.get("parse_error", 0) + 1
-                try:
-                    header = getattr(record, "header", None)
-                    identifier = getattr(header, "identifier", "") or ""
-                except Exception:  # noqa: BLE001 - identifier may be malformed too
-                    identifier = ""
                 log.warning(
                     "harvest skipped record",
                     extra={"event": "harvest_record_metadata_parse_failed", "extra_data": {
                         "id": identifier or "-",
-                        "reason": "{}: {}".format(type(error).__name__, error),
+                        "reason": "metadata: {}: {}".format(type(error).__name__, error),
                     }},
                 )
                 report_progress()
                 continue
 
+            # Both the filter and the mapping read fields that a broken record
+            # can leave malformed (a non-list <dc:creator>, a value that is not
+            # a string), so both are guarded: one bad record must not abort a
+            # 48k-record harvest. Skipping is safe because the cursor is
+            # page-granular, so the record will not be fetched again; the
+            # warning is the only trace, which is why it carries the identifier.
             try:
-                header = getattr(record, "header", None)
-                identifier = str(getattr(header, "identifier", "") or "")
-                datestamp = str(getattr(header, "datestamp", "") or "")
                 if not is_valid_record(metadata):
                     dropped["unsuitable"] = dropped.get("unsuitable", 0) + 1
                     report_progress()

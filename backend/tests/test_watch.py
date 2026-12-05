@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from service import watch
 
 
@@ -220,3 +222,16 @@ def test_parsed_ready_body_without_failure_keys_still_clears(monkeypatch):
     assert watch._observe_sync_failure(reported, signature) is None
     assert len(messages) == 2
     assert "cleared" in messages[1].lower()
+
+
+def test_env_seconds_names_the_variable(monkeypatch):
+    monkeypatch.setenv("WATCH_INTERVAL_SECONDS", "soon")
+
+    with pytest.raises(SystemExit) as excinfo:
+        watch._env_seconds("WATCH_INTERVAL_SECONDS", "30")
+
+    assert "WATCH_INTERVAL_SECONDS" in str(excinfo.value)
+    assert "soon" in str(excinfo.value)
+
+    monkeypatch.delenv("WATCH_INTERVAL_SECONDS", raising=False)
+    assert watch._env_seconds("WATCH_INTERVAL_SECONDS", "30") == 30.0

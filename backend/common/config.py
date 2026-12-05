@@ -40,6 +40,7 @@ DEFAULT_THRESHOLD_DEFAULT = 0.60
 DEFAULT_CORS_ALLOW_ORIGINS = ("*",)
 
 DEFAULT_OAI_ENDPOINT = "https://eprints2.undip.ac.id/cgi/oai2"
+DEFAULT_OAI_REQUEST_TIMEOUT_SECONDS = 60
 DEFAULT_INGEST_TARGET = 1000
 DEFAULT_INGEST_JSON_PATH = "data/documents.json"
 DEFAULT_INSERT_BATCH_SIZE = 1000
@@ -94,7 +95,9 @@ def _csv(env: Mapping[str, str], name: str, default: tuple[str, ...]) -> tuple[s
     if raw is None or raw.strip() == "":
         return default
     items = tuple(part.strip() for part in raw.split(",") if part.strip())
-    return items or default
+    if not items:
+        raise ValueError(f"{name}={raw!r} must contain at least one value.")
+    return items
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,7 @@ class Settings:
     cors_allow_origins: tuple[str, ...] = DEFAULT_CORS_ALLOW_ORIGINS
 
     oai_endpoint: str = DEFAULT_OAI_ENDPOINT
+    oai_request_timeout_seconds: int = DEFAULT_OAI_REQUEST_TIMEOUT_SECONDS
     ingest_target: int = DEFAULT_INGEST_TARGET
     ingest_json_path: str = DEFAULT_INGEST_JSON_PATH
     insert_batch_size: int = DEFAULT_INSERT_BATCH_SIZE
@@ -182,6 +186,8 @@ class Settings:
             problems.append("EMBED_BATCH_SIZE must be >= 1.")
         if self.ingest_target < 1:
             problems.append("INGEST_TARGET must be >= 1.")
+        if self.oai_request_timeout_seconds < 1:
+            problems.append("OAI_REQUEST_TIMEOUT_SECONDS must be >= 1 second.")
         if self.min_description_chars < 0:
             problems.append("MIN_DESCRIPTION_CHARS cannot be negative.")
         if not self.temp_dir.strip():
@@ -235,6 +241,10 @@ class Settings:
                 source, "CORS_ALLOW_ORIGINS", DEFAULT_CORS_ALLOW_ORIGINS
             ),
             oai_endpoint=_text(source, "OAI_ENDPOINT", DEFAULT_OAI_ENDPOINT),
+            oai_request_timeout_seconds=_number(
+                source, "OAI_REQUEST_TIMEOUT_SECONDS",
+                DEFAULT_OAI_REQUEST_TIMEOUT_SECONDS, int
+            ),
             ingest_target=_number(source, "INGEST_TARGET", DEFAULT_INGEST_TARGET, int),
             ingest_json_path=_text(
                 source, "INGEST_JSON_PATH", DEFAULT_INGEST_JSON_PATH

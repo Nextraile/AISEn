@@ -434,15 +434,21 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
             # for an interrupted one or overwrite its marker.
             run_duration = elapsed()
             counts["stage_durations_s"] = stage_durations
-            _write_run_summary(
-                status="ok",
-                stage=stage,
-                started_at=started_at,
-                duration_s=run_duration,
-                counts=counts,
-                resume_from=resume_from,
-                run_id=run_id,
-            )
+            try:
+                _write_run_summary(
+                    status="ok",
+                    stage=stage,
+                    started_at=started_at,
+                    duration_s=run_duration,
+                    counts=counts,
+                    resume_from=resume_from,
+                    run_id=run_id,
+                )
+            except OSError as error:
+                log.error(
+                    "ingest history write failed",
+                    extra={"extra_data": {"error": "{}: {}".format(type(error).__name__, error)}},
+                )
             finish_run()
     except IngestLocked as error:
         log.error("INGEST REFUSED", extra={"event": "ingest_refused", "extra_data": {"reason": str(error)}})

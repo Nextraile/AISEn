@@ -237,7 +237,9 @@ def incremental_harvest(
     from sickle import Sickle
     from sickle.oaiexceptions import NoRecordsMatch
 
-    client = sickle_client or Sickle(endpoint)
+    client = sickle_client or Sickle(
+        endpoint, timeout=s.oai_request_timeout_seconds
+    )
     identify_progress = ProgressReporter(
         "sync", total=None, message="OAI Identify request progress"
     )

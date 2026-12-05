@@ -28,13 +28,15 @@ def test_harvest_skips_admin_short_and_broken_records(tmp_path):
     ]
 
     output = tmp_path / "clean.json"
-    items = harvest_into(tmp_path, target=10, records=records)
+    stats: dict = {}
+    items = harvest_into(tmp_path, target=10, records=records, stats=stats)
 
     assert len(items) == 1
     assert items[0]["title"] == "Layak"
     assert items[0]["date"] == "2024"
     assert items[0]["creators"] == ["A", "B"]
     assert json.loads(output.read_text(encoding="utf-8")) == items
+    assert stats["skipped"] == 0
 
 
 def test_harvest_fills_default_date(tmp_path):
@@ -119,6 +121,38 @@ def test_harvest_skips_a_record_it_cannot_parse(tmp_path, caplog):
     }
 
 
+def test_harvest_skips_a_record_whose_metadata_raises(tmp_path, caplog):
+    class RaisingMetadata:
+        def __init__(self, identifier):
+            self.header = type(
+                "Header", (), {"identifier": identifier, "datestamp": "2026-11-28"}
+            )()
+
+        @property
+        def metadata(self):
+            raise RuntimeError("boom")
+
+    records = [
+        FakeRecord(make_metadata("Baik 1", "a" * 60), identifier="oai:good1"),
+        RaisingMetadata("oai:bad"),
+        FakeRecord(make_metadata("Baik 2", "a" * 60), identifier="oai:good2"),
+    ]
+    stats: dict = {}
+
+    with caplog.at_level("WARNING"):
+        items = harvest_into(tmp_path, target=10, records=records, stats=stats)
+
+    assert [item["title"] for item in items] == ["Baik 1", "Baik 2"]
+    assert stats["skipped"] == 1
+
+    skipped = [r for r in caplog.records if r.getMessage() == "harvest skipped record"]
+    assert len(skipped) == 1
+    assert skipped[0].extra_data == {
+        "id": "oai:bad",
+        "reason": "metadata: RuntimeError: boom",
+    }
+
+
 def test_harvest_journals_records_and_writes_output(tmp_path):
     records = [
         FakeRecord(make_metadata(f"J{i}", "a" * 60, url=f"http://x/{i}.pdf"))
@@ -174,6 +208,44 @@ def test_harvest_resumes_from_the_journal_without_refetching(tmp_path):
         "oai:0",
         "oai:1",
         "oai:2",
+    ]
+
+
+def test_harvest_refuses_an_unreadable_journal(tmp_path):
+    documents = write_documents(
+        tmp_path / "documents.json",
+        [{
+            "title": "Kept",
+            "creators": ["A"],
+            "description": "a" * 60,
+            "url": "http://x/1.pdf",
+            "date": "2024",
+            "oai_identifier": "oai:test:kept",
+            "oai_datestamp": "2026-11-20",
+        }],
+    )
+    temp = tmp_path / "temp"
+    (temp / "harvest.jsonl").mkdir(parents=True)
+    # a directory: open("r") raises for any uid
+    (temp / "harvest_state.json").write_text(
+        json.dumps({"next_token": "offset=100", "scanned": 1}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="--fresh") as excinfo:
+        harvest_into(tmp_path, output=documents, target=5, records=[])
+
+    message = str(excinfo.value)
+    assert str(temp / "harvest.jsonl") in message
+    assert "smaller corpus" in message
+    assert json.loads(documents.read_text(encoding="utf-8")) == [
+        {
+            "title": "Kept",
+            "creators": ["A"],
+            "description": "a" * 60,
+            "url": "http://x/1.pdf",
+            "date": "2024",
+            "oai_identifier": "oai:test:kept",
+            "oai_datestamp": "2026-11-20",
+        }
     ]
 
 
@@ -419,6 +491,53 @@ def test_harvest_survives_a_torn_journal_line(tmp_path):
     assert [item["title"] for item in items] == ["Utuh", "Baru"]
 
 
+def test_journal_read_reports_the_lines_it_dropped(tmp_path, caplog):
+    journal_path = tmp_path / "temp" / "harvest.jsonl"
+    journal_path.parent.mkdir(parents=True)
+    good = {
+        "title": "Utuh",
+        "creators": [],
+        "description": "a" * 60,
+        "url": "u",
+        "date": "2024",
+        "_identifier": "x1",
+    }
+    journal_path.write_text(
+        json.dumps(good) + '\n{"title": "terpo', encoding="utf-8"
+    )
+
+    with caplog.at_level("INFO"):
+        items, _ = journal._read_journal(journal_path)
+
+    assert [item["title"] for item in items] == ["Utuh"]
+    complete = next(
+        record for record in caplog.records
+        if record.getMessage() == "journal read complete"
+    )
+    assert complete.extra_data["scanned"] == 2
+    assert complete.extra_data["kept"] == 1
+    assert complete.extra_data["dropped"] == {"malformed_json": 1}
+    assert complete.extra_data["dropped_total"] == 1
+
+def test_atomic_write_fsyncs_the_directory(tmp_path, monkeypatch):
+    seen = []
+    original = journal._fsync_directory
+
+    def record(directory):
+        seen.append(directory)
+        return original(directory)
+
+    monkeypatch.setattr(journal, "_fsync_directory", record)
+    sub = tmp_path / "sub"
+    sub.mkdir()
+
+    journal._atomic_write(sub / "file.txt", "x")
+
+    assert seen == [sub]
+    assert (sub / "file.txt").read_text(encoding="utf-8") == "x"
+    assert journal._fsync_directory(tmp_path / "does-not-exist") is None
+
+
 # ---------- harvest: OAI page boundaries ----------
 class FakeRequest:
     def __init__(self, token):
@@ -544,7 +663,7 @@ def test_harvest_resume_sends_the_saved_cursor(tmp_path, monkeypatch):
     asked = {}
 
     class FakeSickle:
-        def __init__(self, endpoint):
+        def __init__(self, endpoint, **kwargs):
             pass
 
         def ListRecords(self, **params):
@@ -576,7 +695,7 @@ def test_harvest_first_page_has_no_cursor_to_resume_from(tmp_path, monkeypatch):
     asked = {}
 
     class FakeSickle:
-        def __init__(self, endpoint):
+        def __init__(self, endpoint, **kwargs):
             pass
 
         def ListRecords(self, **params):
@@ -589,6 +708,28 @@ def test_harvest_first_page_has_no_cursor_to_resume_from(tmp_path, monkeypatch):
     harvest_into(tmp_path, target=3, records=None)
 
     assert "resumptionToken" not in asked
+
+def test_harvest_bounds_the_oai_request_with_a_timeout(tmp_path, monkeypatch):
+    recorded = {}
+
+    class FakeSickle:
+        def __init__(self, endpoint, **kwargs):
+            recorded["endpoint"] = endpoint
+            recorded["kwargs"] = kwargs
+
+        def ListRecords(self, **params):
+            return iter([])
+
+    import sickle
+
+    monkeypatch.setattr(sickle, "Sickle", FakeSickle)
+    harvest_into(tmp_path, target=1, records=None)
+
+    assert harvest_module.settings.get().oai_request_timeout_seconds == 60
+    assert (
+        recorded["kwargs"]["timeout"]
+        == harvest_module.settings.get().oai_request_timeout_seconds
+    )
 
 def test_harvest_accepts_a_custom_progress_interval(tmp_path):
     records = [

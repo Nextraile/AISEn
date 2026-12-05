@@ -308,6 +308,18 @@ def test_build_index_rejects_empty_json(tmp_path):
         index_module.build_index(json_path=json_path, model=FakeModel(), client=FakeClient())
 
 
+def test_build_index_names_a_missing_corpus(tmp_path):
+    missing_path = tmp_path / "never-created.json"
+    with pytest.raises(ValueError) as excinfo:
+        index_module.build_index(
+            json_path=missing_path, model=FakeModel(), client=FakeClient()
+        )
+
+    message = str(excinfo.value)
+    assert str(missing_path) in message
+    assert "--harvest first" in message
+
+
 class CountingCollection(FakeCollection):
     """A fake collection that supports the resume and incremental read paths."""
 
@@ -785,6 +797,17 @@ def test_upsert_index_requires_an_existing_collection(tmp_path):
     assert not client.creation_attempted
     assert client.collection.count() == 0
 
+
+def test_upsert_index_names_a_missing_corpus(tmp_path):
+    missing_path = tmp_path / "never-created.json"
+    with pytest.raises(ValueError) as excinfo:
+        index_module.upsert_index(
+            json_path=missing_path, model=FakeModel(), client=FakeClient()
+        )
+
+    message = str(excinfo.value)
+    assert str(missing_path) in message
+    assert "--harvest first" in message
 
 def test_upsert_index_refuses_legacy_positional_collection(tmp_path):
     json_path = _write_json(tmp_path, n=2)
@@ -1279,3 +1302,47 @@ def test_upsert_index_metadata_only_change_reports_nothing_added(tmp_path):
     # It updated an existing row; it inserted none.
     assert stats["metadata_updated"] == 1
     assert stats["added"] == 0
+
+
+def test_corrupt_index_state_is_reported_and_ignored(tmp_path, caplog):
+    # A missing state file is the normal first build; a corrupt one used to look
+    # identical and silently fall into _resumable_stored_ids, which deletes the
+    # collection. It still returns None, but now it says so.
+    state = tmp_path / "index_state.json"
+    state.write_text("{", encoding="utf-8")
+
+    with caplog.at_level("WARNING"):
+        assert index_module._load_index_state(state) is None
+
+    warnings = [
+        r for r in caplog.records if r.getMessage() == "index resume state unreadable"
+    ]
+    assert len(warnings) == 1
+    assert warnings[0].extra_data["path"] == state
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        assert index_module._load_index_state(tmp_path / "absent.json") is None
+    assert caplog.records == []
+
+
+def test_vector_cache_width_header_is_written_atomically(tmp_path, monkeypatch):
+    # A torn `.width` file made `_cached_vectors` read `int("")` and return [],
+    # discarding a finished encode cache. The header now goes through the same
+    # atomic write as the rest of the state files.
+    writes = []
+    real_atomic_write = ingest._atomic_write
+
+    def spy(path, text):
+        writes.append(path)
+        real_atomic_write(path, text)
+
+    monkeypatch.setattr(ingest, "_atomic_write", spy)
+
+    cache_path = tmp_path / "index_vectors.npy"
+    index_module._append_vectors(cache_path, [[1.0, 0.0], [0.0, 1.0]])
+
+    assert cache_path.with_name(cache_path.name + ".width") in writes
+    assert (tmp_path / "index_vectors.npy.width").read_text(encoding="utf-8") == "2"
+    assert list(tmp_path.glob("*.tmp")) == []
+    assert cache_path.stat().st_size == 16

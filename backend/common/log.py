@@ -57,6 +57,7 @@ EVENT_NAMES = frozenset({
     "oai_sync_no_records_match",
     "oai_sync_completed",
     "ingest_lock_unavailable",
+    "logging_file_unavailable",
     "service_configuration",
     "service_database_opening",
     "service_database_ready",
@@ -212,11 +213,24 @@ def configure_logging(service: str) -> logging.Logger:
         root.addHandler(stream)
         if SETTINGS.log_file:
             path = Path(SETTINGS.log_file)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            handler = logging.FileHandler(path, encoding="utf-8")
-            handler.setFormatter(formatter)
-            setattr(handler, "_aisen_handler", True)
-            handler.addFilter(RunIdFilter())
-            root.addHandler(handler)
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                handler = logging.FileHandler(path, encoding="utf-8")
+            except OSError as error:
+                logging.getLogger(service).warning(
+                    "log file unavailable",
+                    extra={
+                        "event": "logging_file_unavailable",
+                        "extra_data": {
+                            "path": path,
+                            "error": "{}: {}".format(type(error).__name__, error),
+                        },
+                    },
+                )
+            else:
+                handler.setFormatter(formatter)
+                setattr(handler, "_aisen_handler", True)
+                handler.addFilter(RunIdFilter())
+                root.addHandler(handler)
     root.setLevel(SETTINGS.log_level)
     return logging.getLogger(service)

@@ -211,7 +211,16 @@ def _corpus_fingerprint(
 def _load_index_state(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as error:
+        log.warning(
+            "index resume state unreadable",
+            extra={"extra_data": {
+                "path": path,
+                "reason": "{}: {}".format(type(error).__name__, error),
+            }},
+        )
         return None
 
 
@@ -363,7 +372,7 @@ def _append_vectors(cache_path: Path, rows: Sequence[Sequence[float]]) -> None:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     header = cache_path.parent / (cache_path.name + ".width")
     if not header.exists():
-        header.write_text(str(width), encoding="utf-8")
+        _write(header, str(width))
     matrix = np.asarray(rows, dtype=np.float32)
     with cache_path.open("ab") as handle:
         handle.write(matrix.tobytes())
@@ -433,7 +442,15 @@ def build_index(
     db_path = db_path if db_path is not None else s.db_path
     batch_size = batch_size if batch_size is not None else s.insert_batch_size
     source = Path(json_path)
-    data = json.loads(source.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(source.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ValueError(f"{json_path} is missing: run --harvest first") from None
+    except (OSError, ValueError) as error:
+        raise ValueError(
+            f"{json_path} cannot be read as JSON: {type(error).__name__}: {error}. "
+            "Re-run --harvest to rebuild it."
+        ) from None
     if not data:
         raise ValueError(f"{json_path} is empty: run --harvest first")
 
@@ -697,7 +714,16 @@ def upsert_index(
     json_path = json_path if json_path is not None else s.ingest_json_path
     db_path = db_path if db_path is not None else s.db_path
     batch_size = batch_size if batch_size is not None else s.insert_batch_size
-    data = json.loads(Path(json_path).read_text(encoding="utf-8"))
+    data = None
+    try:
+        data = json.loads(Path(json_path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ValueError(f"{json_path} is missing: run --harvest first") from None
+    except (OSError, ValueError) as error:
+        raise ValueError(
+            f"{json_path} cannot be read as JSON: {type(error).__name__}: {error}. "
+            "Re-run --harvest to rebuild it."
+        ) from None
     if not isinstance(data, list):
         raise ValueError(f"{json_path} must contain a JSON list of records.")
 

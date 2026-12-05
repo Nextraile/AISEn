@@ -20,6 +20,20 @@ from .reporting import ProgressReporter
 log = logging.getLogger("aisen.ingest")
 
 
+def _fsync_directory(directory: Path) -> None:
+    """Make a rename durable. Best effort: POSIX only, silent where unsupported."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 def _atomic_write(path: Path, text: str) -> None:
     """Replace `path` in one step, so a crash never leaves it half-written."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -29,6 +43,7 @@ def _atomic_write(path: Path, text: str) -> None:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(tmp, path)
+    _fsync_directory(path.parent)
 
 
 def _write(path: Path, text: str) -> None:
