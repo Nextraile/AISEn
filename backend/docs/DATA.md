@@ -90,6 +90,52 @@ The sample behind these figures is a partial capture of 2,900 raw records, so
 treat the percentages as representative of the feed's shape, not as exact
 census values.
 
+## Stage 2 — Normalize
+
+`python -m ingestion.ingest --normalize` reads `data/temp/harvested.jsonl` and
+writes `data/temp/normalized.jsonl` plus `data/temp/normalize_manifest.json`.
+Nothing is dropped: every harvested record becomes one normalized line in file
+order, so `record_count` in the manifest, the lines read and the lines written
+are reconciled and a mismatch fails the run.
+
+Each line carries **two texts and their display originals**. `title`,
+`description` and `creators` are exactly what the source published — they are
+what a citation shows and are never rewritten. `title_normalized` and
+`description_normalized` are the converged copies the embedder and the word
+counter read, and are never shown. There is no `creators_normalized`: creators
+are metadata only and never embedded.
+
+The converged copy is produced by a fixed-point loop (at most 5 iterations):
+HTML entities are unescaped repeatedly (so `&amp;lt;` converges), availability
+markers are stripped, the keyword block is removed, a byline prefix is stripped
+from the title only, whitespace is collapsed, and orphan edge punctuation is
+dropped. Loop until the text is unchanged or the cap is hit.
+
+| Field | Meaning |
+|---|---|
+| `url` | first `http` URL in `dc:identifier`, then `dc:relation`; `""` when none |
+| `date` | first `dc:date`; `""` when absent (`UNKNOWN_DATE` is applied in stage 3) |
+| `abstract_state` | `present`, `placeholder` or `absent`, on the converged text |
+| `abstract_word_count` | `len(text.split())` of the converged text |
+| `japanese_detected` | always `false` for now; Japanese word counting is deferred |
+| `normalization_log` | the steps that fired, iterations, convergence, `word_delta`, and the keyword-rule audit fields |
+| `filter_version` | 16 hex characters over the ladder version, the placeholder set, the administrative predicates and `NORMALIZATION_VERSION` |
+
+**The keyword rule ships disabled.** It would strip from `Kata kunci:` or
+`Keywords:` to the next newline or the next `.` on the same line; the
+hypothesis is unverified, so `KEYWORD_STRIP_ENABLED` is `False` and no record's
+text is stripped. The run still reports how many records carry a keyword block
+(`keyword_affected`) and the layout it would act on. Enabling it changes the
+embedded text of a large share of the corpus and must bump `NORMALIZATION_VERSION`
+so the next `--upsert` re-embeds those records.
+
+`--limit N` caps the records processed for a smoke run. A limited run writes the
+truncated `normalized.jsonl` but **no manifest**, so a partial file can never
+masquerade as the whole corpus.
+
+`FILTER_VERSION` is computed from code constants with no environment variable
+feeding it, so two machines running the same code stamp the same value.
+
 ## Stage 2 — Embed and index
 
 | Setting | Value |

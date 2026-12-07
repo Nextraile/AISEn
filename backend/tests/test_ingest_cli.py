@@ -234,8 +234,9 @@ def test_main_all_resets_incremental_sync_state_after_harvest_and_index(
 
     assert ingest.main(["--all"]) == 0
 
-    # `--all` runs every stage that exists today: stage 1 only. Normalize and
-    # filter (and with them `index`) arrive with the stages that implement them.
+    # `--all` runs every stage that exists today: stage 1, then stage 2. The
+    # normalize stage finds no harvested artifact here and writes nothing;
+    # filter (and with it `index`) arrive with the stages that implement them.
     assert events == ["harvest"]
     assert not state_path.exists()
     assert not pending_path.exists()

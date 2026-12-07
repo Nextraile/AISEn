@@ -41,6 +41,8 @@ from .harvest import OAIRecordError, _resume_snapshot, harvest
 from .index import build_index, delete_index_records, query_demo, upsert_index
 from .journal import _atomic_write
 from .locking import IngestLocked, ingest_lock
+from .paths import pipeline_paths
+from .pipeline import normalize
 from .reporting import (
     _utc_now, _format_duration, _write_run_summary,
     begin_run, set_run_stage, preserve_failed_run_marker, finish_run,
@@ -64,6 +66,11 @@ def build_parser() -> argparse.ArgumentParser:
         )
     )
     parser.add_argument("--harvest", action="store_true", help="harvest OAI-PMH into TEMP_DIR/harvested.jsonl")
+    parser.add_argument(
+        "--normalize",
+        action="store_true",
+        help="normalize TEMP_DIR/harvested.jsonl into TEMP_DIR/normalized.jsonl",
+    )
     parser.add_argument("--index", action="store_true", help="build or resume the Chroma index")
     parser.add_argument(
         "--upsert",
@@ -79,8 +86,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--all",
         action="store_true",
         help=(
-            "run every pipeline stage that exists (harvest; normalize and "
-            "filter arrive with the stages that implement them)"
+            "run every pipeline stage that exists (harvest, normalize; "
+            "filter arrives with the stage that implements it)"
         ),
     )
     parser.add_argument("--query", metavar="TEXT", help="run a query against the index")
@@ -89,6 +96,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=s.ingest_target,
         help="number of valid records to collect",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help=(
+            "cap records processed by --normalize (smoke runs); a limited run "
+            "writes no normalize manifest"
+        ),
     )
     parser.add_argument(
         "--progress-interval-seconds",
@@ -158,14 +174,17 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if not (args.harvest or args.index or args.upsert or args.sync or args.all or args.query):
-        parser.error("choose one of --harvest, --index, --upsert, --sync, --all, --query")
+    if not (args.harvest or args.normalize or args.index or args.upsert or args.sync or args.all or args.query):
+        parser.error("choose one of --harvest, --normalize, --index, --upsert, --sync, --all, --query")
 
-    if args.sync and (args.harvest or args.index or args.upsert or args.all or args.query):
+    if args.sync and (args.harvest or args.normalize or args.index or args.upsert or args.all or args.query):
         parser.error("--sync cannot be combined with other operation flags")
 
     if args.full and not args.sync:
         parser.error("--full requires --sync")
+
+    if args.limit is not None and not (args.normalize or args.all):
+        parser.error("--limit requires --normalize or --all")
 
     started_at = _utc_now()
     started = time.monotonic()
@@ -176,9 +195,13 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
         "harvest"
         if (args.all or args.harvest)
         else (
-            "index"
-            if args.index
-            else ("upsert" if args.upsert else ("sync" if args.sync else "query"))
+            "normalize"
+            if args.normalize
+            else (
+                "index"
+                if args.index
+                else ("upsert" if args.upsert else ("sync" if args.sync else "query"))
+            )
         )
     )
     # What this run inherited, so a history entry for a 500-record run that
@@ -249,6 +272,55 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                         "dropped": counts["records_dropped"],
                         "dropped_total": counts["dropped_total"],
                         "skipped": counts["skipped"],
+                        "status": "ok",
+                        "duration_s": duration,
+                    }},
+                )
+            if args.all or args.normalize:
+                # `--all` runs every stage that exists; stage 2 is the last one
+                # until the filter stage lands.
+                stage = "normalize"
+                set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
+                stage_started = time.monotonic()
+                log.info(
+                    "stage start",
+                    extra={"event": "stage_started", "extra_data": {
+                        "stage": "normalize", "limit": args.limit,
+                    }},
+                )
+                paths = pipeline_paths()
+                normalize_stats = normalize(
+                    paths.harvested,
+                    out_paths=paths,
+                    limit=args.limit,
+                )
+                counts["normalized_records"] = int(normalize_stats["records"])
+                counts["normalize_keyword_affected"] = int(
+                    normalize_stats["keyword_affected"]
+                )
+                counts["normalize_placeholder_abstracts"] = int(
+                    normalize_stats["placeholder_abstracts"]
+                )
+                counts["normalize_word_delta_total"] = int(
+                    normalize_stats["word_delta_total"]
+                )
+                counts["filter_version"] = normalize_stats["filter_version"]
+                counts["normalize_manifest_written"] = bool(
+                    normalize_stats["manifest_written"]
+                )
+                duration = finish_stage("normalize")
+                log.info(
+                    "stage complete",
+                    extra={"event": "stage_completed", "extra_data": {
+                        "stage": "normalize",
+                        "records": counts["normalized_records"],
+                        "keyword_rule_enabled": normalize_stats["keyword_rule_enabled"],
+                        "keyword_affected": counts["normalize_keyword_affected"],
+                        "placeholder_abstracts": counts["normalize_placeholder_abstracts"],
+                        "nonconvergent": normalize_stats["nonconvergent"],
+                        "word_delta_total": counts["normalize_word_delta_total"],
+                        "filter_version": counts["filter_version"],
+                        "manifest_written": counts["normalize_manifest_written"],
                         "status": "ok",
                         "duration_s": duration,
                     }},
