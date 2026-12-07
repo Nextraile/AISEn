@@ -40,6 +40,8 @@ EVENT_NAMES = frozenset({
     "harvest_end_of_list",
     "harvest_page_repaired",
     "harvest_artifact_discarded",
+    "seed_extras_dropped",
+    "seed_watermark_unavailable",
     "harvest_record_metadata_parse_failed",
     "harvest_record_conversion_failed",
     "index_resume_restarted",
