@@ -1,7 +1,8 @@
 """Single ingestion path for the Undip semantic search index.
 
-Harvests OAI-PMH records from the Undip eprints repository, writes a clean
-JSON file, and builds the Chroma collection the API serves.
+Harvests OAI-PMH records from the Undip eprints repository into the stage-1
+artifact (`TEMP_DIR/harvested.jsonl`, raw Dublin Core) and builds the Chroma
+collection the API serves.
 
 Run from `backend/` so the relative paths and the package imports resolve:
 
@@ -62,7 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
             "or run a sample query. Run from backend/."
         )
     )
-    parser.add_argument("--harvest", action="store_true", help="harvest OAI-PMH into JSON")
+    parser.add_argument("--harvest", action="store_true", help="harvest OAI-PMH into TEMP_DIR/harvested.jsonl")
     parser.add_argument("--index", action="store_true", help="build or resume the Chroma index")
     parser.add_argument(
         "--upsert",
@@ -72,9 +73,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--sync",
         action="store_true",
-        help="harvest OAI changes, update Chroma, then advance the sync checkpoint",
+        help="append OAI changes to TEMP_DIR/harvested.jsonl and advance the sync watermark",
     )
-    parser.add_argument("--all", action="store_true", help="harvest, then index")
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help=(
+            "run every pipeline stage that exists (harvest; normalize and "
+            "filter arrive with the stages that implement them)"
+        ),
+    )
     parser.add_argument("--query", metavar="TEXT", help="run a query against the index")
     parser.add_argument(
         "--target",
@@ -119,6 +127,14 @@ def build_parser() -> argparse.ArgumentParser:
             "(without it, --harvest resumes and tops up to --target)"
         ),
     )
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help=(
+            "with --sync: refetch the whole repository, replace "
+            "harvested.jsonl, and renumber receipt_index from 0"
+        ),
+    )
     return parser
 
 
@@ -147,6 +163,9 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
 
     if args.sync and (args.harvest or args.index or args.upsert or args.all or args.query):
         parser.error("--sync cannot be combined with other operation flags")
+
+    if args.full and not args.sync:
+        parser.error("--full requires --sync")
 
     started_at = _utc_now()
     started = time.monotonic()
@@ -205,7 +224,6 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                     harvest(
                         target=args.target,
                         endpoint=args.endpoint,
-                        output=args.json,
                         progress_interval_seconds=args.progress_interval_seconds,
                         fresh=args.fresh,
                         stats=harvest_stats,
@@ -235,7 +253,7 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                         "duration_s": duration,
                     }},
                 )
-            if args.all or args.index:
+            if args.index:
                 stage = "index"
                 set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
                 stage_started = time.monotonic()
@@ -314,8 +332,8 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                 harvest_stats: dict[str, object] = {}
                 sync_result = incremental_harvest(
                     endpoint=args.endpoint,
-                    output=args.json,
                     stats=harvest_stats,
+                    full=args.full,
                 )
 
                 upsert_stats: dict[str, object] = {}
@@ -405,7 +423,7 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                     }},
                 )
             if args.all:
-                # A full harvest and index supersede any interrupted incremental
+                # A fresh pipeline run supersedes any interrupted incremental
                 # change set. The next --sync starts a fresh, safe overlap scan.
                 reset_incremental_sync_state()
 

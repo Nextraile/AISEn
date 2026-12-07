@@ -37,10 +37,12 @@ def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch, ingest_settings
     }
 
     def fake_incremental_harvest(**kwargs):
-        path = kwargs["output"]
-        items = json.loads(Path(path).read_text(encoding="utf-8"))
+        # Stage 1 appends raw records to `harvested.jsonl` and no longer rewrites
+        # the corpus file; simulate the downstream reindex by editing the corpus
+        # `upsert_index` reads, which is what this test is really about.
+        items = json.loads(json_path.read_text(encoding="utf-8"))
         items[0]["date"] = "2025"
-        Path(path).write_text(json.dumps(items), encoding="utf-8")
+        json_path.write_text(json.dumps(items), encoding="utf-8")
         return {
             "state": sync_state,
             "deleted_identifiers": [],

@@ -7,7 +7,7 @@ import pytest
 from fakes import make_metadata, write_documents
 from ingestion import harvest as harvest_module
 from ingestion import (
-    ingest, journal, paths, settings as ingestion_settings, sync as sync_module,
+    ingest, paths, settings as ingestion_settings, sync as sync_module,
     sync_state,
 )
 
@@ -49,38 +49,51 @@ class FakeSyncClient:
         return iter(self.records)
 
 
-def test_incremental_harvest_merges_updates_additions_and_tombstones(tmp_path):
-    output = tmp_path / "documents.json"
-    existing = [
-        {
-            "title": "Old title",
-            "creators": ["A"],
-            "description": "old abstract",
-            "url": "http://x/update.pdf",
-            "date": "2024",
-            "oai_identifier": "oai:test:update",
-            "oai_datestamp": "2026-11-20",
-        },
-        {
-            "title": "Withdrawn",
-            "creators": ["B"],
-            "description": "removed abstract",
-            "url": "http://x/delete.pdf",
-            "date": "2024",
-            "oai_identifier": "oai:test:delete",
-            "oai_datestamp": "2026-11-20",
-        },
+# ---------- stage-1 artifact helpers ----------
+def _seed_record(identifier, datestamp, receipt_index=0, title="Judul", deleted=False):
+    """One `harvested.jsonl` line, the shape stage 1 writes (plan §3)."""
+    dc = {} if deleted else harvest_module._dublin_core(
+        make_metadata(title, "abstract " + "x" * 60)
+    )
+    return harvest_module._harvested_record(
+        oai_identifier=identifier,
+        oai_datestamp=datestamp,
+        deleted=deleted,
+        sets=[],
+        receipt_index=receipt_index,
+        page_sha256="",
+        dc=dc,
+    )
+
+
+def seed_harvested(temp_dir, records):
+    """Write the stage-1 artifact the sync reads as its baseline."""
+    harvested = paths.pipeline_paths(temp_dir).harvested
+    harvested.parent.mkdir(parents=True, exist_ok=True)
+    harvested.write_text(harvest_module._harvested_lines(records), encoding="utf-8")
+    return harvested
+
+
+def read_harvested(temp_dir):
+    harvested = paths.pipeline_paths(temp_dir).harvested
+    return [
+        json.loads(line)
+        for line in harvested.read_text(encoding="utf-8").splitlines()
+        if line.strip()
     ]
-    write_documents(output, existing)
+
+
+def test_incremental_harvest_appends_changes_and_tombstones(tmp_path):
+    temp_dir = tmp_path / "temp"
+    seed_harvested(temp_dir, [
+        _seed_record("oai:test:update", "2026-11-20", receipt_index=0, title="Old title"),
+        _seed_record("oai:test:delete", "2026-11-20", receipt_index=1, title="Withdrawn"),
+    ])
     client = FakeSyncClient([
         FakeSyncRecord(
             "oai:test:update",
             "2026-11-28",
-            make_metadata(
-                "Updated title",
-                "updated abstract " + "a" * 60,
-                creators=["New author"],
-            ),
+            make_metadata("Updated title", "updated abstract " + "a" * 60),
         ),
         FakeSyncRecord(
             "oai:test:new",
@@ -95,517 +108,138 @@ def test_incremental_harvest_merges_updates_additions_and_tombstones(tmp_path):
         ),
     ])
     now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
-    temp_dir = tmp_path / "temp"
     stats = {}
 
     result = sync_module.incremental_harvest(
-        output=output,
         temp_dir=temp_dir,
         now=now,
         sickle_client=client,
         stats=stats,
     )
 
-    merged = json.loads(output.read_text(encoding="utf-8"))
+    merged = read_harvested(temp_dir)
+    # Stage 1 appends; version resolution belongs to stage 3 (plan §5a). The two
+    # new versions and the deletion tombstone are the receipt_index 2..4 lines.
     assert [item["oai_identifier"] for item in merged] == [
         "oai:test:update",
+        "oai:test:delete",
+        "oai:test:update",
         "oai:test:new",
+        "oai:test:delete",
     ]
-    assert merged[0]["title"] == "Updated title"
-    assert merged[0]["creators"] == ["New author"]
-    assert merged[1]["title"] == "New title"
+    assert [item["receipt_index"] for item in merged] == [0, 1, 2, 3, 4]
+    assert merged[2]["dc"]["title"] == ["Updated title"]
+    assert merged[4]["deleted"] is True
     assert result["records_seen"] == 3
     assert result["scanned"] == 3
-    assert result["records_kept"] == 2
-    assert result["dropped"] == {"deleted": 1}
-    assert result["dropped_total"] == 1
+    assert result["records_kept"] == 3
+    assert result["dropped"] == {}
+    assert result["dropped_total"] == 0
     assert result["scanned"] == result["records_kept"] + result["dropped_total"]
-    assert result["records_added"] == 1
+    assert result["records_added"] == 3
     assert result["records_removed"] == 1
     assert result["tombstones"] == 1
     assert result["deleted_identifiers"] == ["oai:test:delete"]
-    assert result["from"] == "2026-11-18"
+    assert result["from"] == "2026-11-19"
     assert result["until"] == "2026-11-29"
     assert client.request == {
         "metadataPrefix": "oai_dc",
-        "from": "2026-11-18",
+        "from": "2026-11-19",
         "until": "2026-11-29",
     }
-    assert not (temp_dir / "oai_sync_state.json").exists()
-    assert stats["records_added"] == 1
+    assert stats["records_added"] == 3
 
-    # A later --harvest must reconstruct the current synced corpus, not the
-    # pre-sync records from an older append-only journal.
-    journal_items, _ = journal._read_journal(paths.harvest_paths(temp_dir)["journal"])
-    assert journal_items == merged
-    harvested = harvest_module.harvest(
-        target=len(merged),
-        output=output,
-        temp_dir=temp_dir,
-        records=[],
-    )
-    assert harvested == merged
-    assert json.loads(output.read_text(encoding="utf-8")) == merged
 
-def test_incremental_harvest_writes_the_journal_before_the_corpus(
+def test_incremental_harvest_writes_the_artifact_before_the_watermark(
     tmp_path, monkeypatch
 ):
-    # A crash between these two writes must leave the journal post-sync and the
-    # corpus pre-sync; the reverse leaves the journal behind the corpus, which a
-    # later --harvest resume would silently undo. Nothing else pins the order.
-    output = write_documents(
-        tmp_path / "documents.json",
-        [
-            {
-                "title": "Old title",
-                "creators": ["A"],
-                "description": "old abstract",
-                "url": "http://x/update.pdf",
-                "date": "2024",
-                "oai_identifier": "oai:test:update",
-                "oai_datestamp": "2026-11-20",
-            },
-        ],
-    )
-    client = FakeSyncClient([
-        FakeSyncRecord(
-            "oai:test:update",
-            "2026-11-28",
-            make_metadata(
-                "Updated title",
-                "updated abstract " + "a" * 60,
-                creators=["New author"],
-            ),
-        ),
-    ])
-    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+    # A crash between the two writes must leave the artifact updated and the
+    # watermark old, so the next run replays the same window. The reverse would
+    # advance the watermark past records that never landed.
     temp_dir = tmp_path / "temp"
-    journal_path = paths.harvest_paths(temp_dir)["journal"]
+    harvested = seed_harvested(
+        temp_dir,
+        [_seed_record("oai:test:update", "2026-11-20", receipt_index=0)],
+    )
+    state_path = paths.harvest_paths(temp_dir)["state"]
+    client = FakeSyncClient([])
 
     order = []
     original = ingest._atomic_write
 
     def spy(path, text):
         path = Path(path)
-        if path == journal_path:
-            order.append("journal")
-        elif path == output:
-            order.append("corpus")
+        if path == harvested:
+            order.append("artifact")
+        elif path == state_path:
+            order.append("state")
         original(path, text)
 
     monkeypatch.setattr(ingest, "_atomic_write", spy)
     sync_module.incremental_harvest(
-        output=output,
         temp_dir=temp_dir,
-        now=now,
+        now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
         sickle_client=client,
     )
 
-    # Both writes happened, journal first.
-    assert order == ["journal", "corpus"], order
+    assert order == ["artifact", "state"], order
 
 
-def test_incremental_harvest_writes_the_journal_before_the_corpus_on_replay(
+def test_incremental_harvest_writes_the_artifact_before_the_watermark_on_replay(
     tmp_path, monkeypatch
 ):
-    # The replay path (a pending sync from an interrupted run) makes the same
-    # two writes and must keep the same order.
-    output = write_documents(
-        tmp_path / "documents.json",
-        [
-            {
-                "title": "Old title",
-                "creators": ["A"],
-                "description": "old abstract",
-                "url": "http://x/update.pdf",
-                "date": "2024",
-                "oai_identifier": "oai:test:update",
-                "oai_datestamp": "2026-11-20",
-            },
-        ],
-    )
+    # A run that crashed after writing the artifact but before the watermark
+    # replays the same window: the artifact is overwritten with the same delta
+    # and the watermark only advances on the successful second pass.
     temp_dir = tmp_path / "temp"
-    temp_dir.mkdir()
-    journal_path = paths.harvest_paths(temp_dir)["journal"]
-    # A pending sync left behind by an interrupted run: the same shape
-    # `incremental_harvest` writes, read back on the next call.
-    updated = {
-        "title": "Updated title",
-        "creators": ["New author"],
-        "description": "updated abstract " + "a" * 60,
-        "url": "http://x/update.pdf",
-        "date": "2024",
-        "oai_identifier": "oai:test:update",
-        "oai_datestamp": "2026-11-28",
-    }
-    pending = {
-        "endpoint": ingestion_settings.get().oai_endpoint,
-        "state": {"endpoint": ingestion_settings.get().oai_endpoint},
-        "changes": [{"identifier": "oai:test:update", "item": updated}],
-        "result": {"records_seen": 1},
-    }
-    paths.sync_pending_path(temp_dir).write_text(
-        json.dumps(pending), encoding="utf-8"
+    harvested = seed_harvested(
+        temp_dir,
+        [_seed_record("oai:test:update", "2026-11-20", receipt_index=0)],
     )
+    state_path = paths.harvest_paths(temp_dir)["state"]
+    # The interrupted run left an old watermark behind.
+    state_path.write_text(
+        json.dumps({
+            "schema": harvest_module.STATE_SCHEMA,
+            "from": "2026-11-19",
+            "from_granularity": "YYYY-MM-DD",
+            "endpoint": ingestion_settings.SETTINGS.oai_endpoint,
+        }),
+        encoding="utf-8",
+    )
+    client = FakeSyncClient([])
 
     order = []
     original = ingest._atomic_write
 
     def spy(path, text):
         path = Path(path)
-        if path == journal_path:
-            order.append("journal")
-        elif path == output:
-            order.append("corpus")
+        if path == harvested:
+            order.append("artifact")
+        elif path == state_path:
+            order.append("state")
         original(path, text)
 
     monkeypatch.setattr(ingest, "_atomic_write", spy)
-    sync_module.incremental_harvest(output=output, temp_dir=temp_dir)
-
-    assert order == ["journal", "corpus"], order
-
-
-def test_incremental_harvest_initial_window_uses_latest_baseline_datestamp(tmp_path):
-    output = write_documents(
-        tmp_path / "documents.json",
-        [
-            {
-                "title": "Older",
-                "creators": [],
-                "description": "abstract",
-                "url": "http://x/older.pdf",
-                "date": "2024",
-                "oai_identifier": "oai:test:older",
-                "oai_datestamp": "2026-11-20",
-            },
-            {
-                "title": "Newest",
-                "creators": [],
-                "description": "abstract",
-                "url": "http://x/newest.pdf",
-                "date": "2024",
-                "oai_identifier": "oai:test:newest",
-                "oai_datestamp": "2026-11-27",
-            },
-        ],
-    )
-    client = FakeSyncClient([])
-    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
-
-    result = sync_module.incremental_harvest(
-        output=output,
-        temp_dir=tmp_path / "temp",
-        now=now,
-        sickle_client=client,
-    )
-
-    # The newest baseline record anchors the first request; the two-day
-    # overlap protects changes close to the end of the full harvest.
-    assert result["from"] == "2026-11-25"
-    assert client.request["from"] == "2026-11-25"
-
-
-def test_incremental_harvest_initial_window_falls_back_without_baseline_datestamps(tmp_path):
-    output = write_documents(
-        tmp_path / "documents.json",
-        [{
-            "title": "No datestamp",
-            "creators": [],
-            "description": "abstract",
-            "url": "http://x/no-date.pdf",
-            "date": "2024",
-            "oai_identifier": "oai:test:no-date",
-        }],
-    )
-    client = FakeSyncClient([])
-    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
-
-    result = sync_module.incremental_harvest(
-        output=output,
-        temp_dir=tmp_path / "temp",
-        now=now,
-        sickle_client=client,
-    )
-
-    assert result["from"] == "2020-01-01"
-    assert client.request["from"] == "2020-01-01"
-
-
-def test_incremental_harvest_skips_invalid_records_without_deleting_existing(tmp_path):
-    output = write_documents(
-        tmp_path / "documents.json",
-        [{
-            "title": "Existing paper",
-            "creators": ["A"],
-            "description": "Previously stored abstract " + "x" * 60,
-            "url": "http://x/existing.pdf",
-            "date": "2024",
-            "oai_identifier": "oai:test:existing",
-            "oai_datestamp": "2026-11-20",
-        }],
-    )
-    client = FakeSyncClient([
-        FakeSyncRecord(
-            "oai:test:existing",
-            "2026-11-29",
-            make_metadata("Existing paper", "temporarily missing abstract"),
-        ),
-        FakeSyncRecord(
-            "oai:test:new-invalid",
-            "2026-11-29",
-            make_metadata("New paper", "short"),
-        ),
-    ])
-    stats = {}
-
-    result = sync_module.incremental_harvest(
-        output=output,
-        temp_dir=tmp_path / "temp",
+    sync_module.incremental_harvest(
+        temp_dir=temp_dir,
         now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
         sickle_client=client,
-        stats=stats,
     )
 
-    merged = json.loads(output.read_text(encoding="utf-8"))
-    assert len(merged) == 1
-    assert merged[0]["oai_identifier"] == "oai:test:existing"
-    assert merged[0]["description"] == "Previously stored abstract " + "x" * 60
-    assert result["invalid"] == 2
-    assert result["skipped"] == 2
-    assert result["records_added"] == 0
-    assert result["records_removed"] == 0
-    assert result["deleted_identifiers"] == []
-    assert stats["invalid"] == 2
-    assert stats["skipped"] == 2
+    assert order == ["artifact", "state"], order
+    assert client.request["from"] == "2026-11-19"
 
 
-def test_incremental_harvest_handles_no_records_match(tmp_path):
-    from sickle.oaiexceptions import NoRecordsMatch
-
-    original = [{
-        "title": "Existing",
-        "creators": ["A"],
-        "description": "Existing abstract",
-        "url": "http://x/existing.pdf",
-        "date": "2024",
-        "oai_identifier": "oai:test:existing",
-        "oai_datestamp": "2026-11-20",
-    }]
-    output = write_documents(tmp_path / "documents.json", original)
-
-    class EmptySyncClient(FakeSyncClient):
-        def ListRecords(self, **params):
-            self.request = params
-
-            def empty_stream():
-                raise NoRecordsMatch("No records match the requested date window")
-                yield None
-
-            return empty_stream()
-
-    stats = {}
-    result = sync_module.incremental_harvest(
-        output=output,
-        temp_dir=tmp_path / "temp",
-        now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
-        sickle_client=EmptySyncClient([]),
-        stats=stats,
+def test_incremental_harvest_does_not_advance_the_watermark_on_a_bad_record(tmp_path):
+    # The watermark is only written after every record is read, so a blocked
+    # record leaves the state file untouched and the window is retried next run.
+    temp_dir = tmp_path / "temp"
+    seed_harvested(
+        temp_dir,
+        [_seed_record("oai:test:existing", "2026-11-20", receipt_index=0)],
     )
-
-    assert json.loads(output.read_text(encoding="utf-8")) == original
-    assert result["records_seen"] == 0
-    assert result["records_added"] == 0
-    assert result["records_removed"] == 0
-    assert result["deleted_identifiers"] == []
-    assert stats["skipped"] == 0
-
-
-def test_incremental_harvest_reuses_overlapping_date_window(tmp_path):
-    output = write_documents(
-        tmp_path / "documents.json",
-        [{
-            "title": "Existing",
-            "creators": [],
-            "description": "abstract",
-            "url": "http://x/existing.pdf",
-            "date": "2024",
-            "oai_identifier": "oai:test:existing",
-            "oai_datestamp": "2026-11-26",
-        }],
-    )
-    temp = tmp_path / "temp"
-    temp.mkdir()
-    (temp / "oai_sync_state.json").write_text(
-        json.dumps({
-            "endpoint": ingestion_settings.SETTINGS.oai_endpoint,
-            "granularity": "YYYY-MM-DD",
-            "last_until": "2026-11-27",
-        }),
-        encoding="utf-8",
-    )
-    client = FakeSyncClient([])
-    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
-
-    result = sync_module.incremental_harvest(
-        output=output,
-        temp_dir=temp,
-        now=now,
-        sickle_client=client,
-    )
-
-    assert result["from"] == "2026-11-25"
-    assert result["until"] == "2026-11-29"
-    assert client.request["from"] == "2026-11-25"
-
-
-def test_incremental_harvest_formats_second_granularity(tmp_path):
-    output = write_documents(
-        tmp_path / "documents.json",
-        [{
-            "title": "Existing",
-            "creators": [],
-            "description": "abstract",
-            "url": "http://x/existing.pdf",
-            "date": "2024",
-            "oai_identifier": "oai:test:existing",
-            "oai_datestamp": "2026-11-26T00:00:00Z",
-        }],
-    )
-    client = FakeSyncClient(
-        [],
-        identify=FakeIdentify(
-            granularity="YYYY-MM-DDThh:mm:ssZ",
-            earliest="2020-01-01T00:00:00Z",
-        ),
-    )
-    now = datetime(2026, 11, 29, 12, 34, 56, tzinfo=timezone.utc)
-
-    result = sync_module.incremental_harvest(
-        output=output,
-        temp_dir=tmp_path / "temp",
-        now=now,
-        sickle_client=client,
-    )
-
-    assert result["from"] == "2026-11-24T00:00:00Z"
-    assert result["until"] == "2026-11-29T12:34:56Z"
-
-
-def test_incremental_harvest_replays_pending_changes_after_interruption(tmp_path, caplog):
-    output = tmp_path / "documents.json"
-    original = [{
-        "title": "Withdrawn",
-        "creators": ["B"],
-        "description": "removed abstract",
-        "url": "http://x/delete.pdf",
-        "date": "2024",
-        "oai_identifier": "oai:test:delete",
-        "oai_datestamp": "2026-11-20",
-    }]
-    write_documents(output, original)
-    client = FakeSyncClient([
-        FakeSyncRecord(
-            "oai:test:delete",
-            "2026-11-29",
-            metadata=None,
-            deleted=True,
-        ),
-    ])
-    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
-    first = sync_module.incremental_harvest(
-        output=output,
-        temp_dir=tmp_path / "temp",
-        now=now,
-        sickle_client=client,
-    )
-    pending_path = paths.sync_pending_path(tmp_path / "temp")
-    assert pending_path.exists()
-    assert first["deleted_identifiers"] == ["oai:test:delete"]
-
-    # Simulate a crash after the pending journal was fsynced but before the
-    # rewritten documents.json reached disk.
-    output.write_text(json.dumps(original), encoding="utf-8")
-
-    class NoNetworkClient:
-        def Identify(self):
-            raise AssertionError("pending sync must replay without calling OAI")
-
-        def ListRecords(self, **params):
-            raise AssertionError("pending sync must replay without calling OAI")
-
-    with caplog.at_level("INFO"):
-        replayed = sync_module.incremental_harvest(
-            output=output,
-            temp_dir=tmp_path / "temp",
-            now=now,
-            sickle_client=NoNetworkClient(),
-        )
-
-    assert replayed["deleted_identifiers"] == ["oai:test:delete"]
-    assert replayed["state"] == first["state"]
-
-    resume_line = next(
-        record for record in caplog.records
-        if record.getMessage() == "replayed pending incremental OAI sync"
-    )
-    resume_data = resume_line.extra_data
-    assert resume_line.event == "resume"
-    assert resume_data["stage"] == "sync"
-    assert resume_data["done"] == 1
-    assert resume_data["total"] == 1
-    assert resume_data["percent"] == 100.0
-    assert resume_data["rate_per_s"] is None
-    assert resume_data["eta_s"] is None
-    assert resume_data["reused"] == 1
-    assert json.loads(output.read_text(encoding="utf-8")) == []
-    journal_items, _ = journal._read_journal(
-        paths.harvest_paths(tmp_path / "temp")["journal"]
-    )
-    assert journal_items == []
-
-    sync_state.save_incremental_sync_state(
-        replayed["state"],
-        temp_dir=tmp_path / "temp",
-    )
-    assert not pending_path.exists()
-    assert paths.sync_state_path(tmp_path / "temp").exists()
-
-def test_incremental_harvest_refuses_legacy_documents(tmp_path):
-    output = write_documents(
-        tmp_path / "documents.json",
-        [{
-            "title": "Legacy",
-            "creators": [],
-            "description": "abstract",
-            "url": "http://x/legacy.pdf",
-            "date": "2024",
-        }],
-    )
-    client = FakeSyncClient([])
-
-    with pytest.raises(ValueError, match="without OAI identifiers"):
-        sync_module.incremental_harvest(
-            output=output,
-            temp_dir=tmp_path / "temp",
-            sickle_client=client,
-        )
-
-    assert client.request is None
-
-
-def test_incremental_harvest_does_not_advance_after_bad_record(tmp_path):
-    output = write_documents(
-        tmp_path / "documents.json",
-        [{
-            "title": "Existing",
-            "creators": [],
-            "description": "abstract",
-            "url": "http://x/existing.pdf",
-            "date": "2024",
-            "oai_identifier": "oai:test:existing",
-        }],
-    )
-    original = output.read_text(encoding="utf-8")
+    state_path = paths.harvest_paths(temp_dir)["state"]
 
     class BrokenRecord:
         deleted = False
@@ -626,8 +260,7 @@ def test_incremental_harvest_does_not_advance_after_bad_record(tmp_path):
         match="OAI_RECORD_BLOCKED.*could not process record",
     ) as error:
         sync_module.incremental_harvest(
-            output=output,
-            temp_dir=tmp_path / "temp",
+            temp_dir=temp_dir,
             sickle_client=FakeSyncClient([BrokenRecord()]),
         )
 
@@ -635,21 +268,260 @@ def test_incremental_harvest_does_not_advance_after_bad_record(tmp_path):
     assert error.value.records_kept == 0
     assert error.value.dropped["parse_error"] == 1
     assert sum(error.value.dropped.values()) == 1
-    assert output.read_text(encoding="utf-8") == original
-    assert not (tmp_path / "temp" / "oai_sync_state.json").exists()
+    assert not state_path.exists()
+
+
+def test_incremental_harvest_initial_window_uses_latest_baseline_datestamp(tmp_path):
+    temp_dir = tmp_path / "temp"
+    seed_harvested(temp_dir, [
+        _seed_record("oai:test:older", "2026-11-20", receipt_index=0),
+        _seed_record("oai:test:newest", "2026-11-27", receipt_index=1),
+    ])
+    client = FakeSyncClient([])
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+
+    result = sync_module.incremental_harvest(
+        temp_dir=temp_dir,
+        now=now,
+        sickle_client=client,
+    )
+
+    # The newest baseline record anchors the first request; the one-day overlap
+    # (day granularity) protects changes close to the end of the full harvest.
+    assert result["from"] == "2026-11-26"
+    assert client.request["from"] == "2026-11-26"
+
+
+def test_incremental_harvest_initial_window_falls_back_without_baseline_datestamps(
+    tmp_path,
+):
+    temp_dir = tmp_path / "temp"
+    seed_harvested(temp_dir, [
+        _seed_record("oai:test:no-date", "", receipt_index=0),
+    ])
+    client = FakeSyncClient([])
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+
+    result = sync_module.incremental_harvest(
+        temp_dir=temp_dir,
+        now=now,
+        sickle_client=client,
+    )
+
+    assert result["from"] == "2020-01-01"
+    assert client.request["from"] == "2020-01-01"
+
+
+def test_incremental_harvest_keeps_duplicates_within_one_run(tmp_path):
+    temp_dir = tmp_path / "temp"
+    seed_harvested(
+        temp_dir,
+        [_seed_record("oai:test:existing", "2026-11-20", receipt_index=0)],
+    )
+    client = FakeSyncClient([
+        FakeSyncRecord(
+            "oai:test:new",
+            "2026-11-29",
+            make_metadata("New record", "valid abstract " + "x" * 60),
+        ),
+        FakeSyncRecord(
+            "oai:test:new",
+            "2026-11-29",
+            make_metadata("Duplicate", "valid abstract " + "y" * 60),
+        ),
+    ])
+    stats = {}
+
+    result = sync_module.incremental_harvest(
+        temp_dir=temp_dir,
+        now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
+        sickle_client=client,
+        stats=stats,
+    )
+
+    assert result["scanned"] == 2
+    assert result["records_kept"] == 1
+    assert result["dropped"] == {"duplicate": 1}
+    assert result["dropped_total"] == 1
+    assert result["scanned"] == result["records_kept"] + result["dropped_total"]
+    assert stats["dropped"] == {"duplicate": 1}
+
+
+def test_incremental_harvest_handles_no_records_match(tmp_path):
+    from sickle.oaiexceptions import NoRecordsMatch
+
+    temp_dir = tmp_path / "temp"
+    seed_harvested(
+        temp_dir,
+        [_seed_record("oai:test:existing", "2026-11-20", receipt_index=0)],
+    )
+    before = read_harvested(temp_dir)
+
+    class EmptySyncClient(FakeSyncClient):
+        def ListRecords(self, **params):
+            self.request = params
+
+            def empty_stream():
+                raise NoRecordsMatch("No records match the requested date window")
+                yield None
+
+            return empty_stream()
+
+    stats = {}
+    result = sync_module.incremental_harvest(
+        temp_dir=temp_dir,
+        now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
+        sickle_client=EmptySyncClient([]),
+        stats=stats,
+    )
+
+    assert read_harvested(temp_dir) == before
+    assert result["records_seen"] == 0
+    assert result["records_added"] == 0
+    assert result["records_removed"] == 0
+    assert result["deleted_identifiers"] == []
+    assert stats["skipped"] == 0
+
+
+def test_incremental_harvest_reuses_the_saved_window(tmp_path):
+    temp_dir = tmp_path / "temp"
+    seed_harvested(
+        temp_dir,
+        [_seed_record("oai:test:existing", "2026-11-26", receipt_index=0)],
+    )
+    # The saved watermark lives in the harvest state file (`from`, already
+    # reduced by one granularity unit) — stage 1 reads it there, not in the
+    # legacy oai_sync_state.json.
+    state_path = paths.harvest_paths(temp_dir)["state"]
+    state_path.write_text(
+        json.dumps({
+            "schema": harvest_module.STATE_SCHEMA,
+            "from": "2026-11-25",
+            "from_granularity": "YYYY-MM-DD",
+            "endpoint": ingestion_settings.SETTINGS.oai_endpoint,
+        }),
+        encoding="utf-8",
+    )
+    client = FakeSyncClient([])
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+
+    result = sync_module.incremental_harvest(
+        temp_dir=temp_dir,
+        now=now,
+        sickle_client=client,
+    )
+
+    assert result["from"] == "2026-11-25"
+    assert result["until"] == "2026-11-29"
+    assert client.request["from"] == "2026-11-25"
+
+
+def test_incremental_harvest_formats_second_granularity(tmp_path):
+    temp_dir = tmp_path / "temp"
+    seed_harvested(
+        temp_dir,
+        [_seed_record("oai:test:existing", "2026-11-26T00:00:00Z", receipt_index=0)],
+    )
+    client = FakeSyncClient(
+        [],
+        identify=FakeIdentify(
+            granularity="YYYY-MM-DDThh:mm:ssZ",
+            earliest="2020-01-01T00:00:00Z",
+        ),
+    )
+    now = datetime(2026, 11, 29, 12, 34, 56, tzinfo=timezone.utc)
+
+    result = sync_module.incremental_harvest(
+        temp_dir=temp_dir,
+        now=now,
+        sickle_client=client,
+    )
+
+    assert result["from"] == "2026-11-25T23:59:59Z"
+    assert result["until"] == "2026-11-29T12:34:56Z"
+
+
+def test_incremental_harvest_full_replaces_the_artifact(tmp_path):
+    temp_dir = tmp_path / "temp"
+    seed_harvested(temp_dir, [
+        _seed_record("oai:test:old", "2026-11-20", receipt_index=0, title="Old"),
+        _seed_record("oai:test:gone", "2026-11-20", receipt_index=1, title="Gone"),
+    ])
+    client = FakeSyncClient([
+        FakeSyncRecord(
+            "oai:test:kept",
+            "2026-11-29",
+            make_metadata("Kept", "kept abstract " + "a" * 60),
+        ),
+    ])
+
+    result = sync_module.incremental_harvest(
+        temp_dir=temp_dir,
+        now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
+        sickle_client=client,
+        full=True,
+    )
+
+    merged = read_harvested(temp_dir)
+    assert [item["oai_identifier"] for item in merged] == ["oai:test:kept"]
+    assert merged[0]["receipt_index"] == 0
+    assert result["full"] is True
+    assert result["records_added"] == 1
+    assert result["from"] == ""
+    assert result["until"] == ""
+
+
+def test_incremental_harvest_full_reports_hidden_edits(tmp_path, caplog):
+    temp_dir = tmp_path / "temp"
+    baseline = _seed_record(
+        "oai:test:edited", "2026-11-20", receipt_index=0, title="Old abstract"
+    )
+    seed_harvested(temp_dir, [baseline])
+    client = FakeSyncClient([
+        FakeSyncRecord(
+            "oai:test:edited",
+            "2026-11-20",
+            make_metadata("Old abstract", "rewritten abstract " + "z" * 60),
+        ),
+    ])
+
+    with caplog.at_level("INFO"):
+        result = sync_module.incremental_harvest(
+            temp_dir=temp_dir,
+            now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
+            sickle_client=client,
+            full=True,
+        )
+
+    # Same datestamp, different dc hash: the edit a datestamp window would miss.
+    assert result["hidden_edits"] == 1
+    line = next(
+        record for record in caplog.records
+        if record.getMessage() == "OAI full sync compared dc hashes"
+    )
+    assert line.event == "oai_sync_hidden_edits"
+    assert line.extra_data["changed_dc_unchanged_datestamp"] == 1
+
+
+def test_incremental_harvest_refuses_without_a_baseline(tmp_path):
+    client = FakeSyncClient([])
+
+    with pytest.raises(ValueError, match="no baseline records"):
+        sync_module.incremental_harvest(
+            temp_dir=tmp_path / "temp",
+            sickle_client=client,
+        )
+
+    assert client.request is None
+
 
 def test_incremental_harvest_classifies_missing_header_fields_as_blocked(tmp_path):
-    output = write_documents(
-        tmp_path / "documents.json",
-        [{
-            "title": "Existing",
-            "creators": [],
-            "description": "abstract",
-            "url": "http://x/existing.pdf",
-            "date": "2024",
-            "oai_identifier": "oai:test:existing",
-        }],
+    temp_dir = tmp_path / "temp"
+    seed_harvested(
+        temp_dir,
+        [_seed_record("oai:test:existing", "2026-11-20", receipt_index=0)],
     )
+    state_path = paths.harvest_paths(temp_dir)["state"]
     cases = [
         (FakeSyncRecord("", "2026-11-29", make_metadata("Missing ID", "a" * 60)),
          "without an identifier"),
@@ -662,27 +534,19 @@ def test_incremental_harvest_classifies_missing_header_fields_as_blocked(tmp_pat
     for record, message in cases:
         with pytest.raises(harvest_module.OAIRecordError, match=message):
             sync_module.incremental_harvest(
-                output=output,
-                temp_dir=tmp_path / "temp",
+                temp_dir=temp_dir,
                 sickle_client=FakeSyncClient([record]),
             )
-        assert not (tmp_path / "temp" / "oai_sync_state.json").exists()
+        assert not state_path.exists()
 
 
 def test_incremental_sync_bounds_the_oai_request_with_a_timeout(
     tmp_path, monkeypatch
 ):
-    output = write_documents(
-        tmp_path / "documents.json",
-        [{
-            "title": "Baseline",
-            "creators": ["A"],
-            "description": "a" * 60,
-            "url": "http://x/1.pdf",
-            "date": "2024",
-            "oai_identifier": "oai:test:baseline",
-            "oai_datestamp": "2026-11-20",
-        }],
+    temp_dir = tmp_path / "temp"
+    seed_harvested(
+        temp_dir,
+        [_seed_record("oai:test:baseline", "2026-11-20", receipt_index=0)],
     )
     recorded = {}
 
@@ -701,8 +565,7 @@ def test_incremental_sync_bounds_the_oai_request_with_a_timeout(
 
     monkeypatch.setattr(sickle, "Sickle", RecordingSickle)
     sync_module.incremental_harvest(
-        output=output,
-        temp_dir=tmp_path / "temp",
+        temp_dir=temp_dir,
         now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
     )
 
@@ -733,21 +596,11 @@ def test_incremental_sync_state_is_saved_only_on_explicit_commit(tmp_path):
 # ---------- observability and drop accounting ----------
 
 def test_incremental_sync_counts_every_drop_reason(tmp_path):
-    output = write_documents(
-        tmp_path / "documents.json",
-        [
-            {
-                "title": "To withdraw", "creators": [], "description": "existing",
-                "url": "http://x/delete.pdf", "date": "2024",
-                "oai_identifier": "oai:test:delete", "oai_datestamp": "2026-11-20",
-            },
-            {
-                "title": "Existing", "creators": [], "description": "existing",
-                "url": "http://x/existing.pdf", "date": "2024",
-                "oai_identifier": "oai:test:existing", "oai_datestamp": "2026-11-20",
-            },
-        ],
-    )
+    temp_dir = tmp_path / "temp"
+    seed_harvested(temp_dir, [
+        _seed_record("oai:test:delete", "2026-11-20", receipt_index=0, title="To withdraw"),
+        _seed_record("oai:test:existing", "2026-11-20", receipt_index=1),
+    ])
     records = [
         FakeSyncRecord(
             "oai:test:new", "2026-11-29",
@@ -758,27 +611,25 @@ def test_incremental_sync_counts_every_drop_reason(tmp_path):
             make_metadata("Duplicate", "valid abstract " + "y" * 60),
         ),
         FakeSyncRecord(
-            "oai:test:unsuitable", "2026-11-29",
-            make_metadata("Too short", "tiny"),
-        ),
-        FakeSyncRecord(
             "oai:test:delete", "2026-11-29", metadata=None, deleted=True,
         ),
     ]
+
     result = sync_module.incremental_harvest(
-        output=output,
-        temp_dir=tmp_path / "temp",
+        temp_dir=temp_dir,
         now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
         sickle_client=FakeSyncClient(records),
     )
 
-    assert result["scanned"] == 4
-    assert result["records_kept"] == 1
-    assert result["dropped"] == {
-        "deleted": 1, "unsuitable": 1, "duplicate": 1,
-    }
-    assert result["dropped_total"] == 3
+    # Stage 1 keeps the tombstone and drops only the in-run duplicate; there is
+    # no suitability filter or deletion drop at this stage (plan §3, §5a).
+    assert result["scanned"] == 3
+    assert result["records_kept"] == 2
+    assert result["dropped"] == {"duplicate": 1}
+    assert result["dropped_total"] == 1
+    assert result["tombstones"] == 1
     assert result["scanned"] == result["records_kept"] + result["dropped_total"]
+
 
 def test_sync_initial_oai_requests_have_heartbeats(tmp_path, monkeypatch):
     import dataclasses
@@ -804,20 +655,23 @@ def test_sync_initial_oai_requests_have_heartbeats(tmp_path, monkeypatch):
             assert list_records_seen.wait(timeout=1), "ListRecords request had no heartbeat"
             self.request = params
             return iter(self.records)
-    output = write_documents(tmp_path / "documents.json", [{
-        "title": "Baseline", "creators": [], "description": "abstract",
-        "url": "http://x/base.pdf", "date": "2024",
-        "oai_identifier": "oai:test:base", "oai_datestamp": "2026-11-20",
-    }])
+    temp_dir = tmp_path / "temp"
+    seed_harvested(
+        temp_dir,
+        [_seed_record("oai:test:base", "2026-11-20", receipt_index=0)],
+    )
     handler = Handler()
     logger = logging.getLogger("aisen.ingest")
+    previous_level = logger.level
+    logger.setLevel(logging.INFO)
     logger.addHandler(handler)
     try:
         client = BlockingClient([])
         sync_module.incremental_harvest(
-            output=output, temp_dir=tmp_path / "temp",
+            temp_dir=temp_dir,
             now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
             sickle_client=client,
         )
     finally:
         logger.removeHandler(handler)
+        logger.setLevel(previous_level)

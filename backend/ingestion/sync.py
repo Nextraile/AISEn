@@ -1,9 +1,13 @@
-"""Incremental OAI-PMH sync: detect updates and withdrawals against the corpus.
+"""Incremental OAI-PMH sync for stage 1: append the delta to `harvested.jsonl`.
 
-Split out of `ingest.py`. This module owns the sync window, the pending journal
-replay, and the write of the merged `documents.json`. It does not commit the
-checkpoint: the checkpoint is returned to the caller and saved only after the
-Chroma upserts and deletions succeed.
+The sync is a stage-1 operation, not an indexer. It refetches a date window,
+writes every returned record to `TEMP_DIR/harvested.jsonl` as raw Dublin Core,
+and advances the stage-1 watermark. Version resolution, filtering and embedding
+belong to later stages and are not done here: a record that reappears is kept as
+a new line, and `receipt_index` decides which copy is newest (plan §5a).
+
+`OAIRecordError` still blocks the checkpoint: a record the sync cannot read must
+not be skipped past, because the watermark would then never ask for it again.
 """
 
 from __future__ import annotations
@@ -14,86 +18,20 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import settings
-from .harvest import OAIRecordError, is_valid_record, record_to_item
-from .journal import (
-    _load_harvest_state, _write, _write_harvest_journal_snapshot,
+from .harvest import (
+    OAIRecordError, STATE_SCHEMA, _RepairingClient, _dublin_core,
+    _harvested_lines, _harvested_record, _page_sha256,
 )
-from .paths import sync_pending_path, sync_state_path
+from .journal import _load_harvest_state, _read_harvested, _write
+from .paths import harvest_paths, pipeline_paths
 from .reporting import ProgressReporter, _utc_now
 
 log = logging.getLogger("aisen.ingest")
 
 
 # ---- incremental OAI-PMH sync ----------------------------------------------
-OAI_SYNC_OVERLAP = timedelta(days=2)
 OAI_DAY_GRANULARITY = "YYYY-MM-DD"
 OAI_SECOND_GRANULARITY = "YYYY-MM-DDThh:mm:ssZ"
-
-
-def _merge_oai_changes(
-    existing_items: list[dict],
-    changes: dict[str, dict | None],
-) -> tuple[list[dict], int, int]:
-    """Apply changed records and tombstones to the current JSON corpus."""
-    positions: dict[str, int] = {}
-    position_progress = ProgressReporter(
-        "sync", total=len(existing_items), message="sync merge preparation progress"
-    )
-    position_done = 0
-
-    def position_snapshot() -> tuple[int, dict[str, object]]:
-        return position_done, {"records_indexed": position_done}
-
-    for index, item in position_progress.iterate(
-        enumerate(existing_items, start=1), position_snapshot
-    ):
-        positions[str(item.get("oai_identifier") or "").strip()] = index - 1
-        position_done = index
-        position_progress.report(index, extra={"records_indexed": index})
-    merged = list(existing_items)
-    added = 0
-    removed: set[str] = set()
-    merge_progress = ProgressReporter(
-        "sync", total=len(changes), message="sync merge progress"
-    )
-    merge_done = 0
-
-    def merge_snapshot() -> tuple[int, dict[str, object]]:
-        return merge_done, {"changes_applied": merge_done}
-
-    for index, (identifier, item) in merge_progress.iterate(
-        enumerate(changes.items(), start=1), merge_snapshot
-    ):
-        position = positions.get(identifier)
-        if item is None:
-            if position is not None:
-                removed.add(identifier)
-        elif position is None:
-            merged.append(item)
-            added += 1
-        else:
-            merged[position] = item
-        merge_done = index
-        merge_progress.report(index, extra={"changes_applied": index})
-    if removed:
-        filtered: list[dict] = []
-        removal_progress = ProgressReporter(
-            "sync", total=len(merged), message="sync deletion merge progress"
-        )
-        removal_done = 0
-
-        def removal_snapshot() -> tuple[int, dict[str, object]]:
-            return removal_done, {"records_kept": len(filtered)}
-
-        for position, item in removal_progress.iterate(
-            enumerate(merged, start=1), removal_snapshot
-        ):
-            if str(item.get("oai_identifier") or "").strip() not in removed:
-                filtered.append(item)
-            removal_done = position
-            removal_progress.report(position, extra={"records_kept": len(filtered)})
-        merged = filtered
-    return merged, added, len(removed)
 
 
 def _parse_oai_datestamp(value: str, granularity: str) -> datetime:
@@ -119,127 +57,179 @@ def _format_oai_datestamp(value: datetime, granularity: str) -> str:
     raise ValueError(f"Unsupported OAI-PMH granularity: {granularity!r}")
 
 
+def _granularity_unit(granularity: str) -> timedelta:
+    """The one-unit overlap the window uses (`from = last - one unit`, §5a)."""
+    if granularity == OAI_DAY_GRANULARITY:
+        return timedelta(days=1)
+    if granularity == OAI_SECOND_GRANULARITY:
+        return timedelta(seconds=1)
+    raise ValueError(f"Unsupported OAI-PMH granularity: {granularity!r}")
+
+
+def _latest_datestamp(items: list[dict], granularity: str) -> datetime | None:
+    """The newest `oai_datestamp` in `items`, or None if none parses.
+
+    A datestamp that does not parse is skipped rather than fatal: the artifact
+    is the input here, and one bad value must not make the window unusable.
+    """
+    latest: datetime | None = None
+    for item in items:
+        value = str(item.get("oai_datestamp") or "").strip()
+        if not value:
+            continue
+        try:
+            parsed = _parse_oai_datestamp(value, granularity)
+        except ValueError:
+            continue
+        if latest is None or parsed > latest:
+            latest = parsed
+    return latest
+
+
+def _hidden_edits(old_items: list[dict], new_items: list[dict]) -> int:
+    """Count records whose `dc_sha256` changed while `oai_datestamp` did not.
+
+    This is the datestamp-blind edit detector (§5a): eprints2 can rewrite an
+    abstract without touching the header. Comparison is against the newest old
+    version of each identifier, because that is the copy the snapshot replaces.
+    """
+    latest_old: dict[str, dict] = {}
+    for item in old_items:
+        identifier = str(item.get("oai_identifier") or "")
+        if not identifier:
+            continue
+        current = latest_old.get(identifier)
+        if current is None:
+            latest_old[identifier] = item
+            continue
+        if int(item.get("receipt_index") or -1) >= int(
+            current.get("receipt_index") or -1
+        ):
+            latest_old[identifier] = item
+
+    changed = 0
+    for item in new_items:
+        old = latest_old.get(str(item.get("oai_identifier") or ""))
+        if old is None:
+            continue
+        if str(old.get("oai_datestamp") or "") != str(item.get("oai_datestamp") or ""):
+            continue
+        if old.get("dc_sha256") != item.get("dc_sha256"):
+            changed += 1
+    return changed
+
+
+def _resolve_from(
+    previous_state: dict | None,
+    existing_items: list[dict],
+    granularity: str,
+    earliest_at: datetime,
+    endpoint: str,
+) -> datetime:
+    """Where the delta window starts.
+
+    A completed sync stores the `from` value to reuse, already reduced by one
+    granularity unit. Without one, the artifact's newest datestamp anchors the
+    first sync; a corpus with no usable datestamps falls back to the
+    repository's earliest datestamp (a full re-list, but safe).
+    """
+    saved_from = ""
+    if previous_state:
+        if previous_state.get("endpoint") not in (None, endpoint):
+            raise ValueError(
+                "The saved OAI sync watermark belongs to a different endpoint. "
+                "Review TEMP_DIR/harvest_state.json before changing OAI_ENDPOINT."
+            )
+        saved_from = str(previous_state.get("from") or "").strip()
+        if saved_from:
+            try:
+                return _parse_oai_datestamp(saved_from, granularity)
+            except ValueError:
+                log.warning(
+                    "saved OAI sync watermark is unreadable; re-anchoring the window",
+                    extra={"event": "oai_sync_granularity_changed"},
+                )
+
+    latest = _latest_datestamp(existing_items, granularity)
+    if latest is not None:
+        from_at = latest - _granularity_unit(granularity)
+        log.info(
+            "first OAI sync anchored to harvested datestamps",
+            extra={"event": "oai_sync_baseline_anchored", "extra_data": {
+                "latest_baseline_datestamp": _format_oai_datestamp(
+                    latest, granularity
+                ),
+                "from": _format_oai_datestamp(from_at, granularity),
+            }},
+        )
+        return from_at
+
+    log.warning(
+        "harvested artifact has no usable OAI datestamps; the first OAI sync "
+        "starts at earliestDatestamp",
+        extra={"event": "oai_sync_baseline_datestamps_unavailable"},
+    )
+    return earliest_at
+
+
 def incremental_harvest(
     endpoint: str | None = None,
-    output: str | Path | None = None,
     temp_dir: str | Path | None = None,
     now: datetime | None = None,
     sickle_client=None,
     stats: dict | None = None,
+    full: bool = False,
 ) -> dict:
-    """Harvest changed OAI records and merge them into the existing JSON corpus.
+    """Append the OAI delta to `harvested.jsonl` (stage 1).
 
-    The JSON file is replaced only after the complete date-filtered OAI stream
-    has been consumed. The sync checkpoint is returned to the caller and must
-    only be saved after Chroma upserts/deletions also succeed.
+    `--sync` requests from the watermark minus one granularity unit and appends
+    the returned records, numbering them from `max(receipt_index) + 1`.
+    `--sync --full` requests the whole repository, replaces the file, renumbers
+    from 0, and logs the count of records edited without a datestamp change.
+
+    The file is replaced atomically (`_write` = temp file, fsync, rename) and
+    the watermark is advanced only after that rename returns. A crash therefore
+    leaves the old artifact and the old watermark intact, which makes the next
+    run replay the same window instead of skipping it.
     """
     s = settings.get()
     endpoint = endpoint if endpoint is not None else s.oai_endpoint
-    output = output if output is not None else s.ingest_json_path
-    out = Path(output)
-    try:
-        existing_items = json.loads(out.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        existing_items = []
-    if not isinstance(existing_items, list):
-        raise ValueError(f"{output} must contain a JSON list of harvested records.")
-    if not existing_items:
+    harvested_path = pipeline_paths(temp_dir).harvested
+    state_path = harvest_paths(temp_dir)["state"]
+
+    existing_items, read_summary = _read_harvested(harvested_path)
+    if not existing_items and not full:
         raise ValueError(
-            "documents.json has no baseline records. Run a full --all harvest "
-            "and stable-ID index build before the first --sync."
+            "harvested.jsonl has no baseline records. Run a full harvest (or "
+            "the seed) before the first --sync."
         )
 
-    positions: dict[str, int] = {}
-    position_progress = ProgressReporter(
-        "sync", total=len(existing_items), message="sync baseline indexing progress"
-    )
-    position_done = 0
-
-    def baseline_position_snapshot() -> tuple[int, dict[str, object]]:
-        return position_done, {"records_indexed": position_done}
-
-    for position, item in position_progress.iterate(
-        enumerate(existing_items), baseline_position_snapshot
-    ):
-        if not isinstance(item, dict):
-            raise ValueError(f"Record {position} in {output} is not a JSON object.")
-        identifier = str(item.get("oai_identifier") or "").strip()
-        if not identifier:
+    state: dict | None = None
+    if state_path.exists():
+        state = _load_harvest_state(state_path)
+        if not isinstance(state, dict):
             raise ValueError(
-                "Existing documents.json contains records without OAI identifiers. "
-                "Run a full --all harvest and --index migration before --sync."
+                f"harvest state {state_path} cannot be read: it is not valid "
+                "JSON. Re-run with --fresh harvest: that discards the journal, "
+                "the state, and the corpus rebuilt from the new harvest alone."
             )
-        if identifier in positions:
+        if state.get("schema") != STATE_SCHEMA:
             raise ValueError(
-                f"Existing documents.json contains duplicate OAI identifier {identifier!r}."
+                f"harvest state {state_path} predates the harvested-v1 schema. "
+                "Re-run with --fresh harvest: that discards the journal, the "
+                "state, and the corpus rebuilt from the new harvest alone."
             )
-        positions[identifier] = position
-        position_done = position + 1
-        position_progress.report(position + 1, extra={"records_indexed": position + 1})
 
-    pending_file = sync_pending_path(temp_dir)
-    if pending_file.exists():
-        pending = _load_harvest_state(pending_file)
-        if not pending or pending.get("endpoint") != endpoint:
-            raise ValueError(
-                "A pending OAI sync belongs to a different endpoint or is unreadable. "
-                "Review TEMP_DIR/oai_sync_pending.json before continuing."
-            )
-        pending_entries = pending.get("changes", [])
-        pending_changes: dict[str, dict | None] = {}
-        replay_progress = ProgressReporter(
-            "sync", total=len(pending_entries), message="sync pending replay progress"
-        )
-        replay_done = 0
-
-        def replay_snapshot() -> tuple[int, dict[str, object]]:
-            return replay_done, {"changes_replayed": replay_done}
-
-        for position, entry in replay_progress.iterate(
-            enumerate(pending_entries, start=1), replay_snapshot
-        ):
-            pending_changes[entry["identifier"]] = entry["item"]
-            replay_done = position
-            replay_progress.report(position, extra={"changes_replayed": position})
-        merged, _, _ = _merge_oai_changes(existing_items, pending_changes)
-        # The pending journal makes this operation replayable. Keep the harvest
-        # journal synchronized before replacing documents.json; if either write
-        # is interrupted, the pending changes are applied again on the next run.
-        _write_harvest_journal_snapshot(merged, temp_dir)
-        _write(out, json.dumps(merged, ensure_ascii=False, indent=2))
-        result = dict(pending["result"])
-        result["state"] = pending["state"]
-        if stats is not None:
-            stats.update(result)
-            stats.pop("state", None)
-            stats.pop("deleted_identifiers", None)
-        reused = len(pending_entries)
-        log.info(
-            "replayed pending incremental OAI sync",
-            extra={"event": "resume", "extra_data": {
-                **{
-                    key: value for key, value in result.items()
-                    if key not in {"state", "deleted_identifiers"}
-                },
-                "stage": "sync",
-                "done": reused,
-                "total": reused,
-                "percent": 100.0 if reused else None,
-                "rate_per_s": None,
-                "eta_s": None,
-                "reused": reused,
-            }},
-        )
-        return result
-
-    state_file = sync_state_path(temp_dir)
-    previous_state = _load_harvest_state(state_file)
     from sickle import Sickle
     from sickle.oaiexceptions import NoRecordsMatch
 
-    client = sickle_client or Sickle(
-        endpoint, timeout=s.oai_request_timeout_seconds
-    )
+    if sickle_client is not None:
+        client = sickle_client
+    else:
+        client = Sickle(endpoint, timeout=s.oai_request_timeout_seconds)
+        if hasattr(client, "harvest") and hasattr(client, "iterator"):
+            client = _RepairingClient(client)
+
     identify_progress = ProgressReporter(
         "sync", total=None, message="OAI Identify request progress"
     )
@@ -256,112 +246,59 @@ def incremental_harvest(
         )
     if not earliest:
         raise ValueError("OAI-PMH Identify did not provide earliestDatestamp.")
+    earliest_at = _parse_oai_datestamp(earliest, granularity)
 
     now_value = now or datetime.now(timezone.utc)
     if now_value.tzinfo is None:
         raise ValueError("The incremental harvest clock must be timezone-aware.")
     now_value = now_value.astimezone(timezone.utc).replace(microsecond=0)
-    until = _format_oai_datestamp(now_value, granularity)
-    earliest_at = _parse_oai_datestamp(earliest, granularity)
-    from_at = earliest_at
 
-    if previous_state:
-        if previous_state.get("endpoint") != endpoint:
-            raise ValueError(
-                "The saved OAI sync state belongs to a different endpoint. "
-                "Review TEMP_DIR/oai_sync_state.json before changing OAI_ENDPOINT."
-            )
-        previous_until = previous_state.get("last_until")
-        if previous_state.get("granularity") == granularity and previous_until:
-            last_until = _parse_oai_datestamp(previous_until, granularity)
-            from_at = max(earliest_at, last_until - OAI_SYNC_OVERLAP)
-        else:
-            log.warning(
-                "OAI datestamp granularity changed; restarting the date window "
-                "from earliestDatestamp"
-            , extra={"event": "oai_sync_granularity_changed"})
+    if full:
+        from_stamp = ""
+        until = ""
+        request_params = {"metadataPrefix": "oai_dc"}
     else:
-        # The first sync follows a full baseline harvest. Starting at the
-        # repository's earliest datestamp would re-list the entire corpus, so
-        # anchor the initial window to the newest timestamp already represented
-        # in documents.json and retain the same overlap used by later syncs.
-        baseline_datestamps: list[datetime] = []
-        baseline_progress = ProgressReporter(
-            "sync", total=len(existing_items), message="sync baseline progress"
-        )
-        baseline_done = 0
-
-        def baseline_snapshot() -> tuple[int, dict[str, object]]:
-            return baseline_done, {"records_scanned": baseline_done}
-
-        for position, item in baseline_progress.iterate(
-            enumerate(existing_items, start=1), baseline_snapshot
-        ):
-            value = str(item.get("oai_datestamp") or "").strip()
-            baseline_done = position
-            baseline_progress.report(position, extra={"records_scanned": position})
-            if not value:
-                continue
-            try:
-                baseline_datestamps.append(
-                    _parse_oai_datestamp(value, granularity)
-                )
-            except ValueError:
-                # A missing or older-format timestamp must not make the initial
-                # sync unsafe. If no usable timestamps remain, use earliest.
-                continue
-
-        if baseline_datestamps:
-            latest_baseline = max(baseline_datestamps)
-            from_at = max(earliest_at, latest_baseline - OAI_SYNC_OVERLAP)
-            log.info(
-                "first OAI sync anchored to baseline datestamps",
-                extra={"event": "oai_sync_baseline_anchored", "extra_data": {
-                    "latest_baseline_datestamp": _format_oai_datestamp(
-                        latest_baseline, granularity
-                    ),
-                    "from": _format_oai_datestamp(from_at, granularity),
-                }},
-            )
-        else:
+        until = _format_oai_datestamp(now_value, granularity)
+        from_at = _resolve_from(state, existing_items, granularity, earliest_at, endpoint)
+        from_at = max(from_at, earliest_at)
+        if from_at > now_value:
             log.warning(
-                "baseline has no usable OAI datestamps; first OAI sync starts "
-                "at earliestDatestamp"
-            , extra={"event": "oai_sync_baseline_datestamps_unavailable"})
+                "selected OAI sync start is ahead of the current clock; "
+                "restarting from earliestDatestamp",
+                extra={"event": "oai_sync_window_restarted"},
+            )
+            from_at = earliest_at
+        if from_at > now_value:
+            raise ValueError(
+                "OAI-PMH earliestDatestamp is later than the current UTC clock."
+            )
+        from_stamp = _format_oai_datestamp(from_at, granularity)
+        request_params = {
+            "metadataPrefix": "oai_dc",
+            "from": from_stamp,
+            "until": until,
+        }
 
-    if from_at > now_value:
-        log.warning(
-            "selected OAI sync start is ahead of the current clock; "
-            "restarting from earliestDatestamp"
-        , extra={"event": "oai_sync_window_restarted"})
-        from_at = earliest_at
-    if from_at > now_value:
-        raise ValueError(
-            "OAI-PMH earliestDatestamp is later than the current UTC clock."
-        )
-
-    from_stamp = _format_oai_datestamp(from_at, granularity)
     deleted_policy = str(getattr(identify, "deletedRecord", "") or "unknown")
     if deleted_policy.lower() == "no":
         log.warning(
             "OAI endpoint does not expose deleted-record headers; "
-            "withdrawals cannot be detected through OAI-PMH"
-        , extra={"event": "oai_sync_deleted_record_headers_unavailable"})
+            "withdrawals cannot be detected through OAI-PMH",
+            extra={"event": "oai_sync_deleted_record_headers_unavailable"},
+        )
 
-    changes: dict[str, dict | None] = {}
-    skipped = 0
-    tombstones = 0
-    invalid = 0
-    duplicates = 0
-    records_seen = 0
+    delta: list[dict] = []
     seen_identifiers: set[str] = set()
-    dropped: dict[str, int] = {"deleted": 0, "unsuitable": 0, "duplicate": 0}
+    deleted_identifiers: list[str] = []
+    records_seen = 0
+    dropped: dict[str, int] = {"duplicate": 0}
+    next_index = 0 if full else int(read_summary.get("max_receipt_index", -1)) + 1
     progress = ProgressReporter("sync", total=None, message="incremental harvest progress")
 
     def progress_snapshot() -> tuple[int, dict[str, object]]:
         return records_seen, {
-            "kept": max(0, records_seen - sum(dropped.values())),
-            "dropped": dropped.copy(),
+            "kept": len(delta),
+            "dropped": {key: value for key, value in dropped.items() if value},
             "dropped_total": sum(dropped.values()),
         }
 
@@ -371,23 +308,18 @@ def incremental_harvest(
 
     def blocked(reason: str, message: str, identifier: str | None = None) -> OAIRecordError:
         dropped[reason] = dropped.get(reason, 0) + 1
+        counts = {key: value for key, value in dropped.items() if value}
         return OAIRecordError(
-            message, records_seen=records_seen, dropped=dropped,
+            message, records_seen=records_seen, dropped=counts,
             identifier=identifier, reason=reason,
         )
 
-    # Sickle constructs the first response eagerly in ListRecords(); start
-    # the heartbeat before calling it, not only around subsequent next().
+    # Sickle constructs the first response eagerly in ListRecords(); start the
+    # heartbeat before calling it, not only around subsequent next().
     with progress.heartbeat(
         lambda: (records_seen, {**progress_snapshot()[1], "request": "ListRecords"})
     ):
-        records = client.ListRecords(
-            **{
-                "metadataPrefix": "oai_dc",
-                "from": from_stamp,
-                "until": until,
-            }
-        )
+        records = client.ListRecords(**request_params)
     records = progress.iterate(records, progress_snapshot)
 
     try:
@@ -423,52 +355,22 @@ def incremental_harvest(
                 ) from error
 
             if identifier in seen_identifiers:
-                duplicates += 1
                 dropped["duplicate"] += 1
                 report_progress()
                 continue
             seen_identifiers.add(identifier)
 
             try:
-                is_deleted = bool(getattr(record, "deleted", False))
-            except Exception as error:  # noqa: BLE001 - deletion status must be trustworthy
-                raise blocked(
-                    "invalid_header",
-                    "OAI_RECORD_BLOCKED: could not read deletion status for "
-                    f"{identifier!r}: {type(error).__name__}: {error}",
-                    identifier,
-                ) from error
-
-            if is_deleted:
-                changes[identifier] = None
-                tombstones += 1
-                dropped["deleted"] += 1
-                report_progress()
-                continue
-
-            try:
-                metadata = record.metadata
-                if not is_valid_record(metadata):
-                    invalid += 1
-                    skipped += 1
-                    dropped["unsuitable"] += 1
-                    log.warning(
-                        "incremental harvest skipped invalid record",
-                        extra={"event": "oai_sync_record_skipped", "extra_data": {
-                            "identifier": identifier, "reason": "unsuitable",
-                        }},
-                    )
-                    report_progress()
-                    continue
-                item = record_to_item(
-                    metadata,
-                    oai_identifier=identifier,
-                    oai_datestamp=datestamp,
-                )
-                old_position = positions.get(identifier)
-                if old_position is None or existing_items[old_position] != item:
-                    changes[identifier] = item
-                report_progress()
+                deleted = bool(getattr(record, "deleted", False))
+                if deleted:
+                    dc: dict = {}
+                else:
+                    metadata = record.metadata
+                    if not isinstance(metadata, dict):
+                        raise TypeError(
+                            f"metadata is {type(metadata).__name__}, not a mapping"
+                        )
+                    dc = _dublin_core(metadata)
             except Exception as error:  # noqa: BLE001 - checkpoint must not pass a bad record
                 raise blocked(
                     "parse_error",
@@ -477,88 +379,99 @@ def incremental_harvest(
                     ),
                     identifier,
                 ) from error
+
+            delta.append(_harvested_record(
+                oai_identifier=identifier,
+                oai_datestamp=datestamp,
+                deleted=deleted,
+                sets=[str(value) for value in (getattr(header, "setSpecs", None) or [])],
+                receipt_index=next_index,
+                page_sha256=_page_sha256(records),
+                dc=dc,
+            ))
+            next_index += 1
+            if deleted:
+                deleted_identifiers.append(identifier)
+            report_progress()
     except NoRecordsMatch:
-        log.info("incremental harvest found no matching OAI records", extra={"event": "oai_sync_no_records_match"})
+        log.info(
+            "incremental harvest found no matching OAI records",
+            extra={"event": "oai_sync_no_records_match"},
+        )
     finally:
         records.close()
 
-    merged, added, removed_count = _merge_oai_changes(existing_items, changes)
-    deleted_identifiers: list[str] = []
-    delete_list_progress = ProgressReporter(
-        "sync", total=len(changes), message="sync deletion list progress"
-    )
-    delete_list_done = 0
+    if full:
+        merged = delta
+        hidden_edits = _hidden_edits(existing_items, delta)
+        log.info(
+            "OAI full sync compared dc hashes",
+            extra={"event": "oai_sync_hidden_edits", "extra_data": {
+                "changed_dc_unchanged_datestamp": hidden_edits,
+                "records_compared": len(delta),
+            }},
+        )
+    else:
+        merged = existing_items + delta
+        hidden_edits = None
 
-    def delete_list_snapshot() -> tuple[int, dict[str, object]]:
-        return delete_list_done, {"deletions_found": len(deleted_identifiers)}
+    latest_delta = _latest_datestamp(delta, granularity)
+    if latest_delta is not None:
+        next_from_at = latest_delta - _granularity_unit(granularity)
+        if not full:
+            # Never move the window backwards because the endpoint returned an
+            # older record inside it.
+            next_from_at = max(next_from_at, from_at)
+        next_from = _format_oai_datestamp(next_from_at, granularity)
+    elif full:
+        next_from = _format_oai_datestamp(earliest_at, granularity)
+    else:
+        next_from = from_stamp
 
-    for position, (identifier, item) in delete_list_progress.iterate(
-        enumerate(changes.items(), start=1), delete_list_snapshot
-    ):
-        if item is None:
-            deleted_identifiers.append(identifier)
-        delete_list_done = position
-        delete_list_progress.report(position, extra={"deletions_found": len(deleted_identifiers)})
-    deleted_identifiers.sort()
-    next_state = {
+    _write(harvested_path, _harvested_lines(merged))
+
+    # Only now, with the rename durable, may the watermark move.
+    next_state = dict(state or {})
+    next_state.update({
+        "schema": STATE_SCHEMA,
+        "from": next_from,
+        "from_granularity": granularity,
+        "endpoint": endpoint,
+        "updated_at": _utc_now(),
+    })
+    _write(state_path, json.dumps(next_state, indent=2) + "\n")
+
+    dropped_final = {reason: count for reason, count in dropped.items() if count}
+    records_kept = len(delta)
+    legacy_state = {
         "endpoint": endpoint,
         "granularity": granularity,
-        "last_until": until,
+        "last_until": until or str((state or {}).get("last_until") or ""),
         "deleted_record_policy": deleted_policy,
         "updated_at": _utc_now(),
     }
-    dropped_final = {reason: count for reason, count in dropped.items() if count}
-    records_kept = max(0, records_seen - sum(dropped_final.values()))
     result = {
-        "deleted_identifiers": deleted_identifiers,
+        "deleted_identifiers": sorted(deleted_identifiers),
         "records_seen": records_seen,
         "scanned": records_seen,
         "records_kept": records_kept,
         "dropped": dropped_final,
         "dropped_total": sum(dropped_final.values()),
-        "records_added": added,
-        "records_removed": removed_count,
-        "tombstones": tombstones,
-        "invalid": invalid,
-        "skipped": skipped,
+        "records_added": len(delta),
+        "records_removed": len(deleted_identifiers),
+        "tombstones": len(deleted_identifiers),
+        "invalid": 0,
+        "skipped": 0,
         "from": from_stamp,
         "until": until,
+        "next_from": next_from,
         "granularity": granularity,
         "deleted_record_policy": deleted_policy,
         "documents": len(merged),
+        "full": full,
+        "hidden_edits": hidden_edits,
+        "state": legacy_state,
     }
-
-    # Persist the exact change set before replacing either corpus file. If
-    # anything fails later, the next run replays this journal without re-querying OAI.
-    pending_changes_payload: list[dict[str, object]] = []
-    pending_write_progress = ProgressReporter(
-        "sync", total=len(changes), message="sync pending journal write progress"
-    )
-    pending_write_done = 0
-
-    def pending_write_snapshot() -> tuple[int, dict[str, object]]:
-        return pending_write_done, {"changes_written": pending_write_done}
-
-    for position, (identifier, item) in pending_write_progress.iterate(
-        enumerate(changes.items(), start=1), pending_write_snapshot
-    ):
-        pending_changes_payload.append({"identifier": identifier, "item": item})
-        pending_write_done = position
-        pending_write_progress.report(position, extra={"changes_written": position})
-    pending_payload = {
-        "endpoint": endpoint,
-        "state": next_state,
-        "changes": pending_changes_payload,
-        "result": result,
-    }
-    _write(
-        pending_file,
-        json.dumps(pending_payload, ensure_ascii=False, indent=2) + "\n",
-    )
-    _write_harvest_journal_snapshot(merged, temp_dir)
-    _write(out, json.dumps(merged, ensure_ascii=False, indent=2))
-
-    result["state"] = next_state
     if stats is not None:
         stats.update(result)
         stats.pop("state", None)

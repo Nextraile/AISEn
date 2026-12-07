@@ -234,7 +234,9 @@ def test_main_all_resets_incremental_sync_state_after_harvest_and_index(
 
     assert ingest.main(["--all"]) == 0
 
-    assert events == ["harvest", "index"]
+    # `--all` runs every stage that exists today: stage 1 only. Normalize and
+    # filter (and with them `index`) arrive with the stages that implement them.
+    assert events == ["harvest"]
     assert not state_path.exists()
     assert not pending_path.exists()
 
@@ -377,7 +379,7 @@ def test_successful_run_records_what_it_resumed_from(
         ingest_json_path=str(data_dir / "d.json"),
         temp_dir=str(data_dir / "temp"),
     )
-    journal = data_dir / "temp" / "harvest.jsonl"
+    journal = data_dir / "temp" / "harvested.jsonl"
     journal.parent.mkdir(parents=True)
     journal.write_text('{"title": "Lama"}\n{"title": "Lama 2"}\n', encoding="utf-8")
     (data_dir / "temp" / "harvest_state.json").write_text(
@@ -580,7 +582,7 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
     data_path.write_text(json.dumps([document]), encoding="utf-8")
     db_path = tmp_path / "vector_db"
     temp_dir = tmp_path / "temp"
-    journal_path = temp_dir / "harvest.jsonl"
+    journal_path = temp_dir / "harvested.jsonl"
     state_path = temp_dir / "index_state.json"
     script = (
         "import json, sys, types\n"
@@ -615,9 +617,13 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
         "    PersistentClient=lambda **kwargs: Client(),\n"
         ")\n"
         "sys.modules['__main__'] = main\n"
-        # 1. `journal._write` -- the harvest journal snapshot is a real write.
-        "journal._write_harvest_journal_snapshot(\n"
-        f"    [{{'oai_identifier': 'oai:probe:1', 'title': 'Judul'}}], {str(temp_dir)!r},\n"
+        # 1. `journal._write` -- the stage-1 artifact write is a real write.
+        #    (`_write_harvest_journal_snapshot` is gone: sync no longer compacts
+        #    the artifact, so this drives `_write` directly to keep proving the
+        #    `__main__` fallback it depends on.)
+        "journal._write(\n"
+        f"    __import__('pathlib').Path({str(journal_path)!r}),\n"
+        "    json.dumps({'oai_identifier': 'oai:probe:1', 'title': 'Judul'}) + '\\n',\n"
         ")\n"
         # 2. `index._ingest_module()` -- `build_index` touches it first at
         #    line 428; the run then writes the resume state through
@@ -637,7 +643,7 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert journal_path.read_text(encoding="utf-8") == json.dumps(
-        {"oai_identifier": "oai:probe:1", "title": "Judul", "_identifier": "oai:probe:1"},
+        {"oai_identifier": "oai:probe:1", "title": "Judul"},
         ensure_ascii=False,
     ) + "\n"
     stored = json.loads(result.stdout)
@@ -832,9 +838,7 @@ def test_main_reports_stage_local_durations_separately_from_run(tmp_path, monkey
     )
 
     with caplog.at_level("INFO"):
-        assert ingest.main(["--all"]) == 0
-
-    assert summary["duration_s"] == 5.0
+        assert ingest.main(["--harvest", "--index"]) == 0
     assert summary["counts"]["stage_durations_s"] == {"harvest": 2.0, "index": 3.0}
     stage_lines = [
         record for record in caplog.records

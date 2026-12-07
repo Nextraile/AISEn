@@ -1,30 +1,56 @@
-"""OAI-PMH record parsing and the full (resumable) harvest.
+"""OAI-PMH record parsing and the resumable full harvest (pipeline stage 1).
 
-Split out of `ingest.py`. `OAIRecordError` lives here rather than in the sync
-module because it is raised while parsing a record; the sync stage imports it.
+Stage 1 writes every record the endpoint yields to `TEMP_DIR/harvested.jsonl` as
+raw Dublin Core. Nothing is filtered, mapped, or dropped for its content: the
+file is what the normalize stage reads, and a record that is useless to the
+search corpus is still a record the later stages must see and count.
+
+`OAIRecordError` lives here rather than in the sync module because it is raised
+while parsing a record; the sync stage imports it.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-import os
+import re
 from pathlib import Path
 from typing import Iterable
 
 from . import settings
-from .journal import _load_harvest_state, _read_journal, _write
-from .paths import harvest_paths, sync_pending_path
+from .journal import _load_harvest_state, _read_harvested, _write
+from .paths import harvest_paths, pipeline_paths
 from .reporting import ProgressReporter, _utc_now
 
 log = logging.getLogger("aisen.ingest")
 
+# The state file must say which pipeline wrote it. A state from the old
+# filtered-corpus harvest counts kept records and cannot be reconciled with a
+# raw artifact, so it is refused instead of guessed at (plan §7).
+STATE_SCHEMA = "harvested-v1"
+
 # The repository has no date for this record. Data, not a message, and shown to
-# users, so it stays Indonesian.
+# users, so it stays Indonesian. Retained for `index.py`, which still reads it.
 UNKNOWN_DATE = "Tanggal tidak diketahui"
 
-# `sickle` forwards extra constructor kwargs to `requests`, so this bounds each
-# socket operation (connect and read), not the whole page transfer.
+# The fifteen Dublin Core elements `oai_dc` may carry, in schema order. Every
+# record's `dc` object has exactly these keys; an absent element is `[]`.
+DC_FIELDS = (
+    "title", "creator", "subject", "description", "publisher", "contributor",
+    "date", "type", "format", "identifier", "source", "language", "relation",
+    "coverage", "rights",
+)
+
+# XML 1.0 permits #x9, #xA, #xD, [#x20-#xD7FF], [#xE000-#xFFFD] and
+# [#x10000-#x10FFFF]; everything else must go before a parser sees it.
+# eprints2 emits U+FFFE inside at least one abstract, which is what expat
+# rejects, and the cursor is page-granular, so an unrepaired page wedges the
+# harvest permanently.
+_ILLEGAL_XML_CHARS = re.compile(
+    "[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]"
+)
+
 
 class OAIRecordError(ValueError):
     """A malformed OAI record blocks sync checkpoint advancement.
@@ -71,45 +97,122 @@ def _first(value, default: str = "") -> str:
     return values[0] if values else default
 
 
-def _record_url(metadata: dict) -> str:
-    """First `identifier` that looks like a URL (the record's own page or PDF)."""
-    return next(
-        (u for u in _as_list(metadata.get("identifier")) if "http" in u), ""
+def _strip_illegal_xml_chars(raw: bytes) -> tuple[bytes, list[int]]:
+    """Drop characters XML 1.0 forbids; return the bytes and the code points removed.
+
+    Ported from the raw dump tool (`_repair`), which is the measured reference:
+    it decoded as UTF-8 and re-encoded the same way, and every repaired page it
+    recorded parsed afterwards.
+    """
+    removed: list[int] = []
+
+    def _drop(match) -> str:
+        removed.append(ord(match.group(0)))
+        return ""
+
+    text = raw.decode("utf-8", "replace")
+    return _ILLEGAL_XML_CHARS.sub(_drop, text).encode("utf-8"), removed
+
+
+def _dc_sha256(dc: dict, deleted: bool) -> str:
+    """Hash the verbatim `dc` payload and the tombstone flag (plan §3).
+
+    This is the hidden-edit detector: it is computable from a raw
+    `harvested.jsonl` line alone, so a full sync can compare two snapshots
+    without the embedded document or refined metadata.
+    """
+    payload = json.dumps(
+        {"dc": dc, "deleted": deleted},
+        sort_keys=True, separators=(",", ":"), ensure_ascii=False,
     )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def is_valid_record(metadata: dict) -> bool:
-    """Skip administrative sheets and records without a real abstract."""
-    if not metadata:
-        return False
-    title = _first(metadata.get("title"))
-    description = _first(metadata.get("description"))
-    administrative = (
-        "penilaian sejawat" in title.lower() or "peer_review" in _record_url(metadata).lower()
-    )
-    return (
-        bool(description)
-        and len(description.strip()) > settings.get().min_description_chars
-        and not administrative
-    )
+def _dublin_core(metadata: dict) -> dict:
+    """The verbatim `oai_dc` mapping: every element a list, absent ones empty."""
+    return {field: _as_list(metadata.get(field)) for field in DC_FIELDS}
 
 
-def record_to_item(
-    metadata: dict,
+def _harvested_record(
     *,
-    oai_identifier: str = "",
-    oai_datestamp: str = "",
+    oai_identifier: str,
+    oai_datestamp: str,
+    deleted: bool,
+    sets: list[str],
+    receipt_index: int,
+    page_sha256: str,
+    dc: dict,
 ) -> dict:
-    """Convert OAI metadata while retaining the repository's stable record identity."""
+    """One `harvested.jsonl` line (plan §3). No derived fields, no mapping."""
     return {
-        "title": _first(metadata.get("title")),
-        "creators": _as_list(metadata.get("creator")),
-        "description": _first(metadata.get("description")),
-        "url": _record_url(metadata),
-        "date": _first(metadata.get("date"), UNKNOWN_DATE),
         "oai_identifier": oai_identifier,
         "oai_datestamp": oai_datestamp,
+        "deleted": deleted,
+        "sets": sets,
+        "receipt_index": receipt_index,
+        "page_sha256": page_sha256,
+        "dc_sha256": _dc_sha256(dc, deleted),
+        "dc": dc,
     }
+
+
+def _harvested_lines(records: Iterable[dict]) -> str:
+    """Serialize records as JSONL. One object per line, in the order given."""
+    return "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records)
+
+
+class _RepairingClient:
+    """Wrap an OAI client so a page is repaired before XML 1.0 parsing rejects it.
+
+    sickle parses the response body in `OAIResponse.xml`, reading
+    `http_response.content` eagerly. Rewriting that body before the property is
+    first touched is the only place the bytes can be fixed; the original bytes
+    are kept for `page_sha256`, so the hash still names the page as the endpoint
+    served it, not the repaired copy.
+    """
+
+    def __init__(self, client) -> None:
+        self._client = client
+        self.page_number = 0
+        self.last_page_sha256 = ""
+
+    def __getattr__(self, name):
+        return getattr(self._client, name)
+
+    def harvest(self, **params):
+        response = self._client.harvest(**params)
+        if params.get("verb") != "ListRecords":
+            return response
+        self.page_number += 1
+        raw = response.http_response.content
+        self.last_page_sha256 = hashlib.sha256(raw).hexdigest()
+        repaired, removed = _strip_illegal_xml_chars(raw)
+        if removed:
+            log.warning(
+                "harvest repaired an illegal XML page",
+                extra={"event": "harvest_page_repaired", "extra_data": {
+                    "stage": "harvest",
+                    "page": self.page_number,
+                    "token": params.get("resumptionToken") or "-",
+                    "removed": ["U+%04X" % code for code in removed],
+                    "removed_count": len(removed),
+                    "bytes": len(raw),
+                }},
+            )
+            response.http_response._content = repaired
+        return response
+
+    def ListRecords(self, ignore_deleted: bool = False, **params):
+        """`Sickle.ListRecords`, but with this wrapper as the iterator's client.
+
+        The iterator is the thing that calls `harvest()` for every page, so it
+        must be handed the wrapper; building the iterator through the wrapped
+        client would leave the first page (fetched inside the iterator's
+        constructor) unrepaired.
+        """
+        params = dict(params)
+        params.update({"verb": "ListRecords"})
+        return self._client.iterator(self, params, ignore_deleted=ignore_deleted)
 
 
 def _default_records(endpoint: str, token: str | None = None) -> Iterable:
@@ -120,24 +223,17 @@ def _default_records(endpoint: str, token: str | None = None) -> Iterable:
     if token:
         params["resumptionToken"] = token
     # `ignore_deleted=False` (sickle's default) is what the first full harvest
-    # used: one page carries 39 headers flagged deleted that `is_valid_record`
-    # then drops. Switching it changes page contents, so it is never inferred at
-    # resume time — a resumed run must see the same stream the first one did.
-    return Sickle(
-        endpoint, timeout=settings.get().oai_request_timeout_seconds
-    ).ListRecords(**params)
-
-
-def _journal_unreadable(path: Path) -> bool:
-    """True when the journal is there but cannot be opened for reading."""
-    if not path.exists():
-        return False
-    try:
-        with path.open("r", encoding="utf-8"):
-            pass
-    except OSError:
-        return True
-    return False
+    # used. Stage 1 writes deleted records as tombstones instead of dropping
+    # them, so switching it would change the artifact's contents and is never
+    # inferred at resume time — a resumed run must see the same stream the
+    # first one did.
+    client = Sickle(endpoint, timeout=settings.get().oai_request_timeout_seconds)
+    if hasattr(client, "harvest") and hasattr(client, "iterator"):
+        # The wrapper needs the real client's `harvest` (to repair the body)
+        # and `iterator` (to build the page iterator around itself). A fake
+        # client substituted by a test has neither, so it is used as-is.
+        client = _RepairingClient(client)
+    return client.ListRecords(**params)
 
 
 def _resume_snapshot() -> dict | None:
@@ -150,7 +246,7 @@ def _resume_snapshot() -> dict | None:
     """
     paths = harvest_paths()
     try:
-        handle = paths["journal"].open("r", encoding="utf-8")
+        handle = pipeline_paths().harvested.open("r", encoding="utf-8")
     except OSError:
         return None
     records = 0
@@ -177,194 +273,6 @@ def _resume_snapshot() -> dict | None:
 
 
 _OAI_NS = "{http://www.openarchives.org/OAI/2.0/}"
-
-
-def _rebuild_journal_from_corpus(out: Path, journal: Path) -> tuple[int, int, bool]:
-    """Replace the journal with the corpus `documents.json` already holds.
-
-    Every corpus row is classified as kept or dropped before the journal is
-    replaced. If the corpus is unreadable, every previously readable journal
-    record is also attributed to `corpus_unreadable` rather than disappearing.
-    Returns `(records_written, records_dropped_from_old_journal, readable)`.
-    """
-    try:
-        items = json.loads(out.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        items = None
-    if not isinstance(items, list):
-        items = None
-    readable = items is not None
-    if items is None:
-        items = []
-
-    known: list[dict] = []
-    seen: set[str] = set()
-    dropped: dict[str, int] = {}
-    filter_progress = ProgressReporter(
-        "harvest", total=len(items), message="harvest journal filter progress"
-    )
-    filter_done = 0
-
-    def filter_snapshot() -> tuple[int, dict[str, object]]:
-        return filter_done, {
-            "kept": len(known),
-            "dropped": dropped.copy(),
-            "dropped_total": sum(dropped.values()),
-        }
-
-    for position, item in filter_progress.iterate(
-        enumerate(items, start=1), filter_snapshot
-    ):
-        if not isinstance(item, dict):
-            dropped["invalid_entry"] = dropped.get("invalid_entry", 0) + 1
-        else:
-            identifier = str(item.get("oai_identifier") or "").strip()
-            if not identifier:
-                dropped["missing_identifier"] = dropped.get("missing_identifier", 0) + 1
-            elif identifier in seen:
-                dropped["duplicate"] = dropped.get("duplicate", 0) + 1
-            else:
-                seen.add(identifier)
-                known.append(item)
-        filter_done = position
-        filter_progress.report(
-            position,
-            extra={
-                "kept": len(known),
-                "dropped": dropped.copy(),
-                "dropped_total": sum(dropped.values()),
-            },
-        )
-
-    lines = []
-    write_progress = ProgressReporter(
-        "harvest", total=len(known), message="harvest journal rebuild progress"
-    )
-    write_done = 0
-
-    def write_snapshot() -> tuple[int, dict[str, object]]:
-        return write_done, {"kept": write_done, "records_written": write_done}
-
-    for position, item in write_progress.iterate(
-        enumerate(known, start=1), write_snapshot
-    ):
-        payload = dict(item)
-        payload["_identifier"] = str(item["oai_identifier"]).strip()
-        lines.append(json.dumps(payload, ensure_ascii=False))
-        write_done = position
-        write_progress.report(
-            position, extra={"kept": position, "records_written": position}
-        )
-
-    previous_journal_stats: dict = {}
-    existing, _ = _read_journal(journal, stats=previous_journal_stats)
-    records_dropped_from_old_journal = len(existing)
-    _write(journal, "".join(line + chr(10) for line in lines))
-
-    if readable:
-        # The old journal is also a scanned input to this replacement. Count
-        # entries that no longer exist in the current corpus (withdrawn or
-        # otherwise excluded) instead of treating them as silently overwritten.
-        current_identifiers: set[str] = set()
-        current_id_progress = ProgressReporter(
-            "harvest", total=len(known),
-            message="harvest journal current identifier progress",
-        )
-        current_id_done = 0
-
-        def current_id_snapshot() -> tuple[int, dict[str, object]]:
-            return current_id_done, {"identifiers_indexed": current_id_done}
-
-        for position, item in current_id_progress.iterate(
-            enumerate(known, start=1), current_id_snapshot
-        ):
-            current_identifiers.add(
-                str(item.get("oai_identifier") or "").strip()
-            )
-            current_id_done = position
-            current_id_progress.report(
-                position, extra={"identifiers_indexed": position}
-            )
-        old_journal_dropped = dict(previous_journal_stats.get("dropped") or {})
-        old_journal_kept = 0
-        old_compare_progress = ProgressReporter(
-            "harvest", total=len(existing),
-            message="harvest journal replacement comparison progress",
-        )
-        old_compare_done = 0
-
-        def old_compare_snapshot() -> tuple[int, dict[str, object]]:
-            return old_compare_done, {
-                "kept": old_journal_kept,
-                "dropped": old_journal_dropped.copy(),
-                "dropped_total": sum(old_journal_dropped.values()),
-            }
-
-        for old_position, old_item in old_compare_progress.iterate(
-            enumerate(existing, start=1), old_compare_snapshot
-        ):
-            identifier = str(old_item.get("oai_identifier") or "").strip()
-            if not identifier:
-                old_journal_dropped["missing_identifier"] = (
-                    old_journal_dropped.get("missing_identifier", 0) + 1
-                )
-            elif identifier in current_identifiers:
-                old_journal_kept += 1
-            else:
-                old_journal_dropped["absent_from_corpus"] = (
-                    old_journal_dropped.get("absent_from_corpus", 0) + 1
-                )
-            old_compare_done = old_position
-            old_compare_progress.report(
-                old_compare_done,
-                extra={
-                    "kept": old_journal_kept,
-                    "dropped": old_journal_dropped.copy(),
-                    "dropped_total": sum(old_journal_dropped.values()),
-                },
-            )
-        log.info(
-            "harvest journal replacement complete",
-            extra={"event": "harvest_journal_replacement_completed", "extra_data": {
-                "stage": "harvest_journal_replacement",
-                "scanned": int(previous_journal_stats.get("scanned") or 0),
-                "kept": old_journal_kept,
-                "dropped": old_journal_dropped,
-                "dropped_total": sum(old_journal_dropped.values()),
-            }},
-        )
-        log.info(
-            "harvest journal rebuild complete",
-            extra={"event": "harvest_journal_rebuild_completed", "extra_data": {
-                "stage": "harvest_journal_rebuild",
-                "scanned": len(items),
-                "kept": len(known),
-                "dropped": dropped,
-                "dropped_total": sum(dropped.values()),
-                "source_readable": True,
-            }},
-        )
-    else:
-        # The corpus could not be read, so all valid rows from the old journal
-        # are discarded too. Combine them with any malformed/duplicate journal
-        # lines so the discarded journal's counts still reconcile exactly.
-        discarded = dict(previous_journal_stats.get("dropped") or {})
-        if existing:
-            discarded["corpus_unreadable"] = len(existing)
-        log.warning(
-            "harvest journal discarded, corpus unreadable",
-            extra={"event": "harvest_journal_discarded_unreadable", "extra_data": {
-                "stage": "harvest_journal_rebuild",
-                "reason": "oai_sync_pending.json",
-                "scanned": int(previous_journal_stats.get("scanned") or 0),
-                "kept": 0,
-                "dropped": discarded,
-                "dropped_total": sum(discarded.values()),
-                "source_readable": False,
-            }},
-        )
-
-    return len(known), records_dropped_from_old_journal if not readable else 0, readable
 
 
 def _page_cursor(stream) -> str | None:
@@ -402,118 +310,155 @@ def _page_record_count(stream) -> int | None:
     return len(xml.findall(f".//{_OAI_NS}record"))
 
 
+def _page_sha256(stream) -> str:
+    """sha256 of the raw bytes of the page the stream is currently yielding.
+
+    Empty for an injected iterable or the seed import, neither of which has an
+    HTTP response behind the record (plan §3, §7).
+    """
+    client = getattr(stream, "sickle", None)
+    return str(getattr(client, "last_page_sha256", "") or "")
+
+
+def _state_payload(
+    existing: dict | None,
+    *,
+    next_token: str | None,
+    written: int,
+    scanned: int,
+    dropped: dict[str, int],
+    target: int,
+    endpoint: str,
+) -> dict:
+    """Merge the resume fields into whatever the state already holds.
+
+    `from` and `from_granularity` belong to the sync stage; a harvest run must
+    not clear them, or the next `--sync` would lose its window.
+    """
+    payload = dict(existing or {})
+    payload.update({
+        "schema": STATE_SCHEMA,
+        "next_token": next_token,
+        "written": written,
+        "scanned": scanned,
+        "dropped": dict(dropped),
+        "target": target,
+        "endpoint": endpoint,
+        "updated_at": _utc_now(),
+    })
+    return payload
+
+
+def _merge_dropped(*counts: dict[str, int]) -> dict[str, int]:
+    merged: dict[str, int] = {}
+    for count in counts:
+        for reason, value in count.items():
+            merged[reason] = merged.get(reason, 0) + int(value)
+    return merged
+
+
 def harvest(
     target: int | None = None,
     endpoint: str | None = None,
-    output: str | Path | None = None,
     records: Iterable | None = None,
     progress_interval_seconds: int | None = None,
     fresh: bool = False,
     temp_dir: str | Path | None = None,
     stats: dict | None = None,
 ) -> list[dict]:
-    """Collect `target` valid records and write them as JSON.
+    """Fetch every record the endpoint yields and write `harvested.jsonl`.
 
-    The run is resumable. Every page is appended to `data/temp/harvest.jsonl`
-    and fsynced, then the cursor of the page just read is stored in
-    `data/temp/harvest_state.json`; an interrupted harvest therefore loses at
-    most the page in flight and the next run continues from that cursor instead
-    of re-fetching the corpus. Incremental sync compacts the journal to its
-    merged corpus so a later harvest cannot restore stale pre-sync records.
+    The run is resumable. Every page is written to `TEMP_DIR/harvested.jsonl`
+    through `_atomic_write` and fsynced, then the cursor of the page just read
+    is stored in `TEMP_DIR/harvest_state.json`; an interrupted harvest therefore
+    loses at most the page in flight and the next run continues from that cursor
+    instead of re-fetching the corpus.
 
-    A record that cannot be parsed is skipped and logged, not fatal: one bad
-    record must not throw away a stage that has already read 40,000 good ones.
-    `stats`, when given, is filled with `skipped` and `scanned` so the run
-    summary can report them.
+    No record is filtered: live and deleted records alike are written verbatim,
+    and the only drop reasons are `parse_error` (a record the parser could not
+    read) and `duplicate` (the same identifier yielded twice inside one run —
+    not a version decision, which is stage 3's job). `scanned == written +
+    dropped_total` always holds, and `stats`, when given, is filled with those
+    counters.
 
     `records` is injectable for tests. An injected iterable has no OAI response
-    behind it, so there is no cursor and no page boundary: everything is
-    flushed once at the end.
+    behind it, so there is no cursor, no page hash and no page boundary:
+    everything is flushed once at the end.
     """
     s = settings.get()
     target = target if target is not None else s.ingest_target
     endpoint = endpoint if endpoint is not None else s.oai_endpoint
-    output = output if output is not None else s.ingest_json_path
 
     if target < 1:
         raise ValueError(f"--target must be >= 1 (got {target})")
 
     progress_interval_s = max(0.1, float(progress_interval_seconds or s.progress_interval_seconds))
     paths = harvest_paths(temp_dir)
-    journal, state_path, out = paths["journal"], paths["state"], Path(output)
+    state_path = paths["state"]
+    journal_path = paths["journal"]
+    harvested_path = pipeline_paths(temp_dir).harvested
 
+    state: dict | None = None
     if fresh:
-        discarded, _ = _read_journal(journal) if journal.exists() else ([], set())
-        for path in (journal, state_path):
+        discarded, _ = (
+            _read_harvested(harvested_path)
+            if harvested_path.exists() else ([], {})
+        )
+        # `journal` and `harvested` now name the same file (both
+        # `harvested.jsonl`), so collect them into a set: `--fresh` unlinks each
+        # path once instead of deleting the artifact twice.
+        for path in {harvested_path, state_path, journal_path}:
             path.unlink(missing_ok=True)
         if discarded:
             log.info(
-                "harvest journal discarded",
-                extra={"event": "harvest_journal_discarded_reset", "extra_data": {
-                    "stage": "harvest_journal_reset",
+                "harvest artifact discarded",
+                extra={"event": "harvest_artifact_discarded", "extra_data": {
+                    "stage": "harvest_reset",
                     "scanned": len(discarded),
                     "kept": 0,
                     "dropped": {"fresh_reset": len(discarded)},
                     "dropped_total": len(discarded),
                 }},
             )
+        existing_records: list[dict] = []
+        read_summary: dict = {}
+    else:
+        if state_path.exists():
+            state = _load_harvest_state(state_path)
+            if not isinstance(state, dict):
+                raise ValueError(
+                    f"harvest state {state_path} cannot be read: it is not valid "
+                    "JSON. Re-run with --fresh harvest: that discards the journal, "
+                    "the state, and the corpus rebuilt from the new harvest alone."
+                )
+            if state.get("schema") != STATE_SCHEMA:
+                raise ValueError(
+                    f"harvest state {state_path} predates the harvested-v1 schema: "
+                    "its counters describe a filtered corpus this stage no longer "
+                    "writes, so it cannot be resumed. Re-run with --fresh harvest: "
+                    "that discards the journal, the state, and the corpus rebuilt "
+                    "from the new harvest alone."
+                )
+        existing_records, read_summary = _read_harvested(harvested_path)
 
-    if _journal_unreadable(journal):
-        raise ValueError(
-            f"harvest journal {journal} exists but cannot be read; refusing to resume "
-            "from a cursor whose records are unreadable. Fix its permissions, or re-run "
-            "with --fresh: that deletes harvest.jsonl and harvest_state.json and rebuilds "
-            "documents.json from the new harvest alone, capped at --target "
-            f"({target}); without a larger --target the result is a smaller corpus than "
-            "the one on disk."
-        )
-
-    # A sync that died between its journal rewrite and its documents.json write
-    # leaves the journal post-sync and the corpus pre-sync. Resuming from that
-    # journal would restore records the sync had just withdrawn, so the journal
-    # is rebuilt from the corpus instead. The cursor is kept: the corpus and the
-    # journal disagree only past the window sync already scanned, so re-fetching
-    # from the top would be wasted work.
-    if not fresh and sync_pending_path(temp_dir).exists():
-        _rebuild_journal_from_corpus(out, journal)
-
-    items, seen = _read_journal(journal)
-    state = _load_harvest_state(state_path) or {}
-    token = state.get("next_token") or None
-    scanned = int(state.get("scanned") or 0)
-    resumed_at = len(items)
-    # The journal is fsynced before the page cursor/state is advanced. If the
-    # process died in that small window, some kept records are already in the
-    # journal but are not included in the checkpoint's scanned/valid totals.
-    # Count those persisted records as kept work before the page is replayed;
-    # replayed copies will then be counted as duplicates, preserving
-    # scanned == kept + dropped across recovery.
-    checkpoint_valid = int(state.get("valid") or 0)
-    journal_ahead = max(0, resumed_at - checkpoint_valid)
-    scanned += journal_ahead
-    dropped: dict[str, int] = {
-        str(reason): int(count)
-        for reason, count in (state.get("dropped") or {}).items()
+    items: list[dict] = list(existing_records)
+    seen: set[str] = {
+        str(record.get("oai_identifier") or "")
+        for record in items
+        if record.get("oai_identifier")
     }
-    # Checkpoint counters are the authority for how many records should have
-    # been dropped before the journal-ahead window. Preserve reason detail only
-    # when it reconciles; otherwise report the difference as unclassified.
-    expected_dropped = max(0, scanned - resumed_at)
-    recorded_dropped = sum(dropped.values())
-    if recorded_dropped != expected_dropped:
-        if dropped:
-            log.warning(
-                "harvest resume drop accounting reconciled",
-                extra={"event": "harvest_resume_accounting_reconciled", "extra_data": {
-                    "expected_dropped": expected_dropped,
-                    "recorded_dropped": recorded_dropped,
-                }},
-            )
-        dropped = (
-            {"previously_unclassified": expected_dropped}
-            if expected_dropped else {}
-        )
+    next_index = 0 if fresh else int(read_summary.get("max_receipt_index", -1)) + 1
+    # `dropped` is this run's accounting carried across resumes; the reader's
+    # own malformed-line counts are derived from the file every run, so they are
+    # merged for reporting but never stored back into the state.
+    dropped: dict[str, int] = dict(state.get("dropped") or {}) if state else {}
+    read_dropped = dict(read_summary.get("dropped") or {})
+    reported_dropped = _merge_dropped(dropped, read_dropped)
+    scanned = len(items) + sum(reported_dropped.values())
+    resumed_at = len(items)
     skipped = int(dropped.get("parse_error") or 0)
+    token = state.get("next_token") if state else None
+
     progress = ProgressReporter(
         "harvest", total=None, interval_s=progress_interval_s,
         start_done=scanned, message="harvest progress",
@@ -522,13 +467,38 @@ def harvest(
     def progress_snapshot() -> tuple[int, dict[str, object]]:
         return scanned, {
             "kept": len(items),
-            "dropped": dropped.copy(),
-            "dropped_total": sum(dropped.values()),
+            "dropped": _merge_dropped(dropped, read_dropped),
+            "dropped_total": sum(_merge_dropped(dropped, read_dropped).values()),
         }
 
     def report_progress() -> None:
         done, extra = progress_snapshot()
         progress.report(done, extra=extra)
+
+    def finish(**extra_counts: object) -> list[dict]:
+        merged_dropped = _merge_dropped(dropped, read_dropped)
+        log.info(
+            "harvest complete",
+            extra={"event": "harvest_completed", "extra_data": {
+                "valid": len(items),
+                "scanned": scanned,
+                "kept": len(items),
+                "dropped": merged_dropped,
+                "dropped_total": sum(merged_dropped.values()),
+                "skipped": skipped,
+                "resumed_from": resumed_at,
+                "out": harvested_path,
+                **extra_counts,
+            }},
+        )
+        if stats is not None:
+            stats.update({
+                "scanned": scanned, "kept": len(items),
+                "dropped": merged_dropped.copy(),
+                "dropped_total": sum(merged_dropped.values()),
+                "skipped": skipped,
+            })
+        return items
 
     if resumed_at:
         log.info(
@@ -541,32 +511,12 @@ def harvest(
             }},
         )
 
-    if len(items) >= target:
-        # The journal may predate OAI identity fields in documents.json. Always
-        # refresh the output from the journal, even when the target is already met.
-        _write(out, json.dumps(items, ensure_ascii=False, indent=2))
-        log.info(
-            "harvest complete",
-            extra={"event": "harvest_completed", "extra_data": {
-                "valid": len(items),
-                "scanned": scanned,
-                "kept": len(items),
-                "dropped": dropped,
-                "dropped_total": sum(dropped.values()),
-                "skipped": skipped,
-                "resumed_from": resumed_at,
-                "out": out,
-            }},
-        )
-        if stats is not None:
-            stats.update({
-                "scanned": scanned, "kept": len(items),
-                "dropped": dropped.copy(), "dropped_total": sum(dropped.values()),
-                "skipped": skipped,
-            })
-        return items
+    if resumed_at >= target:
+        # The artifact already holds at least the requested records, so a top-up
+        # request would fetch one extra record for nothing.
+        return finish()
 
-    journal.parent.mkdir(parents=True, exist_ok=True)
+    harvested_path.parent.mkdir(parents=True, exist_ok=True)
     if records is not None:
         stream = records
     else:
@@ -580,42 +530,57 @@ def harvest(
     # The harvester walks one page at a time so a page can be committed before
     # the next request. With an injected iterable there is no page boundary to
     # commit at, which is why `records` is only used by tests.
-    page: list[tuple[str, dict]] = []
+    page: list[dict] = []
 
-    def commit_page(scanned_so_far: int) -> None:
-        """Append the buffered page, fsync it, then move the cursor."""
+    def commit_page(scanned_so_far: int, cursor: str | None) -> None:
+        """Write the artifact, fsync it, then move the cursor to `cursor`.
+
+        Artifact first: a crash between the two writes leaves the file ahead of
+        the checkpoint, and the replayed page is deduplicated by identifier.
+        The opposite order would skip records permanently. `cursor` is captured
+        while the page that produced the buffered records was still the current
+        response, so it can never name a later page.
+        """
         if not page:
             return
-        # Journal first: if the process dies between the two writes the next run
-        # refetches this page and dedups it, which is recoverable. The opposite
-        # order would skip records permanently.
-        with journal.open("a", encoding="utf-8") as handle:
-            for identifier, item in page:
-                payload = dict(item)
-                payload["_identifier"] = identifier
-                handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+        _write(harvested_path, _harvested_lines(items))
         page.clear()
-        _write(out, json.dumps(items, ensure_ascii=False, indent=2))
         _write(
             state_path,
             json.dumps(
-                {
-                    "next_token": _page_cursor(stream),
-                    "valid": len(items),
-                    "scanned": scanned_so_far,
-                    "dropped": dropped.copy(),
-                    "target": target,
-                    "endpoint": endpoint,
-                    "updated_at": _utc_now(),
-                },
+                _state_payload(
+                    state,
+                    next_token=cursor,
+                    written=len(items),
+                    scanned=scanned_so_far,
+                    dropped=dropped,
+                    target=target,
+                    endpoint=endpoint,
+                ),
                 indent=2,
             )
             + "\n",
         )
 
     iterator = progress.iterate(stream, progress_snapshot)
+    current_cursor: str | None = None
+    page_remaining: int | None = None
+
+    def page_consumed() -> None:
+        """Count one record off the current page and commit when it is drained.
+
+        Every record the response contains counts, including the ones skipped
+        as parse errors or duplicates: the cursor may only advance once the
+        whole page has been accounted for, or a resume would skip the rest.
+        """
+        nonlocal page_remaining
+        if page_remaining is None:
+            return
+        page_remaining -= 1
+        if page_remaining <= 0:
+            commit_page(scanned, current_cursor)
+            page_remaining = None
+
     try:
         while True:
             try:
@@ -627,52 +592,37 @@ def harvest(
                 log.info("harvest reached the end of the list", extra={"event": "harvest_end_of_list"})
                 break
 
+            records_in_page = _page_record_count(stream)
+            if records_in_page is not None:
+                cursor = _page_cursor(stream)
+                if page_remaining is not None and cursor != current_cursor:
+                    # The iterator fetched the next response before yielding
+                    # this record, so the buffer belongs to the page named by
+                    # the previous cursor.
+                    commit_page(scanned, current_cursor)
+                current_cursor = cursor
+                page_remaining = records_in_page
+
             scanned += 1
             header = getattr(record, "header", None)
-            identifier = str(getattr(header, "identifier", "") or "")
+            identifier = str(getattr(header, "identifier", "") or "").strip()
             datestamp = str(getattr(header, "datestamp", "") or "")
+            sets = [str(value) for value in (getattr(header, "setSpecs", None) or [])]
+            deleted = bool(getattr(record, "deleted", False))
 
+            # One bad record must not throw away a stage that has already read
+            # 40,000 good ones. The cursor is page-granular, so the warning
+            # carries the identifier: it will not be fetched again.
             try:
-                metadata = record.metadata
-            except AttributeError:
-                # a deleted record carries no metadata: not an error
-                dropped["deleted"] = dropped.get("deleted", 0) + 1
-                report_progress()
-                continue
-            except Exception as error:  # noqa: BLE001 - malformed record payload
-                # A metadata accessor that raises counts as one parse-error
-                # drop, so `scanned == kept + dropped_total` still holds; the
-                # warning carries the identifier because the cursor is
-                # page-granular and this record will not be fetched again.
-                skipped += 1
-                dropped["parse_error"] = dropped.get("parse_error", 0) + 1
-                log.warning(
-                    "harvest skipped record",
-                    extra={"event": "harvest_record_metadata_parse_failed", "extra_data": {
-                        "id": identifier or "-",
-                        "reason": "metadata: {}: {}".format(type(error).__name__, error),
-                    }},
-                )
-                report_progress()
-                continue
-
-            # Both the filter and the mapping read fields that a broken record
-            # can leave malformed (a non-list <dc:creator>, a value that is not
-            # a string), so both are guarded: one bad record must not abort a
-            # 48k-record harvest. Skipping is safe because the cursor is
-            # page-granular, so the record will not be fetched again; the
-            # warning is the only trace, which is why it carries the identifier.
-            try:
-                if not is_valid_record(metadata):
-                    dropped["unsuitable"] = dropped.get("unsuitable", 0) + 1
-                    report_progress()
-                    continue
-                identifier = identifier.strip()
-                item = record_to_item(
-                    metadata,
-                    oai_identifier=identifier,
-                    oai_datestamp=datestamp,
-                )
+                if deleted:
+                    dc: dict = {}
+                else:
+                    metadata = record.metadata
+                    if not isinstance(metadata, dict):
+                        raise TypeError(
+                            f"metadata is {type(metadata).__name__}, not a mapping"
+                        )
+                    dc = _dublin_core(metadata)
             except Exception as error:  # noqa: BLE001 - one bad record is not fatal
                 skipped += 1
                 dropped["parse_error"] = dropped.get("parse_error", 0) + 1
@@ -684,62 +634,43 @@ def harvest(
                     }},
                 )
                 report_progress()
+                page_consumed()
                 continue
 
-            # The index uses the OAI identifier when present and the document
-            # URL otherwise. Reject records without either identity here so
-            # harvest counts only records that can actually be indexed.
-            effective_identity = identifier or (
-                "url:" + str(item.get("url") or "").strip()
-                if str(item.get("url") or "").strip() else ""
-            )
-            if not effective_identity:
-                dropped["missing_identity"] = dropped.get("missing_identity", 0) + 1
-                report_progress()
-                continue
-
-            if effective_identity in seen:
+            # Per-run dedup only: a repeated identifier inside this stream is
+            # the same fetch, not a new version. Across runs every occurrence is
+            # kept and stage 3 resolves versions by `receipt_index` (§5a).
+            if identifier and identifier in seen:
                 dropped["duplicate"] = dropped.get("duplicate", 0) + 1
                 report_progress()
+                page_consumed()
                 continue
+            if identifier:
+                seen.add(identifier)
 
-            seen.add(effective_identity)
-            items.append(item)
-            page.append((effective_identity, items[-1]))
+            items.append(_harvested_record(
+                oai_identifier=identifier,
+                oai_datestamp=datestamp,
+                deleted=deleted,
+                sets=sets,
+                receipt_index=next_index,
+                page_sha256=_page_sha256(stream),
+                dc=dc,
+            ))
+            next_index += 1
+            page.append(items[-1])
             report_progress()
+            page_consumed()
             if len(items) >= target:
                 break
-            # Commit when the response that produced the buffered records has
-            # been fully consumed. `_page_record_count` is None for an injected
-            # iterable, so tests fall through to the single flush in `finally`.
-            records_in_page = _page_record_count(stream)
-            if records_in_page is not None and len(page) >= records_in_page:
-                commit_page(scanned)
     finally:
         try:
-            commit_page(scanned)
+            commit_page(scanned, current_cursor)
         finally:
             iterator.close()
 
-    _write(out, json.dumps(items, ensure_ascii=False, indent=2))
-
-    log.info(
-        "harvest complete",
-        extra={"event": "harvest_completed", "extra_data": {
-            "valid": len(items),
-            "scanned": scanned,
-            "kept": len(items),
-            "dropped": dropped,
-            "dropped_total": sum(dropped.values()),
-            "skipped": skipped,
-            "resumed_from": resumed_at,
-            "out": out,
-        }},
-    )
-    if stats is not None:
-        stats.update({
-            "scanned": scanned, "kept": len(items),
-            "dropped": dropped.copy(), "dropped_total": sum(dropped.values()),
-            "skipped": skipped,
-        })
-    return items
+    # `commit_page` already persisted the artifact and the cursor for the last
+    # page (either at the drain or in the `finally` above), so there is nothing
+    # left to write here. A second write would repeat the same page's cursor and
+    # double-count the boundary.
+    return finish()

@@ -2,13 +2,20 @@ import json
 
 
 class FakeRecord:
-    def __init__(self, metadata, identifier=None, datestamp=None):
+    def __init__(
+        self, metadata, identifier=None, datestamp=None, deleted=False, sets=None
+    ):
         self.metadata = metadata
-        if identifier is not None or datestamp is not None:
+        self.deleted = deleted
+        if identifier is not None or datestamp is not None or sets is not None:
             self.header = type(
                 "Header",
                 (),
-                {"identifier": identifier, "datestamp": datestamp},
+                {
+                    "identifier": identifier,
+                    "datestamp": datestamp,
+                    "setSpecs": list(sets or []),
+                },
             )()
 
 
