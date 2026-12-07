@@ -1,0 +1,67 @@
+{
+  "note": "Relevance labels are not yet assigned. Top-k before/after comparison is the available evidence until they are.",
+  "labelled_by": null,
+  "labelled_at_utc": null,
+  "queries": [
+    {
+      "id": "q01",
+      "query": "analisis kualitas air sungai",
+      "relevant": []
+    },
+    {
+      "id": "q02",
+      "query": "sistem informasi berbasis web",
+      "relevant": []
+    },
+    {
+      "id": "q03",
+      "query": "pengaruh harga terhadap keputusan pembelian",
+      "relevant": []
+    },
+    {
+      "id": "q04",
+      "query": "pengembangan media pembelajaran interaktif",
+      "relevant": []
+    },
+    {
+      "id": "q05",
+      "query": "analisis pengaruh kualitas pelayanan terhadap kepuasan pelanggan",
+      "relevant": []
+    },
+    {
+      "id": "q06",
+      "query": "sistem pendukung keputusan menggunakan metode topsis",
+      "relevant": []
+    },
+    {
+      "id": "q07",
+      "query": "evaluasi kinerja pegawai",
+      "relevant": []
+    },
+    {
+      "id": "q08",
+      "query": "pengendalian kualitas produk cacat",
+      "relevant": []
+    },
+    {
+      "id": "q09",
+      "query": "perancangan alat pengering",
+      "relevant": []
+    },
+    {
+      "id": "q10",
+      "query": "strategi pemasaran produk",
+      "relevant": []
+    },
+    {
+      "id": "q11",
+      "query": "analisis laporan keuangan",
+      "relevant": []
+    },
+    {
+      "id": "q12",
+      "query": "sistem monitoring berbasis mikrokontroler",
+      "relevant": []
+    }
+  ]
+}

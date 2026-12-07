@@ -1,0 +1,1751 @@
+{
+  "captured_at_utc": "2026-12-07T03:06:54+00:00",
+  "corpus_hash": "57dfdc7f99886acab3383ee2b157faa3ba3345dc632a81d22cde97e4c4861df3",
+  "documents": 48063,
+  "embedding_model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+  "n_results": 20,
+  "min_similarity": 0.0,
+  "pipeline": "stable-id index (record_<sha256>), id_scheme oai-sha256-v1, pre-four-stage-refactor, collection undip_research_search",
+  "queries": [
+    {
+      "query": "analisis kualitas air sungai",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.786736,
+          "oai_identifier": "oai:eprints2.undip.ac.id:5954",
+          "url": "https://eprints2.undip.ac.id/id/eprint/5954/1/1.%20COVER%20-%20ABSTRAK.pdf",
+          "judul": "PERAN SERTA MASYARAKAT DALAM PENGELOLAAN KUALITAS SUMBER DAYA AIR DI KABUPATEN PATI : STUDI KASUS SUNGAI SANI"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.78658,
+          "oai_identifier": "oai:eprints2.undip.ac.id:46778",
+          "url": "https://eprints2.undip.ac.id/id/eprint/46778/1/Azahra%20Jea%20Naila%2025dsa658%20FULL.pdf",
+          "judul": "ANALISIS STATUS MUTU AIR BERDASARKAN WATER \r\nQUALITY INDEX DI SUNGAI BERINGIN, KOTA SEMARANG  (25dsa658)"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.782931,
+          "oai_identifier": "oai:eprints2.undip.ac.id:31760",
+          "url": "https://eprints2.undip.ac.id/id/eprint/31760/1/Cover%20Inayati-1.pdf",
+          "judul": "TATA KELOLA PELAKSANAAN KEGIATAN PEMANTAUAN KUALITAS AIR SUNGAI DI KABUPATEN PEMALANG"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.777438,
+          "oai_identifier": "oai:eprints2.undip.ac.id:40649",
+          "url": "https://eprints2.undip.ac.id/id/eprint/40649/1/1.%20COVER.pdf",
+          "judul": "Kualitas Air Berdasarkan Struktur Komunitas Fitoplankton, Produktivitas Primer dan Klorofil-a di Sungai Diwak Bergas Kabupaten Semarang"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.762595,
+          "oai_identifier": "oai:eprints2.undip.ac.id:11391",
+          "url": "https://eprints2.undip.ac.id/id/eprint/11391/1/Cover%20Fadila%20Rizky%20Amalia%2022m250.pdf",
+          "judul": "ANALISIS BEBAN PENCEMARAN DAN INDEKS KUALITAS\r\nAIR DI SUNGAI TUNTANG DESA DELIK KECAMATAN\r\nTUNTANG KABUPATEN SEMARANG(22m250)"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.762438,
+          "oai_identifier": "oai:eprints2.undip.ac.id:44638",
+          "url": "https://eprints2.undip.ac.id/id/eprint/44638/1/Alifah%20Khairani%20Zulaikha%2025dsa320%20FULL.pdf",
+          "judul": "ANALISIS STATUS MUTU AIR DENGAN METODE \r\nNATIONAL SANITATION FOUNDATION WATER  \r\nQUALITY INDEX DI SUNGAI PREMULUNG,  \r\nKECAMATAN LAWEYAN, SURAKARTA (25dsa320)"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.756858,
+          "oai_identifier": "oai:eprints2.undip.ac.id:57112",
+          "url": "https://eprints2.undip.ac.id/id/eprint/57112/1/DEVI%20OCTAVIA%2026dsa236.pdf",
+          "judul": "ANALISIS STATUS MUTU AIR DAN DAYA TAMPUNG \r\nBEBAN PENCEMARAN SUNGAI BANGER \r\nKOTA PEKALONGAN (26dsa236)"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.750454,
+          "oai_identifier": "oai:eprints2.undip.ac.id:57093",
+          "url": "https://eprints2.undip.ac.id/id/eprint/57093/1/Yusrina%20RA%2026dsa232.pdf",
+          "judul": "ANALISIS STATUS MUTU AIR BERDASARKAN METODE \r\nWATER QUALITY INDEX (WQI-NSF DAN WQI-CCME) DI \r\nSUNGAI KARANGGENENG, REMBANG (26dsa232)"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.746223,
+          "oai_identifier": "oai:eprints2.undip.ac.id:47189",
+          "url": "https://eprints2.undip.ac.id/id/eprint/47189/1/Fricilia%20Rabbiana%20Widiantoro%2025dsa725%20FULL.pdf",
+          "judul": "ANALISIS KESUBURAN PERAIRAN BERDASARKAN \r\nKELIMPAHAN FITOPLANKTON DI SUNGAI JABUNGAN, \r\nBANYUMANIK, SEMARANG (25dsa725)"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.739281,
+          "oai_identifier": "oai:eprints2.undip.ac.id:45477",
+          "url": "https://eprints2.undip.ac.id/id/eprint/45477/1/01.Cover.pdf",
+          "judul": "Rancang Bangun Sistem Pemantauan pH Dan Kekeruhan Disungai Banjir Kanal Barat"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.738892,
+          "oai_identifier": "oai:eprints2.undip.ac.id:20261",
+          "url": "https://eprints2.undip.ac.id/id/eprint/20261/1/M.%20Nursarif%2023sda280.pdf",
+          "judul": "PENENTUAN KUALITAS AIR SUNGAI PUCANG GADING DENGAN METODE NATIONAL SANITATION FOUNDATION – WATER QUALITY INDEX (NSF-WQI) (23dsa280)"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.735747,
+          "oai_identifier": "oai:eprints2.undip.ac.id:60736",
+          "url": "https://eprints2.undip.ac.id/id/eprint/60736/1/Faqilliansi%20Haikal%2024dsa779%20FULL.pdf",
+          "judul": "ANALISIS KESUBURAN PERAIRAN DENGAN \r\nMENGGUNAKAN METODE Trophic Index (TRIX) DI WADUK \r\nJATIBARANG, SEMARANG (24dsa779)"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.730802,
+          "oai_identifier": "oai:eprints2.undip.ac.id:11186",
+          "url": "https://eprints2.undip.ac.id/id/eprint/11186/1/Cover%20ADELIA%20AGUNG%20PURNAMI%2022m554.pdf",
+          "judul": "PENILAIAN KUALITAS AIR SUNGAI SAMIN\r\nKABUPATEN SUKOHARJO BERDASARKAN KANDUNGAN \r\nLOGAM BERAT Cr, Cu DAN Pb SEDIMEN(22m554)"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.730112,
+          "oai_identifier": "oai:eprints2.undip.ac.id:61082",
+          "url": "https://eprints2.undip.ac.id/id/eprint/61082/1/Naufal%20Farhan%20Kamil%2023dsa509%20FULL.pdf",
+          "judul": "PENENTUAN BEBAN PENCEMARAN DAN STATUS MUTU \r\nAIR DENGAN METODE INDEKS PENCEMARAN DI SUNGAI \r\nSILANDAK, KOTA SEMARANG, JAWA TENGAH (23dsa509)"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.726353,
+          "oai_identifier": "oai:eprints2.undip.ac.id:61148",
+          "url": "https://eprints2.undip.ac.id/id/eprint/61148/1/Silviana%20Dian%20Rahmawati%2023dsa527%20FULL.pdf",
+          "judul": "PROFIL KUALITAS AIR DAN STATUS KESUBURAN DI \r\nWADUK JATIBARANG (23dsa527)"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.723876,
+          "oai_identifier": "oai:eprints2.undip.ac.id:23284",
+          "url": "https://eprints2.undip.ac.id/id/eprint/23284/1/REPO%20ALIFIA%20EDIT.pdf",
+          "judul": "ANALISIS KUALITAS AIR SUNGAI PANGGANG AKIBAT LIMBAH CAIR INDUSTRI TAHU DI DESA SOMOPURO, KECAMATAN JOGONALAN KABUPATEN KLATEN"
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.717544,
+          "oai_identifier": "oai:eprints2.undip.ac.id:46998",
+          "url": "https://eprints2.undip.ac.id/id/eprint/46998/1/Shafa%20Fauziyya%20Putri%2025dos716%20FULL.pdf",
+          "judul": "STUDI KANDUNGAN DAN SEBARAN KLOROFIL-A SERTA \r\nOKSIGEN TERLARUT SEBAGAI INDIKATOR KESUBURAN  \r\nDI PERAIRAN PEKALONGAN (25dos716)"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.712717,
+          "oai_identifier": "oai:eprints2.undip.ac.id:5992",
+          "url": "https://eprints2.undip.ac.id/id/eprint/5992/1/Cover-abstrak.pdf",
+          "judul": "DAYA TAMPUNG BEBAN PENCEMARAN SEBAGAI DASAR PENGELOLAAN LINGKUNGAN SUNGAI CIUJUNG, PROVINSI BANTEN"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.709604,
+          "oai_identifier": "oai:eprints2.undip.ac.id:44986",
+          "url": "https://eprints2.undip.ac.id/id/eprint/44986/1/Vindy%20Inaya%2025dos413%20FULL.pdf",
+          "judul": "KORELASI NITRAT DAN FOSFAT TERHADAP \r\nKANDUNGAN KLOROFIL-A DI MUARA SUNGAI BANJIR \r\nKANAL TIMUR SEMARANG (25dos413)"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.698366,
+          "oai_identifier": "oai:eprints2.undip.ac.id:61773",
+          "url": "https://eprints2.undip.ac.id/id/eprint/61773/1/Adzkia%20Fara%20Ananda%2023dos615%20FULL.pdf",
+          "judul": "STUDI KONSENTRASI KLOROFIL-A \r\nSEBAGAI INDIKATOR KESUBURAN PERAIRAN \r\nDI MUARA SUNGAI SENGKARANG, PEKALONGAN \r\nPADA MUSIM TIMUR (23dos615)"
+        }
+      ]
+    },
+    {
+      "query": "sistem informasi berbasis web",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.762877,
+          "oai_identifier": "oai:eprints2.undip.ac.id:44604",
+          "url": "https://eprints2.undip.ac.id/id/eprint/44604/1/Laporan%20Tugas%20Akhir_M.Yoga%20Ainur%20Rofiq_21120120120005-1-14.pdf",
+          "judul": "RANCANG BANGUN SISTEM INFORMASI BIMBINGAN BELAJAR \r\nSAVAANA BAGIAN KEPENGURUSAN GURU DAN MURID \r\nMENGGUNAKAN KERANGKA KERJA LARAVEL"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.73965,
+          "oai_identifier": "oai:eprints2.undip.ac.id:61666",
+          "url": "https://eprints2.undip.ac.id/id/eprint/61666/1/Ta_Erin%20Moza%20Ikhwan%20%28080%29.pdf",
+          "judul": "PEMANFAATAN WEBSITE SELARAS SEBAGAI MEDIA INFORMASI LAYANAN ARSIP STATIS DI DINAS ARSIP DAN PERPUSTAKAAN KOTA SEMARANG"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.715642,
+          "oai_identifier": "oai:eprints2.undip.ac.id:56729",
+          "url": "https://eprints2.undip.ac.id/id/eprint/56729/1/WAHYU%20RAMADHANI.pdf",
+          "judul": "SISTEM MANAJEMEN STOK DAN PENJUALAN \r\nTOKO SEPATU BY SOVAN BERBASIS WEBSITE"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.703949,
+          "oai_identifier": "oai:eprints2.undip.ac.id:12135",
+          "url": "https://eprints2.undip.ac.id/id/eprint/12135/1/JUDUL.pdf",
+          "judul": "PENGEMBANGAN SISTEM INFORMASI KATALOG PADA CV KARYA GRAHA AGUNG DI MEDAN BERBASIS WEB"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.694779,
+          "oai_identifier": "oai:eprints2.undip.ac.id:59142",
+          "url": "https://eprints2.undip.ac.id/id/eprint/59142/1/File%20Artikel%20%28halaman%20depan%20sampai%20lampiran%29%20%282%29.pdf",
+          "judul": "ANALISIS DESAIN USER INTERFACE PADA SITUS WEB PERPUSTAKAAN UNIVERSITAS SEMARANG"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.675035,
+          "oai_identifier": "oai:eprints2.undip.ac.id:59099",
+          "url": "https://eprints2.undip.ac.id/id/eprint/59099/1/1.ARTIKEL_AULIA%20RIZKY%20PUSPITASARI.pdf",
+          "judul": "PENGALAMAN INFORMASI PENGGUNA MEDIA SOSIAL X SEBAGAI SUMBER INFORMASI HIDUP SEHAT: STUDI PEMANFAATAN AUTOBASE @DIETHINGY"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.670783,
+          "oai_identifier": "oai:eprints2.undip.ac.id:14763",
+          "url": "https://eprints2.undip.ac.id/id/eprint/14763/1/INHUM_S_MUHAMAD%20ADIB%20MUKTI%20NASRUDIN.pdf",
+          "judul": "PERANCANGAN WEBSITE (SITEBU) SEBAGAI\r\nSARANA TEMU BALIK KATALOG ARSIP LAPORAN\r\nPENELITIAN DAN PENGABDIAN MASYARAKAT DI\r\nUNIT KEARSIPAN PADA LEMBAGA LAYANAN\r\nPENDIDIKAN TINGGI WILAYAH VI PROVINSI JAWA\r\nTENGAH"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.664068,
+          "oai_identifier": "oai:eprints2.undip.ac.id:53899",
+          "url": "https://eprints2.undip.ac.id/id/eprint/53899/1/File%201%20-%20Maria%20Ulva%20Ramadhani.pdf",
+          "judul": "Aplikasi Rantai Markov pada Mesin Pencari Google"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.660622,
+          "oai_identifier": "oai:eprints2.undip.ac.id:12484",
+          "url": "https://eprints2.undip.ac.id/id/eprint/12484/1/JUDUL.pdf",
+          "judul": "IMPLEMENTASI PENYEIMBANG BEBAN PADA SISTEM CLUSTER\r\nSERVER YANG MENDUKUNG JAMINAN KETERSEDIAAN LAYANAN\r\nTINGGI"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.654849,
+          "oai_identifier": "oai:eprints2.undip.ac.id:15828",
+          "url": "https://eprints2.undip.ac.id/id/eprint/15828/1/S_Yudhi%20Noor%20Muhammad.pdf",
+          "judul": "RANCANG BANGUN WEBSITE TEMU BALIK SURAT KABAR DENGAN\r\nMENGGUNAKAN PHP MYSQL PADA DEPO ARSIP SUARA MERDEKA\r\nSEMARANG"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.654405,
+          "oai_identifier": "oai:eprints2.undip.ac.id:12701",
+          "url": "https://eprints2.undip.ac.id/id/eprint/12701/1/S_Silvi%20Sitaviana.pdf",
+          "judul": "PENGGUNAAN WEBSITE APPSHEET SEBAGAI TEMU \r\nBALIK ARSIP INAKTIF FOTO DI DINAS PERPUSTAKAAN \r\nDAN KEARSIPAN KABUPATEN PONOROGO\r\nKONSENTRASI: KEARSIPAN"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.651093,
+          "oai_identifier": "oai:eprints2.undip.ac.id:20153",
+          "url": "https://eprints2.undip.ac.id/id/eprint/20153/1/TA_Humas_Febriyan%20Dwi%20Munadhir.docx",
+          "judul": "PENGELOLAAN SURAT MENYURAT DENGAN APLIKASI ”E-SURAT” DI KANTOR KECAMATAN TEMBALANG"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.650292,
+          "oai_identifier": "oai:eprints2.undip.ac.id:46083",
+          "url": "https://eprints2.undip.ac.id/id/eprint/46083/1/Judul.pdf",
+          "judul": "PENGEMBANGAN BACK-END SISTEM INFORMASI \r\nPEMESANAN TIKET PESAWAT ONLINE WIKA TOURS AND \r\nTRAVEL MENGGUNAKAN METODE WEB SCRAPING"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.64981,
+          "oai_identifier": "oai:eprints2.undip.ac.id:45710",
+          "url": "https://eprints2.undip.ac.id/id/eprint/45710/1/Laporan%20TA%20-%20Muhammad%20Noor%20Ibrahim-1-17.pdf",
+          "judul": "PENGEMBANGAN WEBSITE DAN REST API SISTEM INFORMASI \r\nPEMANTAUAN STOK BARANG PT SURYA MEDIKA PERKASA \r\nDENGAN FRAMEWORK LARAVEL"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.64974,
+          "oai_identifier": "oai:eprints2.undip.ac.id:29201",
+          "url": "https://eprints2.undip.ac.id/id/eprint/29201/1/S_SAMUEL%20NOVIANTO.pdf",
+          "judul": "PEMBUATAN WEBSITE MENGGUNAKAN PHPRAD SEBAGAI MEDIA\r\nTEMU BALIK ARSIP VITAL ELEKTRONIK PADA BAGIAN UMUM DI\r\nPT EBEN HAEZER LOGAM"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.645107,
+          "oai_identifier": "oai:eprints2.undip.ac.id:33872",
+          "url": "https://eprints2.undip.ac.id/id/eprint/33872/1/COVER.pdf",
+          "judul": "PEMBUATAN DAN AKTIVASI WEB PAGE DATABASE DALAM\r\nMENYEDIAKAN RUANG KOMUNIKASI ANTAR STAKEHOLDER\r\nDEWAN KESENIAN SEMARANG SEBAGAI PRODUCTION/LOGISTIC,\r\nPIC WEB PAGE, SPONSORSHIP MANAGER, DAN VOLUNTEER\r\nCOORDINATOR"
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.639872,
+          "oai_identifier": "oai:eprints2.undip.ac.id:40433",
+          "url": "https://eprints2.undip.ac.id/id/eprint/40433/1/SKRIPSI_HANIFAH%20KHOIRUNNISSA_13010119130064%20%281%29.pdf",
+          "judul": "WEB SERIES “MULIH” SEBAGAI MEDIA PROMOSI BRAND DAIHATSU (KAJIAN SEMIOTIKA)"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.639018,
+          "oai_identifier": "oai:eprints2.undip.ac.id:14580",
+          "url": "https://eprints2.undip.ac.id/id/eprint/14580/1/COVER.pdf",
+          "judul": "EFEKTIVITAS SISTEM INFORMASI MANAJEMEN SI D’nOK (SISTEM \r\nINFORMASI DOKUMEN ONLINE KEPENDUDUKAN) DALAM \r\nPELAYANAN AKTA KELAHIRAN DI DISDUKCAPIL KOTA \r\nSEMARANG"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.637979,
+          "oai_identifier": "oai:eprints2.undip.ac.id:62656",
+          "url": "https://eprints2.undip.ac.id/id/eprint/62656/1/FELIX%20JUNHAN_14010122140128_COVER.pdf",
+          "judul": "PERSEPSI PENGGUNA TERHADAP EFEKTIVITAS WEBSITE\r\nBEKASIKOTA.GO.ID SEBAGAI MEDIA INFORMASI DAN\r\nPELAYANAN PUBLIK DI PEMERINTAH KOTA BEKASI"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.63784,
+          "oai_identifier": "oai:eprints2.undip.ac.id:50175",
+          "url": "https://eprints2.undip.ac.id/id/eprint/50175/1/1.%20HALAMAN%20JUDUL.pdf",
+          "judul": "Pengembangan Sistem Informasi Pengajuan Cuti dan Rekap Presensi Pegawai Berbasis Web Menggunakan Metode Scrum (Studi Kasus di PT. Nusantara Global Inovasi)"
+        }
+      ]
+    },
+    {
+      "query": "pengaruh harga terhadap keputusan pembelian",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.730584,
+          "oai_identifier": "oai:eprints2.undip.ac.id:41919",
+          "url": "https://eprints2.undip.ac.id/id/eprint/41919/1/1.%20S%20-%20Cover%20-%2012010122120063.pdf",
+          "judul": "EFEKTIVITAS ODD PRICING: DAMPAK PENETAPAN HARGA TERHADAP PREFERENSI HARGA"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.710845,
+          "oai_identifier": "oai:eprints2.undip.ac.id:22385",
+          "url": "https://eprints2.undip.ac.id/id/eprint/22385/1/Muhammad%20Abdillah%20Ryanda_cover.pdf",
+          "judul": "PENERAPAN ASAS ITIKAD BAIK DALAM PERJANJIAN JUAL BELI MOBIL BEKAS MELALUI MAKELAR. _022 Perdata 2024"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.699613,
+          "oai_identifier": "oai:eprints2.undip.ac.id:33205",
+          "url": "https://eprints2.undip.ac.id/id/eprint/33205/8/COVER.pdf",
+          "judul": "THE INFLUENCE OF CUSTOMER PERCEIVED VALUE AND\r\nCUSTOMER SATISFACTION ON REPURCHASE INTENTION\r\n(A STUDY OF CUSTOMER PT. MATAHARI DEPARTMENT\r\nSTORE TBK ON SHOPEE)"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.698075,
+          "oai_identifier": "oai:eprints2.undip.ac.id:48663",
+          "url": "https://eprints2.undip.ac.id/id/eprint/48663/1/Aulia%20Kusuma%20Dewi_14030122130061_COVER.pdf",
+          "judul": "PENGARUH PRICE PERCEPTION DAN ONLINE CUSTOMER REVIEW\r\n(OCR) TERHADAP REPURCHASE INTENTION\r\n(Studi pada Konsumen Cafe Levure Bakehouse Pandanaran Semarang)"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.692766,
+          "oai_identifier": "oai:eprints2.undip.ac.id:38198",
+          "url": "https://eprints2.undip.ac.id/id/eprint/38198/1/1.%20S%20-%20Cover%20-%2012010121130155.pdf",
+          "judul": "PENGARUH FOMO, CO-BRANDING, DAN ODD ENDING PRICE TERHADAP PURCHASE DECISION DENGAN PURCHASE INTENTION SEBAGAI VARIABEL MEDIASI (studi pada pengguna Aerostreet di kota Semarang)"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.68072,
+          "oai_identifier": "oai:eprints2.undip.ac.id:16329",
+          "url": "https://eprints2.undip.ac.id/id/eprint/16329/1/1._T___Cover___12010119410023.pdf",
+          "judul": "ANALISIS FAKTOR-FAKTOR YANG MEMPENGARUHI KEPUTUSAN PEMBELIAN KONSUMEN TERHADAP LAYANAN INDIHOME DI JAWA TENGAH DAN YOGYAKARTA"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.680243,
+          "oai_identifier": "oai:eprints2.undip.ac.id:53403",
+          "url": "https://eprints2.undip.ac.id/id/eprint/53403/1/COVER-%20DAFTAR%20LAMPIRAN_KHADIJAH%20AISYAH%20ANDRILIANI_23020322140085%20.pdf",
+          "judul": "PENGARUH BRAND IMAGE DAN DIGITAL MARKETING TERHADAP KEPUTUSAN PEMBELIAN FITBAR PADA MAHASISWA \r\nUNIVERSITAS DIPONEGORO"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.678608,
+          "oai_identifier": "oai:eprints2.undip.ac.id:34369",
+          "url": "https://eprints2.undip.ac.id/id/eprint/34369/1/COVER%20%281%29.pdf",
+          "judul": "PENGARUH STRATEGI PRICE BUNDLING DI E-COMMERCE\r\nDAN CONSUMER PREFERENCE TERHADAP PERILAKU\r\nIMPULSIVE BUYING"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.677282,
+          "oai_identifier": "oai:eprints2.undip.ac.id:17402",
+          "url": "https://eprints2.undip.ac.id/id/eprint/17402/1/COVER_IDA%20NOVISAH_40011419650286.pdf",
+          "judul": "DAMPAK COVID-19 TERHADAP HARGA\r\nSAHAM DAN KINERJA KEUANGAN\r\nPERUSAHAAN SUB SEKTOR RESTORAN,\r\nHOTEL DAN PARIWISATA DI INDONESIA"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.675279,
+          "oai_identifier": "oai:eprints2.undip.ac.id:39390",
+          "url": "https://eprints2.undip.ac.id/id/eprint/39390/1/COVER.pdf",
+          "judul": "PENGARUH PRODUCT BUNDLING DAN STORE ATMOSPHERE\r\nTERHADAP REPURCHASE INTENTION PADA PELANGGAN\r\nWAROENG MBAH OERIP 59 UNGARAN, SEMARANG"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.670855,
+          "oai_identifier": "oai:eprints2.undip.ac.id:41191",
+          "url": "https://eprints2.undip.ac.id/id/eprint/41191/1/1.%20S%20-%20Cover%20-%2012010121190098.pdf",
+          "judul": "The Impact of Customer Reviews, Product Pricing, and Application Design on Purchase Decisions within then Shopee Application (Study on Shopee Users in Semarang City)"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.662721,
+          "oai_identifier": "oai:eprints2.undip.ac.id:48747",
+          "url": "https://eprints2.undip.ac.id/id/eprint/48747/1/1.%20S%20-%20Cover%20-%2012010118190369.pdf",
+          "judul": "THE INFLUENCE OF FANATICISM ON\r\nPURCHASE DECISION FOR ANIME\r\nMERCHANDISE WITH PURCHASE\r\nINTENTION AS A MEDIATING VARIABLE"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.660615,
+          "oai_identifier": "oai:eprints2.undip.ac.id:53639",
+          "url": "https://eprints2.undip.ac.id/id/eprint/53639/1/1.%20S%20-%20Cover%20-%2012010120190110.pdf",
+          "judul": "THE IMPACT OF CUSTOMER ATTITUDES, PERCEIVED VALUE, AND PERCEIVED PRICE ON REPURCHASE DECISIONS (Study at Patagonia Brand)"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.66044,
+          "oai_identifier": "oai:eprints2.undip.ac.id:53502",
+          "url": "https://eprints2.undip.ac.id/id/eprint/53502/1/1.%20S%20-%20Cover%20-%2012010118130156.pdf",
+          "judul": "ANALISIS PENGARUH PERSEPSI KEMUDAHAN, PERSEPSI MANFAAT, PERSEPSI RISIKO, DAN BRAND IMAGE TERHADAP PEMBUATAN KEPUTUSAN PEMBELIAN (Studi pada Pengguna Shopee PayLater di Tembalang pada Masa Pandemi Covid 19)"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.65901,
+          "oai_identifier": "oai:eprints2.undip.ac.id:25077",
+          "url": "https://eprints2.undip.ac.id/id/eprint/25077/1/1._S___Cover___12010120130228.pdf",
+          "judul": "PENGARUH GAMIFICATION TERHADAP PURCHASE DECISION MELALUI CUSTOMER EXPERIENCE DAN CUSTOMER BRAND ENGAGEMENT SEBAGAI VARIABEL INTERVENING (Studi Pada Pelanggan Alfagift di Kota Semarang)"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.658603,
+          "oai_identifier": "oai:eprints2.undip.ac.id:8242",
+          "url": "https://eprints2.undip.ac.id/id/eprint/8242/1/Cover_vinata.pdf",
+          "judul": "PENGARUH BRAND IMAGE, HARGA DAN KUALITAS PRODUKTERHADAP KEPUTUSAN PEMBELIAN\r\n(STUDI PADA PEMBELI PRODUK BANDENG JUWANA ELRINA SEMARANG) / 28/adbis/2021"
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.654,
+          "oai_identifier": "oai:eprints2.undip.ac.id:56392",
+          "url": "https://eprints2.undip.ac.id/id/eprint/56392/1/1.S-COVER-C2A606002.pdf",
+          "judul": "ANALISIS FAKTOR-FAKTOR YANG MEMPENGARUHI MINAT BELI ULANG GAS ELPIJI 3 KG (Di PT. Candi Agung Pratama Semarang)"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.652741,
+          "oai_identifier": "oai:eprints2.undip.ac.id:64419",
+          "url": "https://eprints2.undip.ac.id/id/eprint/64419/1/1.%20S%20-%20Cover%20-%20C2A005107.pdf",
+          "judul": "ANALISIS PENGARUH KUALITAS PRODUK DAN CITRA\r\nMEREK TERHADAP KEPUTUSAN PEMBELIAN SEPEDA\r\nMOTOR HONDA BEAT DI KOTA SEMARANG"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.651875,
+          "oai_identifier": "oai:eprints2.undip.ac.id:51140",
+          "url": "https://eprints2.undip.ac.id/id/eprint/51140/1/1.%20S%20-%20Cover%20-%2012010118190197.pdf",
+          "judul": "THE INFLUENCE OF PERCEIVED QUALITY, PROMOTION AND BRAND IMAGE TOWARD CONSUMER PURCHASE DECISION THROUGH PURCHASE INTENTION OF “H&M” PRODUCTS"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.648591,
+          "oai_identifier": "oai:eprints2.undip.ac.id:30429",
+          "url": "https://eprints2.undip.ac.id/id/eprint/30429/1/Bagian%201.pdf",
+          "judul": "Pengaruh Sikap Konsumen terhadap Pembelian Buah Jambu Kristal di Hortimart Agro Center Kabupaten Semarang"
+        }
+      ]
+    },
+    {
+      "query": "pengembangan media pembelajaran interaktif",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.717198,
+          "oai_identifier": "oai:eprints2.undip.ac.id:46620",
+          "url": "https://eprints2.undip.ac.id/id/eprint/46620/1/TI.22.89%20FAJRY%20PRATAMA%20ARIFIARDY.pdf",
+          "judul": "PERANCANGAN DESAIN ALAT PERAGA LEAN MANUFACTURING DENGAN METODE QFD SEBAGAI MEDIA BANTU PEMBELAJARAN"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.691014,
+          "oai_identifier": "oai:eprints2.undip.ac.id:48512",
+          "url": "https://eprints2.undip.ac.id/id/eprint/48512/1/Muhammad%20Rafly%20Maulana%20_cover.pdf",
+          "judul": "KARYA BIDANG PENDIRIAN USAHA BARU\r\nDOLANOO: INOVASI MAINAN EDUKATIF SEBAGAI\r\nALTERNATIF PENGGUNAAN GADGET DALAM\r\nMENDUKUNG TUMBUH KEMBANG ANAK"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.691014,
+          "oai_identifier": "oai:eprints2.undip.ac.id:48623",
+          "url": "https://eprints2.undip.ac.id/id/eprint/48623/1/REGINA%20SEPTIANTI%20ARIS%20RIZQIA_14030122140147_COVER.pdf",
+          "judul": "KARYA BIDANG PENDIRIAN USAHA BARU\r\nDOLANOO: INOVASI MAINAN EDUKATIF SEBAGAI\r\nALTERNATIF PENGGUNAAN GADGET DALAM\r\nMENDUKUNG TUMBUH KEMBANG ANAK"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.683912,
+          "oai_identifier": "oai:eprints2.undip.ac.id:27147",
+          "url": "https://eprints2.undip.ac.id/id/eprint/27147/1/BASING_S_Putri%20Fani%20Rofiqoh.pdf",
+          "judul": "“Buku Glosarium Multibahasa Sebagai Media \r\nPeningkatan Pemahaman Kosakata Kebandaraan”\r\n空港の初級語彙習得ための媒体としての多言語用語集の本"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.679868,
+          "oai_identifier": "oai:eprints2.undip.ac.id:43897",
+          "url": "https://eprints2.undip.ac.id/id/eprint/43897/1/Alle%20Raditya%20Otodinata_21120119130057_JUDUL.pdf",
+          "judul": "RANCANG BANGUN PERMAINAN PERANG PASIFIK DENGAN \r\nGENRE VISUAL NOVEL"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.669646,
+          "oai_identifier": "oai:eprints2.undip.ac.id:48942",
+          "url": "https://eprints2.undip.ac.id/id/eprint/48942/1/Muhammad%20Aziz%20Mirza%20Harisma_14040122140145_COVER.pdf",
+          "judul": "STRATEGI KOMUNIKASI PENINGKATAN ENGAGEMENT (LIKE,\r\nSHARE, DAN COMMENT) TIKTOK @UNIVERSITAS DIPONEGORO\r\nDAN INSTAGRAM @UNDIP.OFFICIAL MELALUI PRODUKSI\r\nKONTEN VIDEO SEBAGAI CREATIVE DAN PROGRAM DIRECTOR"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.660354,
+          "oai_identifier": "oai:eprints2.undip.ac.id:17300",
+          "url": "https://eprints2.undip.ac.id/id/eprint/17300/1/cover_Abraham%20Khasdo.pdf",
+          "judul": "PRODUKSI VIDEO PROMOSI SEBAGAI UPAYA MENINGKATKAN BRAND\r\nAWARENESS MELALUI PLATFORM INSTAGRAM BOGASARI BAKING\r\nCENTER TANJUNG PRIOK"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.655218,
+          "oai_identifier": "oai:eprints2.undip.ac.id:42390",
+          "url": "https://eprints2.undip.ac.id/id/eprint/42390/1/Azalia%20Fairuz%20Dofany_40020621650189_Tugas%20Akhir.pdf",
+          "judul": "PRODUKSI VIDEO PROMOSI DALAM MENINGKATKAN MINAT PARA GURU SMK MELALUI ENGAGEMENT RATE PADA PLATFORM YOUTUBE UNTUK MENGIKUTI PROGRAM PELATIHAN KOMPETENSI KEAHLIAN DI BBPPMPV BISNIS DAN PARIWISATA"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.655122,
+          "oai_identifier": "oai:eprints2.undip.ac.id:37314",
+          "url": "https://eprints2.undip.ac.id/id/eprint/37314/1/Tugas%20Akhir%20Aldila%20Aurora%20fix.pdf",
+          "judul": "Produksi Konten Video Informatif Sebagai Strategi Public Relations Dalam Meningkatkan Engagement Rate Pada Akun TikTok  @museumranggawarsita"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.655122,
+          "oai_identifier": "oai:eprints2.undip.ac.id:37354",
+          "url": "https://eprints2.undip.ac.id/id/eprint/37354/1/Tugas%20Akhir%20Aldila%20Aurora%20fix.pdf",
+          "judul": "Produksi Konten Video Informatif Sebagai Strategi Public Relations Dalam Meningkatkan Engagement Rate Pada Akun  TikTok @museumranggawarsita"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.651923,
+          "oai_identifier": "oai:eprints2.undip.ac.id:59685",
+          "url": "https://eprints2.undip.ac.id/id/eprint/59685/1/DANIEL%20PARNINGOTAN%20ALEXANDER%20SIBARANI.pdf",
+          "judul": "PERANCANGAN ASET 2D DAN ANTARMUKA UNTUK \r\nGAME PUZZLE RANGKAIAN MIKROPROSESOR DENGAN\r\nDESIGN THINKING"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.641775,
+          "oai_identifier": "oai:eprints2.undip.ac.id:54345",
+          "url": "https://eprints2.undip.ac.id/id/eprint/54345/1/Tugas%20Akhir%20Sari%20Mutiara%20Simanjuntak..pdf",
+          "judul": "Produksi Media Public Relations dalam Meningkatkan Awareness tentang Creativepreneur Kids Workshop pada Instagram Komunitas Rumah Pintar Mekar Harapan"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.640901,
+          "oai_identifier": "oai:eprints2.undip.ac.id:5217",
+          "url": "https://eprints2.undip.ac.id/id/eprint/5217/1/COVER%20KTI.pdf",
+          "judul": "Edukasi dengan Media Audio Visual Terhadap Pengetahuan, Sikap, dan Perilaku dalam Menjaga Kesehatan Rongga Mulut (Studi Kasus pada Komunitas Vaporizer Kota Semarang)"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.640901,
+          "oai_identifier": "oai:eprints2.undip.ac.id:9964",
+          "url": "https://eprints2.undip.ac.id/id/eprint/9964/1/WELMANCO-22010218140064-KTI-COVER.pdf",
+          "judul": "Edukasi dengan Media Audio Visual Terhadap Pengetahuan, Sikap, dan Perilaku dalam Menjaga Kesehatan Rongga Mulut (Studi Kasus pada Komunitas Vaporizer Kota Semarang)"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.634759,
+          "oai_identifier": "oai:eprints2.undip.ac.id:53638",
+          "url": "https://eprints2.undip.ac.id/id/eprint/53638/1/SP1881%20Skripsi%20Agustina%20Nur%20Wijiastuty%20lengkap%20ok_1.pdf",
+          "judul": "PERILAKU PENCARIAN INFORMASI SISWA\r\nSMA NEGERI 2 SEMARANG PADA APLIKASI\r\nTIKTOK SEBAGAI UPAYA PEMENUHAN\r\nKEBUTUHAN INFORMASI"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.634531,
+          "oai_identifier": "oai:eprints2.undip.ac.id:28941",
+          "url": "https://eprints2.undip.ac.id/id/eprint/28941/1/INHUM_S_Hazel%20Akmal%20Herwatama.pdf",
+          "judul": "PRODUKSI VIDEO TUTORIAL PENGGUNAAN WEBSITE PELATIHAN\r\nSEBAGAI MEDIA UNTUK KEMUDAHAN PROSES PEMBELAJARAN\r\nPESERTA PELATIHAN BPSDMD PROVINSI JAWA TENGAH."
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.633888,
+          "oai_identifier": "oai:eprints2.undip.ac.id:33677",
+          "url": "https://eprints2.undip.ac.id/id/eprint/33677/1/Silfina%20Ma%27unatus%20Sholihah_22020121140146_Halaman%20Awal.pdf",
+          "judul": "Gambaran Program “Seinlab” Sebagai Inovasi Media Pembelajaran \r\nKeselamatan Berbasis Website Dilaboratorium Keperawatan Pada Mahasiswa S1 Ilmu Keperawatan Fakultas Kedokteran"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.632211,
+          "oai_identifier": "oai:eprints2.undip.ac.id:34922",
+          "url": "https://eprints2.undip.ac.id/id/eprint/34922/1/FILE%20SKRIPSI%20YUDITH%20MAURA%202025%20FIX%20PDF.pdf",
+          "judul": "TANGGAPAN PENONTON TERHADAP TEMA\r\nSIKLUS DAN ESENSI KEHIDUPAN DALAM LIRIK\r\nLAGU “DAUR HIDUP” KARYA DONNE MAULA\r\nPADA KOLOM KOMENTAR VIDEO KLIP YOUTUBE\r\n(SEBUAH KAJIAN RESEPSI SASTRA)"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.631661,
+          "oai_identifier": "oai:eprints2.undip.ac.id:13502",
+          "url": "https://eprints2.undip.ac.id/id/eprint/13502/1/COVER.pdf",
+          "judul": "FAKTOR KEBERHASILAN IMPLEMENTASI PROGRAM LITERASI MEDIA DIGITAL DI KALANGAN MAHASISWA \r\nDKI JAKARTA"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.629972,
+          "oai_identifier": "oai:eprints2.undip.ac.id:27134",
+          "url": "https://eprints2.undip.ac.id/id/eprint/27134/1/BASING_S_Fachrunisa%20Irwan%20%281%29.pdf",
+          "judul": "CREATING A SERIES OF EDUCATIONAL VIDEOS:\r\nPRE-PRODUCTION OF “ENGLISH CONVERSATION\r\nFOR CUSTOMER SERVICE”"
+        }
+      ]
+    },
+    {
+      "query": "analisis pengaruh kualitas pelayanan terhadap kepuasan pelanggan",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.774703,
+          "oai_identifier": "oai:eprints2.undip.ac.id:58388",
+          "url": "https://eprints2.undip.ac.id/id/eprint/58388/1/1.%20S-Cover-C2A006133.PDF",
+          "judul": "ANALISIS PENGARUH KUALITAS PELAYANAN TERHADAP KEPUASAN PELANGGAN DALAM PEMBAYARAN REKENING LISTRIK ( Studi Pada Unit Pelayanan Pelanggan Semarang Barat )"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.761264,
+          "oai_identifier": "oai:eprints2.undip.ac.id:11912",
+          "url": "https://eprints2.undip.ac.id/id/eprint/11912/1/COVER%20REVISI_2.pdf",
+          "judul": "PENGARUH SERVICE QUALITY DAN SERVICE RECOVERY TERHADAP LOYALITAS PELANGGAN MELALUI KEPUASAN PELANGGAN SEBAGAI VARIABEL INTERVENING\r\n(STUDI PADA PANGKALAN GAS LPG 3 KG \r\nPT CATUR KARYA KOTA SALATIGA)/80/Adm. Bisnis/2022"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.758737,
+          "oai_identifier": "oai:eprints2.undip.ac.id:49825",
+          "url": "https://eprints2.undip.ac.id/id/eprint/49825/1/TI.24.170%20Endah%20Anggini%20Putri.pdf",
+          "judul": "PERANCANGAN STRATEGI PERBAIKAN KUALITAS LAYANAN UNTUK\r\nMENINGKATKAN KEPUASAN PELANGGAN LAUNDRY PAKAIAN\r\n(STUDI KASUS: KAWASAN PENDIDIKAN KOTA SEMARANG)"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.757731,
+          "oai_identifier": "oai:eprints2.undip.ac.id:36635",
+          "url": "https://eprints2.undip.ac.id/id/eprint/36635/1/1.%20T-%20Cover%20-%2012010123410003.pdf",
+          "judul": "ANALISIS PENGARUH SERVICE QUALITY\r\nTERHADAP REPURCHASE INTENTION\r\nDENGAN CUSTOMER SATISFACTION\r\nSEBAGAI VARIABEL INTERVENING\r\n(Studi Kasus di Firdaus Barbershop"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.757334,
+          "oai_identifier": "oai:eprints2.undip.ac.id:63842",
+          "url": "https://eprints2.undip.ac.id/id/eprint/63842/1/1.%20S%20-%20Cover%20-%20C2A009116.pdf",
+          "judul": "ANALISIS PENGARUH KUALITAS PELAYANAN\r\nTERHADAP KEPUASAN PELANGGAN PADA\r\nPT. NASMOCO GOMBEL SEMARANG UNIT BENGKEL"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.757104,
+          "oai_identifier": "oai:eprints2.undip.ac.id:29567",
+          "url": "https://eprints2.undip.ac.id/id/eprint/29567/5/ABSTRAK.pdf",
+          "judul": "HUBUNGAN KUALITAS PELAYANAN DENGAN KEPUASAN PASIEN BPJS KLINIK PRATAMA DIPONEGORO I SEMARANG PADA MAHASISWA FAKULTAS PSIKOLOGI UNIVERSITAS DIPONEGORO"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.756917,
+          "oai_identifier": "oai:eprints2.undip.ac.id:56912",
+          "url": "https://eprints2.undip.ac.id/id/eprint/56912/1/1.%20T%20-%20Cover%20-%20C4A008080.pdf",
+          "judul": "ANALISIS FAKTOR-FAKTOR YANG BERPENGARUH TERHADAP MINAT BELI ULANG PELANGGAN KARTU PRABAYAR MENTARI DI SURABAYA"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.75671,
+          "oai_identifier": "oai:eprints2.undip.ac.id:49464",
+          "url": "https://eprints2.undip.ac.id/id/eprint/49464/1/TI.24.102%20Alyssa%20Alexandra.pdf",
+          "judul": "ANALISIS KUALITAS PELAYANAN DENGAN INTEGRASI\r\nMODEL KANO DAN QUALITY FUNCTION DEPLOYMENT \r\npada PT Astra Sedaya Finance"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.755784,
+          "oai_identifier": "oai:eprints2.undip.ac.id:11099",
+          "url": "https://eprints2.undip.ac.id/id/eprint/11099/1/Cover.pdf",
+          "judul": "Pengaruh Kualitas Pelayanan Terhadap Loyalitas Pelanggan Melalui Kepuasan Pelanggan Pada RSU PKU Muhammadiyah BantuL/78/ADM.BISNIS/2022"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.745855,
+          "oai_identifier": "oai:eprints2.undip.ac.id:56063",
+          "url": "https://eprints2.undip.ac.id/id/eprint/56063/1/cover_Agung.pdf",
+          "judul": "PENGARUH EMPLOYEE COMPETENCY, SERVICE QUALITY,\r\nDAN CUSTOMER-BASED BRAND EQUITY TERHADAP\r\nCUSTOMER LOYALTY MELALUI SATISFACTION\r\nSEBAGAI VARIABEL MEDIASI PADA DESA\r\nWISATA UMBUL PELEM KLATEN"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.740196,
+          "oai_identifier": "oai:eprints2.undip.ac.id:21585",
+          "url": "https://eprints2.undip.ac.id/id/eprint/21585/1/1._S___Cover___12010119140332.pdf",
+          "judul": "PRODUCT QUALITY, PERCEIVED VALUE DAN SERVICE QUALITY TERHADAP REPURCHASE INTENTION INDIHOME DENGAN CUSTOMER SATISFACTION SEBAGAI MEDIASI (Studi Pada Mahasiswa Universitas Diponegoro Pengguna Indihome)"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.738763,
+          "oai_identifier": "oai:eprints2.undip.ac.id:11109",
+          "url": "https://eprints2.undip.ac.id/id/eprint/11109/1/COVER%20REVISI_2.pdf",
+          "judul": "PENGARUH SERVICE QUALITY DAN SERVICE RECOVERY TERHADAP LOYALITAS PELANGGAN MELALUI KEPUASAN PELANGGAN SEBAGAI VARIABEL INTERVENING (STUDI PADA PANGKALAN GAS LPG 3 KG \r\nPT CATUR KARYA KOTA SALATIGA) 80adbis2022"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.738415,
+          "oai_identifier": "oai:eprints2.undip.ac.id:64921",
+          "url": "https://eprints2.undip.ac.id/id/eprint/64921/6/1.%20T%20-%20Cover%20-%2012010124420127.pdf",
+          "judul": "PENGARUH SERVICESCAPE TERHADAP LOYALITAS PELANGGAN DENGAN MEDIASI CUSTOMER SATISFACTION DAN EMOTIONAL EXPERIENCE: STUDI PADA JANJI JIWA KOTA SEMARANG"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.733269,
+          "oai_identifier": "oai:eprints2.undip.ac.id:22409",
+          "url": "https://eprints2.undip.ac.id/id/eprint/22409/1/1.%20COVER.pdf",
+          "judul": "PENGARUH KUALITAS PELAYANAN, HARGA DAN\r\nPERCEIVED USEFULNESS TERHADAP\r\nKEPUASAN PELANGGAN\r\n(STUDI PADA PENGGUNA JASA LAYANAN GRABBIKE DI KOTA\r\nSEMARANG)"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.721882,
+          "oai_identifier": "oai:eprints2.undip.ac.id:11909",
+          "url": "https://eprints2.undip.ac.id/id/eprint/11909/1/Cover.pdf",
+          "judul": "Pengaruh Kualitas Pelayanan Terhadap Loyalitas Pelanggan Melalui Kepuasan Pelanggan Pada RSU PKU Muhammadiyah Bantul/78/Adm. Bisnis/2022"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.719344,
+          "oai_identifier": "oai:eprints2.undip.ac.id:55073",
+          "url": "https://eprints2.undip.ac.id/id/eprint/55073/1/1.S%20-%20Cover%20-%2012010121140235.pdf",
+          "judul": "Pengaruh Product Quality, Price Fairness, dan Service Quality terhadap Customer Satisfaction dan Customer Loyalty. (Studi Kasus pada Pabrik Tahu PT. Saripangan Makmur Sejahtera)"
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.718883,
+          "oai_identifier": "oai:eprints2.undip.ac.id:9448",
+          "url": "https://eprints2.undip.ac.id/id/eprint/9448/1/RESUME.pdf",
+          "judul": "Analisis Pengaruh Persepsi Pasien tentang Mutu Pelayanan terhadap Kepuasan Pasien Rawat Jalan Unit Kedokteran Nuklir Instalasi Radiologi RSUP Dr. Kariadi Semarang"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.712594,
+          "oai_identifier": "oai:eprints2.undip.ac.id:15648",
+          "url": "https://eprints2.undip.ac.id/id/eprint/15648/1/1._T___Cover___12010120420113.pdf",
+          "judul": "PENGARUH INOVASI PRODUK, KUALITAS PELAYANAN ELEKTRONIK DAN CITRA MERK TERHADAP PENINGKATAN KEPUASAN PELANGGAN (Studi pada PT. Shantika Bangun Perkasa)"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.712121,
+          "oai_identifier": "oai:eprints2.undip.ac.id:11655",
+          "url": "https://eprints2.undip.ac.id/id/eprint/11655/1/Cover_Arlina.pdf",
+          "judul": "ANALISIS FAKTOR-FAKTOR YANG MEMPENGARUHI \r\nKEPUTUSAN MEMILIH RAWAT INAP  \r\nDI RS. TELOGOREJO SEMARANG"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.710876,
+          "oai_identifier": "oai:eprints2.undip.ac.id:36660",
+          "url": "https://eprints2.undip.ac.id/id/eprint/36660/1/1.%20T%20-%20Cover%20-%2012010123410087.pdf",
+          "judul": "ANALISIS PENGARUH SERVICE QUALITY \r\nTERHADAP REPURCHASE INTENTION \r\nDENGAN CUSTOMER VALUE CO-CREATION     \r\nDAN CUSTOMER SATISFACTION SEBAGAI\r\nVARIABEL INTERVENING \r\n(Studi pada Layanan Transportasi Online :\r\nIn-Drive)"
+        }
+      ]
+    },
+    {
+      "query": "sistem pendukung keputusan menggunakan metode topsis",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.707566,
+          "oai_identifier": "oai:eprints2.undip.ac.id:14941",
+          "url": "https://eprints2.undip.ac.id/id/eprint/14941/1/COVER%20DLL.pdf",
+          "judul": "SISTEM PENDUKUNG KEPUTUSAN KELOMPOK MENGGUNAKAN METODE BEST WORST METHOD, TOPSIS DAN COPELAND SCORE"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.66737,
+          "oai_identifier": "oai:eprints2.undip.ac.id:28225",
+          "url": "https://eprints2.undip.ac.id/id/eprint/28225/1/Cover%20dll.pdf",
+          "judul": "SISTEM INFORMASI MITIGASI RISIKO BERBASIS ANALISIS \r\nMULTIKRITERIA UNTUK SISTEM TENAGA LISTRIK"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.652199,
+          "oai_identifier": "oai:eprints2.undip.ac.id:35089",
+          "url": "https://eprints2.undip.ac.id/id/eprint/35089/1/Cover%20pdf.pdf",
+          "judul": "EFEKTIVITAS PENERAPAN MCDM DALAM \r\nPENGEMBANGAN SISTEM INFORMASI KINERJA PEGAWAI\r\nDI STASIUN PEMANTAU ATMOSFER GLOBAL SORONG"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.625663,
+          "oai_identifier": "oai:eprints2.undip.ac.id:25292",
+          "url": "https://eprints2.undip.ac.id/id/eprint/25292/1/file%201%20pendahuluan%20-%20uli.pdf",
+          "judul": "Integrasi Metode PROMETHEE-Borda dalam Sistem Pendukung Keputusan"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.62488,
+          "oai_identifier": "oai:eprints2.undip.ac.id:14936",
+          "url": "https://eprints2.undip.ac.id/id/eprint/14936/1/HAL%20PENDAHULUAN%2030000320420048_Dafiz%20Adi%20Nugroho.pdf",
+          "judul": "ANALISIS KOMBINASI METODE ANALYTICAL HIERARCHY PROCESS, DECISION TREE C 4.5, DAN PARTICLE SWARM OPTIMIZATION PADA SISTEM INFORMASI KLASIFIKASI PEGAWAI"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.602688,
+          "oai_identifier": "oai:eprints2.undip.ac.id:57366",
+          "url": "https://eprints2.undip.ac.id/id/eprint/57366/1/FILE1_NANDIAZ%20-%20Nandiaz%20F.%20Azzahro.pdf",
+          "judul": "Pemilihan Supplier Menggunakan Metode BWM-Fuzzy TOPSIS dan BWM-Fuzzy MABAC dengan pendekatan Triangular Fuzzy Number dan Defuzzifikasi  GMIR"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.601739,
+          "oai_identifier": "oai:eprints2.undip.ac.id:47164",
+          "url": "https://eprints2.undip.ac.id/id/eprint/47164/1/1.%20cover%20awal.pdf",
+          "judul": "SISTEM PENDUKUNG KEPUTUSAN EVALUASI PELAYANAN PUBLIK MENGGUNAKAN METODE ANALYTICAL HIERARCHY PROCESS DAN MODIFIED SIMPLE ADDITIVE WEIGHTING"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.598301,
+          "oai_identifier": "oai:eprints2.undip.ac.id:11095",
+          "url": "https://eprints2.undip.ac.id/id/eprint/11095/1/COVER.pdf",
+          "judul": "PENGARUH ELECTRONIC WORD OF MOUTH (E-WOM)  DAN  BRAND IMAGE TERHADAP KEPUTUSAN PEMBELIAN ONLINE PADA MARKETPLACE LAZADA (STUDI PADA KONSUMEN LAZADA DI KOTA SEMARANG)/77/ADM.BISNIS/2022"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.595506,
+          "oai_identifier": "oai:eprints2.undip.ac.id:49199",
+          "url": "https://eprints2.undip.ac.id/id/eprint/49199/1/1.%20T.%20-%20Cover%20-%2012030119410057.pdf",
+          "judul": "SYSTEMATIC LITERATURE REVIEW: AUDIT JUDGMENT"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.592156,
+          "oai_identifier": "oai:eprints2.undip.ac.id:7831",
+          "url": "https://eprints2.undip.ac.id/id/eprint/7831/1/ringkasan%20tesis_Chamilul%20Hikam%20Al%20Karim_15000120410002.pdf",
+          "judul": "Pengambilan Keputusan Menjadi Santri Pada Adiyuswa"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.586504,
+          "oai_identifier": "oai:eprints2.undip.ac.id:29771",
+          "url": "https://eprints2.undip.ac.id/id/eprint/29771/1/Dinny%20Dwi%20Tariksya_Pendahuluan%20-%20Dinny%20Dwi%20Tariksya.pdf",
+          "judul": "EVALUASI KINERJA METODE FAHP-FTOPSIS DAN BWM-FTOPSIS DALAM MENENTUKAN LOKASI USAHA DI SEKTOR HOME INDUSTRY"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.576958,
+          "oai_identifier": "oai:eprints2.undip.ac.id:34136",
+          "url": "https://eprints2.undip.ac.id/id/eprint/34136/1/COVER-1%20%281%29.pdf",
+          "judul": "SISTEM PENDUKUNG KEPUTUSAN KELOMPOK PENILAIAN EVALUASI KINERJA PEGAWAI KONTRAK MENGGUNAKAN WEIGHTED AGGREGATED SUM PRODUCT ASSESMENT DAN BORDA"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.573948,
+          "oai_identifier": "oai:eprints2.undip.ac.id:32237",
+          "url": "https://eprints2.undip.ac.id/id/eprint/32237/1/COVER-1%20%281%29.pdf",
+          "judul": "SISTEM PENDUKUNG KEPUTUSAN DALAM MEMILIH PUBLIKASI ILMIAH MENGGUNAKAN METODE ELECTRE"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.573871,
+          "oai_identifier": "oai:eprints2.undip.ac.id:21843",
+          "url": "https://eprints2.undip.ac.id/id/eprint/21843/1/Cover%2CPengesahan%2CAbstrak_Ferdi%20Hasan%20-%20Ferdi%20Hasan.pdf",
+          "judul": "Integrasi Metode BWM dan Fuzzy MARCOS dalam Pemilihan Supplier"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.572646,
+          "oai_identifier": "oai:eprints2.undip.ac.id:11905",
+          "url": "https://eprints2.undip.ac.id/id/eprint/11905/1/COVER.pdf",
+          "judul": "PENGARUH ELECTRONIC WORD OF MOUTH (E-WOM)  DAN  BRAND IMAGE TERHADAP KEPUTUSAN PEMBELIAN ONLINE PADA MARKETPLACE LAZADA\r\n(STUDI PADA KONSUMEN LAZADA DI KOTA SEMARANG)/77/Adm. Bisnis/2022"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.567573,
+          "oai_identifier": "oai:eprints2.undip.ac.id:8695",
+          "url": "https://eprints2.undip.ac.id/id/eprint/8695/1/Cover.pdf",
+          "judul": "Sistem Pendukung Keputusan Penerimaan Santri Baru Pesantren Menggunakan Metode Simple Additive Weighting Dan Weigthed Product"
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.562415,
+          "oai_identifier": "oai:eprints2.undip.ac.id:25003",
+          "url": "https://eprints2.undip.ac.id/id/eprint/25003/1/1._S___Cover___12010119130188.pdf",
+          "judul": "ANALISIS PENGARUH PERSEPSI HARGA, CITRA MEREK, DAN KUALITAS PRODUK TERHADAP KEPUTUSAN PEMBELIAN DENGAN MINAT BELI SEBAGAI VARIABEL INTERVENING (Studi pada Konsumen Mahasiswa Pengguna Laptop Asus di Universitas Diponegoro)"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.561977,
+          "oai_identifier": "oai:eprints2.undip.ac.id:42092",
+          "url": "https://eprints2.undip.ac.id/id/eprint/42092/1/1.%20T%20-%20Cover%20-%2012010121420165.pdf",
+          "judul": "ANALISIS PENGARUH INTERACTIVE \r\nCOMMUNICATION, INCENTIVE PROGRAM, \r\nDAN USER EXPERIENCE TERHADAP BANK \r\nCUSTOMER DECISION MELALUI BRAND \r\nIMAGE SEBAGAI VARIABEL INTERVENING \r\n(Studi Pada Pengguna Mobile Banking BNI)"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.559696,
+          "oai_identifier": "oai:eprints2.undip.ac.id:44390",
+          "url": "https://eprints2.undip.ac.id/id/eprint/44390/1/Laporan%20Tugas%20Akhir_Bainingtyas%20Kalifa%20Nurharyanti_21120120140111-1-16.pdf",
+          "judul": "PERANCANGAN USER INTERFACE DAN USER EXPERIENCE PADA \r\nSISTEM INFORMASI KINERJA KARYAWAN BPS BUKITTINGGI \r\nMENGGUNAKAN METODE DESIGN THINKING"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.55508,
+          "oai_identifier": "oai:eprints2.undip.ac.id:36511",
+          "url": "https://eprints2.undip.ac.id/id/eprint/36511/1/File%201%20Pendahuluan%20-%20Sherli%20Marlinda.pdf",
+          "judul": "Solusi Optimal untuk Masalah Penugasan Menggunakan Median Approach Method, Variable Approach Method, dan Weight Approach Method"
+        }
+      ]
+    },
+    {
+      "query": "evaluasi kinerja pegawai",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.794775,
+          "oai_identifier": "oai:eprints2.undip.ac.id:63794",
+          "url": "https://eprints2.undip.ac.id/id/eprint/63794/1/1.%20S%20-%20Cover%20-%20C2A008093.pdf",
+          "judul": "ANALISIS PENGARUH KEPEMIMPINAN\r\nTRANSFORMASIONAL & MOTIVASI TERHADAP\r\nKINERJA KARYAWAN\r\n(Studi pada PT. Kereta Api Indonesia Daop IV Semarang)"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.784035,
+          "oai_identifier": "oai:eprints2.undip.ac.id:13753",
+          "url": "https://eprints2.undip.ac.id/id/eprint/13753/1/COVER.pdf",
+          "judul": "PENGARUH MOTIVASI KERJA DAN PELATIHAN KERJA TERHADAP KINERJA KARYAWAN MELALUI KEPUASAN KERJASEBAGAI VARIABEL INTERVENING\r\n(Studi Pada Karyawan Kantor Direksi PT Perkebunan Tambi)"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.779601,
+          "oai_identifier": "oai:eprints2.undip.ac.id:24274",
+          "url": "https://eprints2.undip.ac.id/id/eprint/24274/1/Rifqoh_Cover%20-%20Rifqoh%20Syifarizqy.pdf",
+          "judul": "HUBUNGAN KOMPETENSI DAN MOTIVASI KERJA TERHADAP KINERJA PEGAWAI PADA KANTOR KECAMATAN TANJUNG KABUPATEN BREBES"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.777431,
+          "oai_identifier": "oai:eprints2.undip.ac.id:35760",
+          "url": "https://eprints2.undip.ac.id/id/eprint/35760/1/1.%20T%20-%20Cover%20-%2012010122420213.pdf",
+          "judul": "PENGARUH PERSEPSI DUKUNGAN\r\nORGANISASI TERHADAP KINERJA\r\nKARYAWAN DENGAN KEPUASAN KERJA\r\nDAN KOMITMEN AFEKTIF SEBAGAI\r\nVARIABEL INTERVENING\r\n(Studi Pada Karyawan PT Dan Liris Divisi\r\nGarmen)"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.772771,
+          "oai_identifier": "oai:eprints2.undip.ac.id:32227",
+          "url": "https://eprints2.undip.ac.id/id/eprint/32227/1/1._S___Cover___12010117120005.pdf",
+          "judul": "ANALISIS PENGARUH KOMPETENSI DAN KECERDASAN EMOSIONAL TERHADAP KINERJA KARYAWAN DENGAN KETERLIBATAN KERJA SEBAGAI VARIABEL INTERVENING (Studi pada karyawan PT Ramayana Lestari Sentosa Tbk. Cabang Kudus)"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.761175,
+          "oai_identifier": "oai:eprints2.undip.ac.id:35718",
+          "url": "https://eprints2.undip.ac.id/id/eprint/35718/1/1.%20S%20-%20Cover%20-%2012010121130161.pdf",
+          "judul": "PENGARUH PERSEPSI DUKUNGAN\r\nORGANISASI TERHADAP KINERJA\r\nKARYAWAN DENGAN KEBAHAGIAAN DI\r\nTEMPAT KERJA SEBAGAI VARIABEL\r\nMEDIASI\r\n(Studi pada Karyawan BPKP Provinsi Jawa Tengah)"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.760093,
+          "oai_identifier": "oai:eprints2.undip.ac.id:17994",
+          "url": "https://eprints2.undip.ac.id/id/eprint/17994/1/1.%20COVER.pdf",
+          "judul": "PENGARUH REWARD DAN PUNISHMENT TERHADAP\r\nMOTIVASI KERJA SERTA DAMPAKNYA TERHADAP KINERJA\r\n(Studi Pada KaryawanPT Sampurna Kuningan Juwana) 143adbis2022"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.759979,
+          "oai_identifier": "oai:eprints2.undip.ac.id:61235",
+          "url": "https://eprints2.undip.ac.id/id/eprint/61235/1/1.T-%20Cover-%2012010116420160.pdf",
+          "judul": "ANALISIS PENGARUH KEPEMIMPINAN\r\nTRANSFORMASIONAL DAN BUDAYA ORGANISASI\r\nTERHADAP KEPUASAN KERJA DAN KINERJA\r\nPEGAWAI PADA PT. TASPEN (PERSERO) KANTOR\r\nPUSAT DKI JAKARTA"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.756903,
+          "oai_identifier": "oai:eprints2.undip.ac.id:39897",
+          "url": "https://eprints2.undip.ac.id/id/eprint/39897/1/1.%20T%20-%20Cover%20-%2012010123423278.pdf",
+          "judul": "STRATEGI PENINGKATAN KINERJA \r\nKARYAWAN MELALUI PROGRAM \r\nPERFORMANCE BOOTCAMP (STUDI PADA \r\nPEKERJA BIDANG KONSUMER PADA \r\nREGIONAL OFFICE PERUSAHAAN BANK PLAT \r\nMERAH)"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.754503,
+          "oai_identifier": "oai:eprints2.undip.ac.id:36398",
+          "url": "https://eprints2.undip.ac.id/id/eprint/36398/1/1.%20T%20-%20Cover%20-%2012010123410056.pdf",
+          "judul": "PENGARUH PELATIHAN DAN KOMPENSASI\r\nTERHADAP EMPLOYEE ENGAGEMENT DENGAN\r\nKEPUASAN KERJA SEBAGAI VARIABEL\r\nINTERVENING STUDI PADA KARYAWAN\r\nPT. BPR ARTO MORO"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.749949,
+          "oai_identifier": "oai:eprints2.undip.ac.id:61906",
+          "url": "https://eprints2.undip.ac.id/id/eprint/61906/1/Abstrak_BAB%201_Aurelia%20Zhafira%20Pramusintho_Repository.pdf",
+          "judul": "HUBUNGAN ANTARA WORK ENGAGEMENT DENGAN JOB\r\nPERFORMANCE PADA KARYAWAN RITEL OPTIK KACAMATA X"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.749831,
+          "oai_identifier": "oai:eprints2.undip.ac.id:16166",
+          "url": "https://eprints2.undip.ac.id/id/eprint/16166/1/REPO%20AYUNDA.pdf",
+          "judul": "PENGARUH MOTIVASI KERJA, STRES KERJA, DAN DESAIN PEKERJAAN TERHADAP KINERJA KARYAWAN DIREKTORAT PELAYANAN OPERASIONAL RUMAH SAKIT X JAKARTA"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.749102,
+          "oai_identifier": "oai:eprints2.undip.ac.id:55481",
+          "url": "https://eprints2.undip.ac.id/id/eprint/55481/2/1.%20S%20-%20Cover%20-%2012010120140374.pdf",
+          "judul": "PENGARUH GAYA KEPEMIMPINAN, \r\nKETERIKATAN KARYAWAN TERHADAP KINERJA \r\nKARYAWAN DENGAN KEPUASAN KERJA \r\nSEBAGAI MEDIASI\r\n(Studi pada Pegawai Badan Pertanahan Nasional Kebumen)"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.745153,
+          "oai_identifier": "oai:eprints2.undip.ac.id:38323",
+          "url": "https://eprints2.undip.ac.id/id/eprint/38323/1/1.%20S%20-%20Cover%20-%2012010121140340.pdf",
+          "judul": "PENGARUH KEPUASAN KOMPENSASI TERHADAP KINERJA KARYAWAN DENGAN KOMITMEN AFEKTIF SEBAGAI VARIABEL INTERVENING (STUDI PADA KARYAWAN PT PERKEBUNAN NUSANTARA I REGIONAL 7)"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.741827,
+          "oai_identifier": "oai:eprints2.undip.ac.id:38227",
+          "url": "https://eprints2.undip.ac.id/id/eprint/38227/1/1.%20S-Cover-12010121140227.pdf",
+          "judul": "PENGARUH PERCEIVED ORGANIZATIONAL\r\nSUPPORT TERHADAP EMPLOYEE\r\nPERFORMANCE DENGAN EMPLOYEE\r\nENGAGEMENT SEBAGAI VARIABEL\r\nINTERVENING\r\n(Studi Pada Karyawan PT Kereta Api Pariwisata)"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.741057,
+          "oai_identifier": "oai:eprints2.undip.ac.id:18827",
+          "url": "https://eprints2.undip.ac.id/id/eprint/18827/1/1._S___Cover___12010118190137.pdf",
+          "judul": "Investigating the effect of employee engagement onjobperformance: Study on PT Bukit AsamTbk EmployeeusingJob Satisfaction as Mediating Variable"
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.738621,
+          "oai_identifier": "oai:eprints2.undip.ac.id:24919",
+          "url": "https://eprints2.undip.ac.id/id/eprint/24919/1/1._T___Cover___12010121420189.pdf",
+          "judul": "ANALISIS PENGARUH BAHAGIA DI TEMPAT KERJA TERHADAP KINERJA PERAWAT DENGAN KOMITMEN ORGANISASI AFEKTIF SEBAGAI VARIABEL INTERVENING (Studi Pada Perawat RS Roemani Muhammadiyah Semarang)"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.738448,
+          "oai_identifier": "oai:eprints2.undip.ac.id:26419",
+          "url": "https://eprints2.undip.ac.id/id/eprint/26419/1/1._S___Cover___12010120130310.pdf",
+          "judul": "ANALISIS PENGARUH GAYA SERVANT LEADERSHIP TERHADAP EMPLOYEE PERFORMANCE DENGAN JOB EMBEDDEDNESS SEBAGAI VARIABEL INTERVENING (Studi pada Karyawan di Industri Perhotelan di Sekitar Danau Toba)"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.73706,
+          "oai_identifier": "oai:eprints2.undip.ac.id:48598",
+          "url": "https://eprints2.undip.ac.id/id/eprint/48598/1/1.T-%20Cover-%2012010112420123.pdf",
+          "judul": "ANALISIS PENGARUH PERSON\r\nORGANIZATION FIT DAN LEADER MEMBER\r\nEXCHANGE PADA JOB SATISFACTION DAN\r\nDAMPAKNYA TERHADAP KINERJA\r\nKARYAWAN\r\n(Studi pada PT. Krakatau Steel – Cilegon)"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.735571,
+          "oai_identifier": "oai:eprints2.undip.ac.id:35954",
+          "url": "https://eprints2.undip.ac.id/id/eprint/35954/1/1.%20S%20-%20Cover%20-%2012010121120065.pdf",
+          "judul": "PENGARUH DISIPLIN KERJA DAN KOMPENSASI TERHADAP KINERJA KARYAWAN DENGAN KEPUASAN KERJA SEBAGAI VARIABEL INTERVENING  \r\n(Studi Pada Karyawan Tetap PT Kereta Api Pariwisata)"
+        }
+      ]
+    },
+    {
+      "query": "pengendalian kualitas produk cacat",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.735618,
+          "oai_identifier": "oai:eprints2.undip.ac.id:14486",
+          "url": "https://eprints2.undip.ac.id/id/eprint/14486/1/COVER.pdf",
+          "judul": "PENGARUH CITRA MEREK DAN KUALITAS PRODUK TERHADAP KEPUTUSAN PEMBELIAN PRODUK PEMBERSIH WAJAH POND’S \r\n(Studi pada Mahasiswa S1 Universitas Diponegoro)"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.729433,
+          "oai_identifier": "oai:eprints2.undip.ac.id:49260",
+          "url": "https://eprints2.undip.ac.id/id/eprint/49260/1/1.%20S%20-%20Cover%20-%2012010113140194.pdf",
+          "judul": "ANALISIS FAKTOR-FAKTOR YANG\r\nMEMENGARUHI KINERJA OPERASIONAL\r\nPADA USAHA KECIL MENENGAH \r\n(Studi pada Sentra Industri Celana Jins, Desa Sukaraos)"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.708063,
+          "oai_identifier": "oai:eprints2.undip.ac.id:25448",
+          "url": "https://eprints2.undip.ac.id/id/eprint/25448/1/S_HOTLIANA%20DEWI%20SARI%20SARAGIH.pdf",
+          "judul": "PENGENDALIAN KUALITAS (QUALITY CONTROL) DALAM\r\nMENINGKATKAN MUTU PRODUK DI GUDANG FINISHED GOODS\r\nPT. INDOFOOD DIVISI NOODLE SEMARANG MENGGUNAKAN\r\nMETODE PDCA (PLAN-DO-CHECK-ACTION)"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.707535,
+          "oai_identifier": "oai:eprints2.undip.ac.id:39369",
+          "url": "https://eprints2.undip.ac.id/id/eprint/39369/1/TA%20DHIYA%20ZULFA%20RHIZKATIANA.pdf",
+          "judul": "PENGENDALIAN KUALITAS LAYANAN UNTUK MENGURANGI KERUSAKAN PRODUK AKIBAT MATERIAL HANDLING EQUIPMENT DI PT YCH INDONESIA SUPPLY POINT BOYOLALI"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.704024,
+          "oai_identifier": "oai:eprints2.undip.ac.id:53762",
+          "url": "https://eprints2.undip.ac.id/id/eprint/53762/1/Fatikah%20Salma%20Nugraheni_14030122120042_COVER.pdf",
+          "judul": "PENGARUH PRODUCT QUALITY DAN PERCEIVED VALUE TERHADAP\r\nREPURCHASE INTENTION MELALUI BRAND TRUST\r\n(STUDI PADA KONSUMEN PRODUK MAKE OVER DI KOTA\r\nSEMARANG)"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.701674,
+          "oai_identifier": "oai:eprints2.undip.ac.id:33996",
+          "url": "https://eprints2.undip.ac.id/id/eprint/33996/1/Cover.pdf",
+          "judul": "PENGARUH PRODUCT QUALITY TERHADAP REPURCHASE\r\nINTENTION MELALUI BRAND TRUST SEBAGAI VARIABEL\r\nINTERVENING PADA PRODUK REXONA\r\n(Studi Pada Pengguna Rexona di Kota Semarang)"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.700836,
+          "oai_identifier": "oai:eprints2.undip.ac.id:50908",
+          "url": "https://eprints2.undip.ac.id/id/eprint/50908/1/FENNYKA%20RAHMAWATI_TI_S2.pdf",
+          "judul": "PENGEMBANGAN SISTEM QUALITY CONTROL UNTUK  DETEKSI CACAT DAN TIPE JARUM JAHIT BERBASIS COMPUTER VISION DAN MACHINE LEARNING"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.691115,
+          "oai_identifier": "oai:eprints2.undip.ac.id:48297",
+          "url": "https://eprints2.undip.ac.id/id/eprint/48297/1/Devi%20Eka%20Nur%20Wulandari_14030122120017_Cover.pdf",
+          "judul": "PENGARUH PRODUCT QUALITY DAN CUSTOMER\r\nEXPERIENCE TERHADAP REPURCHASE INTENTION\r\nMELALUI BRAND TRUST\r\n(STUDI PADA KONSUMEN BRAND SKINCARE SOMETHINC DI KOTA\r\nSEMARANG)"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.688574,
+          "oai_identifier": "oai:eprints2.undip.ac.id:15314",
+          "url": "https://eprints2.undip.ac.id/id/eprint/15314/1/MAL_S_MUHAMMAD%20ABDUL%20GHONI.pdf",
+          "judul": "ANALISIS PERSEDIAAN BARANG DAGANG PADA DISTRIBUTOR\r\nBUAH IMPOR H TUMIRIN DI KABUPATEN BEKASI"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.687895,
+          "oai_identifier": "oai:eprints2.undip.ac.id:12866",
+          "url": "https://eprints2.undip.ac.id/id/eprint/12866/2/cover%202.pdf",
+          "judul": "PERANCANGAN ALAT LABEL REJECTOR KEMASAN MENGGUNAKAN\r\nRASPBERRY PI DENGAN METODE MACHINE LEARNING"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.686869,
+          "oai_identifier": "oai:eprints2.undip.ac.id:25281",
+          "url": "https://eprints2.undip.ac.id/id/eprint/25281/1/S_Alysha%20Zahra%20Maulida.pdf",
+          "judul": "PENGENDALIAN KUALITAS PELAYANAN AKIBAT\r\nKERUSAKAN PRODUK MATERIAL HANDLING EQUIPMENT\r\nPT YCH INDONESIA SUPPLY POINT SEMARANG\r\n(Studi Kasus Pada Customer Kievit)"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.683976,
+          "oai_identifier": "oai:eprints2.undip.ac.id:17237",
+          "url": "https://eprints2.undip.ac.id/id/eprint/17237/1/1.%20COVER.pdf",
+          "judul": "PENGARUH PERSEDIAAN BAHAN BAKU DAN PROSES\r\nPRODUKSI TERHADAP KUALITAS PRODUK PADA\r\nCV. KARYA PERDANA JOMBANG"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.681961,
+          "oai_identifier": "oai:eprints2.undip.ac.id:59446",
+          "url": "https://eprints2.undip.ac.id/id/eprint/59446/1/1.T-COVER-12010114410116.pdf",
+          "judul": "TUDI FAKTOR-FAKTOR YANG\r\nMEMPENGARUHI KEPERCAYAAN \r\nPELANGGAN DALAM MENINGKATKAN\r\nKERJASAMA BERKELANJUTAN \r\n(Studi Pada CV Mitra Kasih Perkasa)"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.680259,
+          "oai_identifier": "oai:eprints2.undip.ac.id:49608",
+          "url": "https://eprints2.undip.ac.id/id/eprint/49608/1/1.%20S-%20Cover-%2012010116120046.pdf",
+          "judul": "ANALISIS PENGARUH LINGKUNGAN TOKO,\r\nVARIASI PRODUK, PROMOSI PENJUALAN,\r\nDAN TENAGA LAYANAN PENJUALAN\r\nTERHADAP KEPUASAN KONSUMEN \r\n(STUDI PADA ALFAMART H825 SEMARANG,\r\nJAWA TENGAH)"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.67639,
+          "oai_identifier": "oai:eprints2.undip.ac.id:61293",
+          "url": "https://eprints2.undip.ac.id/id/eprint/61293/1/1.%20T%20-%20COVER%20-%2012010110400080.pdf",
+          "judul": "ANALISIS PENGARUH MUTU PRODUK, KESESUAIAN HARGA DENGAN MANFAAT, DAN VARIASI PRODUK TERHADAP KEPUASAN PELANGGAN Studi pada Perusahaan Teh Sosro di Kota Semarang"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.67543,
+          "oai_identifier": "oai:eprints2.undip.ac.id:17841",
+          "url": "https://eprints2.undip.ac.id/id/eprint/17841/1/RPM_JODIE%20NUGRAHA.pdf",
+          "judul": "RANCANG BANGUN MEJA UKUR KEDATARAN \r\n(TUGAS KHUSUS PENGUKURAN KEDATARAN \r\nMENGGUNAKAN ALAT UKUR WATERPASS)"
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.670785,
+          "oai_identifier": "oai:eprints2.undip.ac.id:49810",
+          "url": "https://eprints2.undip.ac.id/id/eprint/49810/1/1.T-COVER-12010112410053.pdf",
+          "judul": "ANALISIS PENGARUH KOMUNIKASI DAN KARAKTERISTIK PERUSAHAAN TERHADAP KUALITAS KERJASAMA DALAM MENINGKATKAN KINERJA RANTAI SUPLAI (Studi pada CV. Serba Indah Jaya Semarang)"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.670785,
+          "oai_identifier": "oai:eprints2.undip.ac.id:63410",
+          "url": "https://eprints2.undip.ac.id/id/eprint/63410/1/1.T-COVER-12010112410053.pdf",
+          "judul": "ANALISIS PENGARUH KOMUNIKASI DAN\r\nKARAKTERISTIK PERUSAHAAN TERHADAP\r\nKUALITAS KERJASAMA DALAM MENINGKATKAN\r\nKINERJA RANTAI SUPLAI\r\n(Studi pada CV. Serba Indah Jaya Semarang)"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.668916,
+          "oai_identifier": "oai:eprints2.undip.ac.id:39253",
+          "url": "https://eprints2.undip.ac.id/id/eprint/39253/1/Aina%20Nikita%20%28new%29-cover.pdf",
+          "judul": "IMPLIKASI YURIDIS TERHADAP PENOLAKAN KLAIM GARANSI PRODUK ELEKTRONIK TERHADAP PERLINDUNGAN KONSUMEN DITINJAU DARI UNDANG-UNDANG NOMOR 8 TAHUN 1999 TENTANG PERLINDUNGAN KONSUMEN. _217 DG 2025"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.668229,
+          "oai_identifier": "oai:eprints2.undip.ac.id:16099",
+          "url": "https://eprints2.undip.ac.id/id/eprint/16099/1/s_Rajaa%20Ottoreza%20Eka%20Putra.pdf",
+          "judul": "ANALISIS PENERAPAN QUALITY CONTROL PADA PROSES\r\nBONGKAR MUAT BARANG RITEL DI PT. KAI DAERAH OPERASI\r\n(DAOP) IV SEMARANG"
+        }
+      ]
+    },
+    {
+      "query": "perancangan alat pengering",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.683305,
+          "oai_identifier": "oai:eprints2.undip.ac.id:60477",
+          "url": "https://eprints2.undip.ac.id/id/eprint/60477/1/TA%20Rizky%20Fajar.pdf",
+          "judul": "RANCANG BANGUN MESIN BENDING PIPA GALVANIS 1 1/4 INCI \r\nDENGAN SISTEM ADJUSTABLE ROLLER UNTUK MENCAPAI \r\nKELENGKUNGAN DIAMETER 550 MM"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.675066,
+          "oai_identifier": "oai:eprints2.undip.ac.id:62321",
+          "url": "https://eprints2.undip.ac.id/id/eprint/62321/1/Laporan%20Proyek%20Akhir%20Dzaki.pdf",
+          "judul": "RANCANG BANGUN MESIN BENDING PIPA GALVANIS 1 ¼ INCI \r\nDENGAN SISTEM ADJUSTABLE ROLLER UNTUK MENCAPAI RADIUS \r\nKELENGKUNGAN 325 MM"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.669264,
+          "oai_identifier": "oai:eprints2.undip.ac.id:39270",
+          "url": "https://eprints2.undip.ac.id/id/eprint/39270/9/TA%20%20FULL%20Reinhold%20Samuel%20B%20Pardede.pdf",
+          "judul": "Rancang Bangun Pencetak Kue Kering Otomatis Berbasis Arduino Mega Dengan Proses Plating"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.660167,
+          "oai_identifier": "oai:eprints2.undip.ac.id:29225",
+          "url": "https://eprints2.undip.ac.id/id/eprint/29225/1/RPM_S_AKBAR%20RAMADHAN.pdf",
+          "judul": "MODIFIKASI MESIN PEMARUT DAN PEMERAS JAHE KAPASITAS 30 KG/JAM"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.65237,
+          "oai_identifier": "oai:eprints2.undip.ac.id:12707",
+          "url": "https://eprints2.undip.ac.id/id/eprint/12707/1/TA_Afyoga%20Apip.pdf",
+          "judul": "RANCANG BANGUN ALAT PERAGA PENGUJIAN\r\nDIMENSIONAL UNTUK LABORATORIUM METROLOGI\r\nDAN INSTRUMENTASI (STUDI KASUS PENGUJIAN\r\nDIMENSIONAL BLOK MESIN)"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.65228,
+          "oai_identifier": "oai:eprints2.undip.ac.id:12729",
+          "url": "https://eprints2.undip.ac.id/id/eprint/12729/1/TA_Farah%20Isna%20Tafana%20Audia.pdf",
+          "judul": "RANCANG BANGUN MESIN PARUT PERAS JAHE \r\n KAPASITAS 30 KG/JAM"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.651295,
+          "oai_identifier": "oai:eprints2.undip.ac.id:20127",
+          "url": "https://eprints2.undip.ac.id/id/eprint/20127/1/TA_Mesin_Fauzan.pdf",
+          "judul": "PENGUJIAN KEKUATAN LAS SMAW PADA MATERIAL \r\nSTAINLESS STEEL DAN BAJA AISI 1045"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.637997,
+          "oai_identifier": "oai:eprints2.undip.ac.id:44906",
+          "url": "https://eprints2.undip.ac.id/id/eprint/44906/1/Kapal35.pdf",
+          "judul": "ANALISIS PENGARUH BESAR ARUS LISTRIK DAN MEDIA PENDINGIN PADA PENGELASAN FCAW BAJA ST 37 TERHADAP KEKUATAN TARIK, IMPAK DAN STRUKTUR MIKRO"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.636399,
+          "oai_identifier": "oai:eprints2.undip.ac.id:37422",
+          "url": "https://eprints2.undip.ac.id/id/eprint/37422/1/PROYEK%20AKHIR%20MUHAMMAD%20RIZKY%20400402216550003%5B1%5D%20%287%20AGUSTUS%202025%29%20FOOTNOTE.pdf",
+          "judul": "PENENTUAN KECEPATAN PUTAR MOTOR LISTRIK SIDE SCREW EXTRUDER TIPE CHB 150/80 DI PT HARTONO ISTANA TEKNOLOGI"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.630272,
+          "oai_identifier": "oai:eprints2.undip.ac.id:29110",
+          "url": "https://eprints2.undip.ac.id/id/eprint/29110/1/RPM_S_Ahmad%20Yudan%20Prasetyo.pdf",
+          "judul": "ANALISIS UJI TARIK SAMBUNGAN RUBBER END VESSEL\r\nMENGGUNAKAN METODE COLD SPLICING DENGAN VARIASI\r\nARAH BUFFING UNTUK CORRECTIVE MAINTENANCE TRAILER"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.627129,
+          "oai_identifier": "oai:eprints2.undip.ac.id:18512",
+          "url": "https://eprints2.undip.ac.id/id/eprint/18512/1/S_RPM_ANIS%20MUYASAROH.pdf",
+          "judul": "RANCANG BANGUN FIRETUBE BOILER BERKAPASITAS 60\r\nKG/JAM UNTUK SKALA PROTOTIPE DAN PEMBELAJARAN\r\nDENGAN TEKANAN 3 BAR"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.625432,
+          "oai_identifier": "oai:eprints2.undip.ac.id:16523",
+          "url": "https://eprints2.undip.ac.id/id/eprint/16523/1/S_Muhammad%20Ahnaf.pdf",
+          "judul": "RANCANG BANGUN MESIN FILLING GRAIN DAN POWDER\r\nOTOMATIS BERBASIS MIKROKONTROLER ARDUINO MEGA 2560\r\nUNTUK MENINGKATKAN EFISIENSI PRODUKSI"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.624781,
+          "oai_identifier": "oai:eprints2.undip.ac.id:21289",
+          "url": "https://eprints2.undip.ac.id/id/eprint/21289/1/S_RPM_MUHAMMAD%20SATRIA%20PUTRA.pdf",
+          "judul": "RANCANG BANGUN DAN UJI UNJUK KERJA FIRETUBE\r\nBOILER BERKAPASITAS 60 KG/JAM UNTUK SKALA\r\nPROTOTIPE TEKANAN 3 BAR DENGAN EKONOMIZER"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.624751,
+          "oai_identifier": "oai:eprints2.undip.ac.id:19652",
+          "url": "https://eprints2.undip.ac.id/id/eprint/19652/1/S_TRKP_MIKHAEL%20FERNANDUS%20TAMPUBOLON%20JUDUL.pdf",
+          "judul": "ANALISA PROSES PENGADAAN MESIN INDUK KAPAL PADA \r\nINDUSTRI GALANGAN KAPAL DENGAN MENGGUNAKAN \r\nMETODE SUPPLY CHAIN OPERATION REFERENCE (SCOR) \r\n(STUDI KASUS : PT DOK BAHARI NUSANTARA)"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.623498,
+          "oai_identifier": "oai:eprints2.undip.ac.id:18291",
+          "url": "https://eprints2.undip.ac.id/id/eprint/18291/1/S_HANS%20JOHN%20HONG.pdf",
+          "judul": "RANCANG BANGUN FIRETUBE BOILER BERKAPASITAS 60\r\nKG/JAM UNTUK SKALA PROTOTIPE DAN PEMBELAJARAN\r\nDENGAN TEKANAN 2 BAR"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.623136,
+          "oai_identifier": "oai:eprints2.undip.ac.id:17744",
+          "url": "https://eprints2.undip.ac.id/id/eprint/17744/1/S_Aditya%20Riandika_BAB1.pdf",
+          "judul": "RANCANG BANGUN MESIN PRES HIDROLIK UNTUK SAMPAH \r\nLOGAM BERBASIS PLC OMRON CP1E PADA MESIN PEMILAH \r\nSAMPAH LOGAM DAN NON-LOGAM"
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.617726,
+          "oai_identifier": "oai:eprints2.undip.ac.id:32737",
+          "url": "https://eprints2.undip.ac.id/id/eprint/32737/1/SKRIPSI%20ALFIYODHIYA-1-13.pdf",
+          "judul": "Analisis Manajemen Rantai Pasok Tanaman Anggrek di CV Bunga Alam Lestari Kota Semarang"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.616035,
+          "oai_identifier": "oai:eprints2.undip.ac.id:12785",
+          "url": "https://eprints2.undip.ac.id/id/eprint/12785/1/S_Mutiara%20%26%20Elisya.pdf",
+          "judul": "INOVASI DESAIN BATAKO DALAM BENTUK TETRIS L DENGAN\r\nPENAMBAHAN MODEL INTERLOCK"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.615643,
+          "oai_identifier": "oai:eprints2.undip.ac.id:61067",
+          "url": "https://eprints2.undip.ac.id/id/eprint/61067/1/Rico%20Dinaryadi%2023dt503%20FULL.pdf",
+          "judul": "PENGARUH PENGGUNAAN JENIS BAHAN PENGISI YANG \r\nBERBEDA TERHADAP KARAKTERISTIK FISIK PETIS \r\nKEPALA UDANG (Litopenaeus vannamei) BUBUK (23dt503)"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.614352,
+          "oai_identifier": "oai:eprints2.undip.ac.id:28321",
+          "url": "https://eprints2.undip.ac.id/id/eprint/28321/1/RPM_S_Aga%20Hernanda.pdf",
+          "judul": "RANCANG BANGUN BOILER PIPA API BERKAPASITAS 60KG/JAM UNTUK SKALA PROTOTIPE DAN PEMBELAJARAN DENGAN TEKANAN 4 BAR"
+        }
+      ]
+    },
+    {
+      "query": "strategi pemasaran produk",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.803658,
+          "oai_identifier": "oai:eprints2.undip.ac.id:15307",
+          "url": "https://eprints2.undip.ac.id/id/eprint/15307/1/MAL_S_Mia%20Permata%20Sari.pdf",
+          "judul": "ANALISIS STRATEGI PEMASARAN PADA BATIK TULIS\r\nBAKARAN NINUK NARDI DI KECAMATAN JUWANA\r\nKABUPATEN PATI"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.767429,
+          "oai_identifier": "oai:eprints2.undip.ac.id:13104",
+          "url": "https://eprints2.undip.ac.id/id/eprint/13104/1/BA%20Manajemen%20Pemasaran_compressed.pdf",
+          "judul": "Buku Ajar Manajemen pemasaran"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.758278,
+          "oai_identifier": "oai:eprints2.undip.ac.id:61950",
+          "url": "https://eprints2.undip.ac.id/id/eprint/61950/1/023%20HARIANA%20DAMERIA%20LUMBAN%20GAOL%20-%20cover.pdf",
+          "judul": "“Aspek Hukum Pemanfaatan Sistem Bundling dalam Pemasaran\r\nProduk”. _023 DG 2016"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.750188,
+          "oai_identifier": "oai:eprints2.undip.ac.id:23092",
+          "url": "https://eprints2.undip.ac.id/id/eprint/23092/2/Bagian%201.pdf",
+          "judul": "ANALISIS EFISIENSI PEMASARAN JAGUNG  (Zea mays) \r\nDI KECAMATAN SUKOLILO KABUPATEN PATI"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.744544,
+          "oai_identifier": "oai:eprints2.undip.ac.id:38523",
+          "url": "https://eprints2.undip.ac.id/id/eprint/38523/1/1.%20S%20-%20Cover%20-%2012010117140149.pdf",
+          "judul": "ANALISIS PEMASARAN ALPUKAT LOKAL (Perseaamericana.) DI DUSUN KALIBENING DESA KEBONDALEM KECAMATAN JAMBU KABUPATEN SEMARANG"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.742508,
+          "oai_identifier": "oai:eprints2.undip.ac.id:22375",
+          "url": "https://eprints2.undip.ac.id/id/eprint/22375/1/Felisa%20Nurwidyastuti_abstrak.pdf",
+          "judul": "PERLINDUNGAN HUKUM TERHADAP KONSUMEN ATAS STRATEGI\r\nUP-SELLING OLEH PELAKU USAHA TANPA PERSETUJUAN KONSUMEN. _036 Dagang 2024"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.733346,
+          "oai_identifier": "oai:eprints2.undip.ac.id:22127",
+          "url": "https://eprints2.undip.ac.id/id/eprint/22127/1/anindya%20aliftia%20baharsan-cover.pdf",
+          "judul": "PERLINDUNGAN HUKUM BAGI KONSUMEN KEDAI STARBUCKS\r\nINDONESIA TERKAIT PRAKTIK UPSELLING YANG MENIMBULKAN\r\nKERUGIAN DITINJAU DARI UNDANG-UNDANG NOMOR 8 TAHUN 1999 TENTANG PERLINDUNGAN KONSUMEN. _031 Dagang 2024"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.732108,
+          "oai_identifier": "oai:eprints2.undip.ac.id:19823",
+          "url": "https://eprints2.undip.ac.id/id/eprint/19823/1/S_INHUM_%20Sarah%20Aprilisti%20Cover.pdf",
+          "judul": "PRODUKSI MERCHANDISE SEBAGAI MEDIA PROMOSI HOTEL DAFAM SEMARANG"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.731988,
+          "oai_identifier": "oai:eprints2.undip.ac.id:27724",
+          "url": "https://eprints2.undip.ac.id/id/eprint/27724/1/NANCY%20AGANIS%20PURBA-cover.pdf",
+          "judul": "IMPLEMENTASI PERLINDUNGAN KONSUMEN BITTERSWEET BY NAJLA MENGENAI IKLAN YANG BERLEBIHAN DITINJAU DARI UU NO. 8 TAHUN 1999 TENTANG PERLINDUNGAN KONSUMEN. _290 dg 2024"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.729851,
+          "oai_identifier": "oai:eprints2.undip.ac.id:25079",
+          "url": "https://eprints2.undip.ac.id/id/eprint/25079/1/S_DINDA%20MAHARANI.pdf",
+          "judul": "PRODUKSI MEDIA PUBLIC RELATIONS MERCHANDISE\r\nKIT GUNA MENINGKATKAN BRAND AWARENESS GFORCE"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.726204,
+          "oai_identifier": "oai:eprints2.undip.ac.id:8044",
+          "url": "https://eprints2.undip.ac.id/id/eprint/8044/1/COVER.pdf",
+          "judul": "Pengaruh Brand Image dan Kualitas Produk Terhadap Loyalitas Konsumen Melalui Kepuasan Konsumen\r\n( Studi Pada Konsumen J.Co Donuts & Coffee di Semarang ) / 36/adbis/2020"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.719168,
+          "oai_identifier": "oai:eprints2.undip.ac.id:57664",
+          "url": "https://eprints2.undip.ac.id/id/eprint/57664/1/1.%20S%20-%20Cover%20-%2012010113130273.pdf",
+          "judul": "PENGARUH PERSONALIZED ADS TERHADAP BRAND AWARENESS"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.709187,
+          "oai_identifier": "oai:eprints2.undip.ac.id:59639",
+          "url": "https://eprints2.undip.ac.id/id/eprint/59639/1/RAJWA%20RAMADHANI%20RIFKI_COVER.pdf",
+          "judul": "ANALISIS YURIDIS PRAKTIK UPSELLING OLEH INDUSTRI FOOD AND BEVERAGE DITINJAU DARI PERLINDUNGAN HAK KONSUMEN. _222 DG 2026"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.705471,
+          "oai_identifier": "oai:eprints2.undip.ac.id:16898",
+          "url": "https://eprints2.undip.ac.id/id/eprint/16898/1/Cover.pdf",
+          "judul": "PENGARUH PROMOSI DAN KUALITAS PRODUK \r\nTERHADAP KEPUTUSAN PEMBELIAN DENGAN CITRA \r\nMEREK SEBAGAI VARIABEL MEDIASI\r\n(STUDI PADA KONSUMEN PRODUK SEPATU NIKE DI KOTA \r\nSEMARANG) 134adbis2023"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.702285,
+          "oai_identifier": "oai:eprints2.undip.ac.id:62574",
+          "url": "https://eprints2.undip.ac.id/id/eprint/62574/1/1.S-%20COVER-%20C2A008192.pdf",
+          "judul": "PENGARUH STRATEGI PELAYANAN OUTLET DAN HUBUNGAN\r\nDENGAN OUTLET TERHADAP KINERJA SELLING-IN SERTA\r\nDAMPAKNYA TERHADAP KINERJA PEMASARAN\r\n(Studi : Outlet yang menjual Memory Card Sandisk di Semarang)"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.702266,
+          "oai_identifier": "oai:eprints2.undip.ac.id:50574",
+          "url": "https://eprints2.undip.ac.id/id/eprint/50574/1/1.%20S%20-%20Cover%20-%2012010118120032.pdf",
+          "judul": "ANALISIS PENGARUH KREDIBILITAS\r\nINFLUENCER DI MEDIA SOSIAL TERHADAP\r\nPURCHASE INTENTION DENGAN BRAND \r\nENGAGEMENT SEBAGAI VARIABEL MEDIASI\r\n(Studi Pada Konsumen Produk Makanan Lokasaji)"
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.701378,
+          "oai_identifier": "oai:eprints2.undip.ac.id:8269",
+          "url": "https://eprints2.undip.ac.id/id/eprint/8269/1/COVER.pdf",
+          "judul": "PENGARUH PROMOSI DAN ELECTRONIC WORD OF MOUTH PADA MARKET PLACE BUKALAPAK\r\nTERHADAP KEPUTUSAN PEMBELIAN\r\n\r\n(STUDI PADA PENGGUNA MARKETPLACE BUKALAPAK) /52/adbis/2021"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.700922,
+          "oai_identifier": "oai:eprints2.undip.ac.id:53397",
+          "url": "https://eprints2.undip.ac.id/id/eprint/53397/2/Zetta_Skripsi%20Bagian%201.pdf",
+          "judul": "Pengaruh Bauran Pemasaran terhadap Kepuasan Konsumen Keboen Buah Tembalang Kota Semarang"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.700026,
+          "oai_identifier": "oai:eprints2.undip.ac.id:30048",
+          "url": "https://eprints2.undip.ac.id/id/eprint/30048/1/COVER.pdf",
+          "judul": "ANALISIS STRATEGITALENT DEVELOPMENT UNTUK MENCIPTAKAN\r\nINNOVATIVE WORK BEHAVIOR\r\n(STUDI PADA DIVISI MARKETING PT RAJAWALI NUSINDO CAB. SEMARANG)"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.699341,
+          "oai_identifier": "oai:eprints2.undip.ac.id:63961",
+          "url": "https://eprints2.undip.ac.id/id/eprint/63961/1/1.%20S%20%E2%80%93%20Cover%20%E2%80%93%20C2A006109.pdf",
+          "judul": "ANALISIS GAYA HIDUP DAN PERILAKU PEMBELIAN\r\nPERHIASAN PERAK\r\n (Studi Pada Toko Perhiasan Perak di Pasar Peterongan Semarang)"
+        }
+      ]
+    },
+    {
+      "query": "analisis laporan keuangan",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.801549,
+          "oai_identifier": "oai:eprints2.undip.ac.id:56946",
+          "url": "https://eprints2.undip.ac.id/id/eprint/56946/1/1.%20S%20%E2%80%93%20Cover%20%E2%80%93%20C2C306024.pdf",
+          "judul": "KEMAMPUAN LABA DAN ARUS KAS DALAM MEMPREDIKSI LABA DAN ARUS KAS MASA MENDATANG"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.789267,
+          "oai_identifier": "oai:eprints2.undip.ac.id:50588",
+          "url": "https://eprints2.undip.ac.id/id/eprint/50588/1/1.T-Cover-12030114410018.pdf",
+          "judul": "PENGARUH JUMLAH ANGGOTA, BESARAN (SIZE) KOPERASI,\r\nGEARING, DAN LIKUIDITAS KOPERASI TERHADAP\r\nPERMINTAAN JASA AUDIT EKSTERNAL \r\n( Studi Survei Pada Koperasi Yang Terdaftar Di Dinas Koperasi Kota Bandung)"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.785043,
+          "oai_identifier": "oai:eprints2.undip.ac.id:16154",
+          "url": "https://eprints2.undip.ac.id/id/eprint/16154/1/Kevita%20Stella%20Marmora_cover.pdf",
+          "judul": "PERLINDUNGAN HUKUM BAGI INVESTOR PASAR MODAL DALAM\r\nPEMALSUAN LAPORAN KEUANGAN PERUSAHAAN TERBUKA. _125 Dagang 2023"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.747275,
+          "oai_identifier": "oai:eprints2.undip.ac.id:56404",
+          "url": "https://eprints2.undip.ac.id/id/eprint/56404/1/1.S-COVER-12030110130184.pdf",
+          "judul": "STUDI PEMANFAATAN INFORMASI LAPORAN REALISASI ANGGARAN DI LINGKUNGAN PEMERINTAH DAERAH PROVINSI JAWA TENGAH"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.745806,
+          "oai_identifier": "oai:eprints2.undip.ac.id:43803",
+          "url": "https://eprints2.undip.ac.id/id/eprint/43803/1/1.%20T%20-%20Cover%20-%2012030123410021.pdf",
+          "judul": "DETERMINAN, KONSEKUENSI, MEKANISME DETEKSI DAN PENCEGAHAN FINANCIAL RESTATEMENT – A SYSTEMATIC LITERATURE REVIEW"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.741236,
+          "oai_identifier": "oai:eprints2.undip.ac.id:61023",
+          "url": "https://eprints2.undip.ac.id/id/eprint/61023/1/1.T-Cover-C4A%20007180.pdf",
+          "judul": "ANALISIS PENGARUH CAR, NIM, LDR,NPL, BOPO DAN EAQ\r\nTERHADAP PERUBAHAN LABA \r\n( Studi Empiris Pada Bank Umum di Indonesia \r\nPeriode Laporan Keuangan Tahun 2004 – 2007 )"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.733092,
+          "oai_identifier": "oai:eprints2.undip.ac.id:30918",
+          "url": "https://eprints2.undip.ac.id/id/eprint/30918/1/1._T___Cover___12030120410012.pdf",
+          "judul": "PERAN STRUKTUR KEPEMILIKAN DALAM\r\nHUBUNGAN ANTARA PENGENDALIAN INTERNAL\r\nDAN KUALITAS PELAPORAN KEUANGAN"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.725352,
+          "oai_identifier": "oai:eprints2.undip.ac.id:63823",
+          "url": "https://eprints2.undip.ac.id/id/eprint/63823/1/1.%20S%20-%20Cover%20-%2012010118120089.pdf",
+          "judul": "ANALISIS PENGARUH FINANCIAL INDICATORS,\r\nFIRM SIZE, DAN INSTITUTIONAL OWNERSHIP\r\nTERHADAP FINANCIAL DISTRESS \r\n(Studi Empiris pada Perusahaan Property dan Real estate di BEI Periode\r\nTahun 2016 – 2020)"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.724327,
+          "oai_identifier": "oai:eprints2.undip.ac.id:47704",
+          "url": "https://eprints2.undip.ac.id/id/eprint/47704/1/1.%20S%20-%20Cover%20-%2012030122140284.pdf",
+          "judul": "PENGARUH FRAUD HEPTAGON TERHADAP KECENDERUNGAN FRAUDULENT FINANCIAL REPORTING (Studi Empiris pada Perusahaan Sektor Perbankan yang Terdaftar di Bursa Efek Indonesia Periode 2022–2024)"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.724322,
+          "oai_identifier": "oai:eprints2.undip.ac.id:47967",
+          "url": "https://eprints2.undip.ac.id/id/eprint/47967/1/S%20-%20Cover%20-%2012030118130109.pdf",
+          "judul": "ANALISIS PENGARUH TEKANAN, PELUANG, RASIONALISASI, DAN KAPABILITAS TERHADAP KEMUNGKINAN KECURANGAN LAPORAN KEUANGAN (Studi Empiris pada Perusahaan Manufaktur yang Terdaftar di BEI Periode 2016-2020)"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.723166,
+          "oai_identifier": "oai:eprints2.undip.ac.id:46498",
+          "url": "https://eprints2.undip.ac.id/id/eprint/46498/1/1.T-Cover-12030120420031.pdf",
+          "judul": "REPUTASI KAP MEMODERASI HUBUNGAN ANTARA\r\nPROFITABILITAS, SOLVABILITAS DAN UKURAN PERUSAHAAN\r\nTERHADAP AUDIT DELAY PADA PERUSAHAAN CONSUMER\r\nNON-CYCLICALS TAHUN 2016-2019"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.721224,
+          "oai_identifier": "oai:eprints2.undip.ac.id:8625",
+          "url": "https://eprints2.undip.ac.id/id/eprint/8625/1/1.%20COVER.pdf",
+          "judul": "PENGEMBANGAN APLIKASI KEUANGAN MENGGUNAKAN\r\nICONIX PROCESS (STUDI KASUS: PT. SALAM GLOBAL CORPORA)"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.718161,
+          "oai_identifier": "oai:eprints2.undip.ac.id:43607",
+          "url": "https://eprints2.undip.ac.id/id/eprint/43607/1/1.%20COVER.pdf",
+          "judul": "Analisis Kinerja Klasifikasi Algoritma Random Forest Dilengkapi Smote Dan Threshold Optimization Untuk Deteksi Kecurangan Laporan Keuangan Emiten Indeks Papan Utama Indonesia"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.716077,
+          "oai_identifier": "oai:eprints2.undip.ac.id:20243",
+          "url": "https://eprints2.undip.ac.id/id/eprint/20243/1/Luthfianto%20Ashari%20Amanulloh%2023dpt261.pdf",
+          "judul": "ANALISIS FINANSIAL TINGKAT KEUNTUNGAN NELAYAN GILLNET YANG BERPANGKALAN DI PERAIRAN RAWA PENING, KABUPATEN SEMARANG (23dpt261)"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.715925,
+          "oai_identifier": "oai:eprints2.undip.ac.id:31252",
+          "url": "https://eprints2.undip.ac.id/id/eprint/31252/1/01._T___COVER___1203019420069.pdf",
+          "judul": "FAKTOR – FAKTOR YANG MEMPENGARUHI FINANCIAL STATEMENT \r\nFRAUD: KOMITE AUDIT SEBAGAI VARIABEL MODERASI"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.715414,
+          "oai_identifier": "oai:eprints2.undip.ac.id:62423",
+          "url": "https://eprints2.undip.ac.id/id/eprint/62423/1/1.%20S%20-%20Cover%20-%2012030122140216.pdf",
+          "judul": "PENGARUH EFEKTIVITAS INTERNAL CONTROL OVER FINANCIAL REPORTING (ICOFR) TERHADAP KUALITAS LAPORAN KEUANGAN DENGAN EARNINGS MANAGEMENT SEBAGAI VARIABEL MEDIASI\r\n(Studi Empiris pada Perusahaan Manufaktur yang Terdaftar di BEI pada Tahun 2022-2024)"
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.714799,
+          "oai_identifier": "oai:eprints2.undip.ac.id:37182",
+          "url": "https://eprints2.undip.ac.id/id/eprint/37182/1/S_AP_Syabilla%20Catur.pdf",
+          "judul": "ANALISIS PENGARUH LIKUDITAS, SOLVABILITAS, DAN PROFITABILITAS TERHADAP KINERJA KEUANGAN PERUSAHAAN (Studi Empiris Perusahaan Manufaktur Sub Sektor Makanan dan Minuman yang terdaftar di BEI 2019-2023)"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.714017,
+          "oai_identifier": "oai:eprints2.undip.ac.id:54238",
+          "url": "https://eprints2.undip.ac.id/id/eprint/54238/1/1.%20S%20-%20Cover%20-%20C2C007054.pdf",
+          "judul": "ANALISIS FAKTOR-FAKTOR YANG BERPENGARUH TERHADAP MANAJEMEN LABA (Studi pada Perusahaan Sektor Perbankan yang Terdaftar di Bursa Efek Indonesia periode tahun 2006-2008)"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.711021,
+          "oai_identifier": "oai:eprints2.undip.ac.id:45776",
+          "url": "https://eprints2.undip.ac.id/id/eprint/45776/1/1.%20S%20-%20Cover%20-%2012030122140296.pdf",
+          "judul": "ANALISIS KAJIAN PSAK 118 TERHADAP TEMPLATE LAPORAN KEUANGAN PERUSAHAAN EFEK: STUDI KASUS PADA SISTEM PELAPORAN E-REPORTING OTORITAS JASA KEUANGAN"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.710105,
+          "oai_identifier": "oai:eprints2.undip.ac.id:43406",
+          "url": "https://eprints2.undip.ac.id/id/eprint/43406/1/Brigitta%20%20Naomi%20-%20cover.pdf",
+          "judul": "TANGGUNG JAWAB HUKUM AKUNTAN PUBLIK TERHADAP MANIPULASI LAPORAN KEUANGAN PERSEROAN TERBATAS TERBUKA (PT. GARUDA INDONESIA PERSERO TBK). _Dagang 2020"
+        }
+      ]
+    },
+    {
+      "query": "sistem monitoring berbasis mikrokontroler",
+      "results": [
+        {
+          "peringkat": 1,
+          "skor": 0.690908,
+          "oai_identifier": "oai:eprints2.undip.ac.id:20075",
+          "url": "https://eprints2.undip.ac.id/id/eprint/20075/1/TA_INSEL_HANIFAH%20HUWAIDA_Revisi1.docx",
+          "judul": "RANCANG BANGUN PROTOTYPE SISTEM MONITORING \r\nVOLUME KENDARAAN MENGGUNAKAN SENSOR LOGAM SN04 \r\nBERBASIS MIKROKONTROLER ESP32"
+        },
+        {
+          "peringkat": 2,
+          "skor": 0.689115,
+          "oai_identifier": "oai:eprints2.undip.ac.id:39594",
+          "url": "https://eprints2.undip.ac.id/id/eprint/39594/1/S_TRO_SATRIO%20PINANDITO.pdf",
+          "judul": "RANCANG BANGUN ALAT DETEKSI SUDUT FASE GELOMBANG PADA TEGANGAN LISTRIK SECARA OTOMATIS BERBASIS MIKROKONROLLER ATMEGA328P"
+        },
+        {
+          "peringkat": 3,
+          "skor": 0.6733,
+          "oai_identifier": "oai:eprints2.undip.ac.id:21032",
+          "url": "https://eprints2.undip.ac.id/id/eprint/21032/1/TA_Instrumentasi%20dan%20Elektronika_Naufal%20Maulana%20Abitta.pdf",
+          "judul": "SISTEM PENGATURAN LALU LINTAS YANG\r\nTERINTEGRASI MENGGUNAKAN SENSOR PROXIMITY\r\nBERBASIS MIKROKONTROLER"
+        },
+        {
+          "peringkat": 4,
+          "skor": 0.668257,
+          "oai_identifier": "oai:eprints2.undip.ac.id:38115",
+          "url": "https://eprints2.undip.ac.id/id/eprint/38115/1/Laporan%20TA%20Muhammad%20Faiz%20Ath%20T%20TLI%2021%20TTD.pdf",
+          "judul": "RANCANG BANGUN SISTEM PENDETEKSI SAMBARAN PETIR BERBASIS RANGKAIAN PENERIMA SINYAL AMPLITUDE MODULATION DENGAN MONITORING THINGSPEAK"
+        },
+        {
+          "peringkat": 5,
+          "skor": 0.665742,
+          "oai_identifier": "oai:eprints2.undip.ac.id:28888",
+          "url": "https://eprints2.undip.ac.id/id/eprint/28888/1/TLI_S_Muhammad%20Daffa%20Hidayat.pdf",
+          "judul": "RANCANG BANGUN SISTEM DETEKSI OBJEK DENGAN REMOTE CONTROL CAR BERBASIS ARDUINO UNO DAN SENSOR HC-SR04"
+        },
+        {
+          "peringkat": 6,
+          "skor": 0.654488,
+          "oai_identifier": "oai:eprints2.undip.ac.id:53938",
+          "url": "https://eprints2.undip.ac.id/id/eprint/53938/1/SKRIPSI_IZZAH%20NIDA%27UL%20FITRAH_24040122120007%20%281%29.rar",
+          "judul": "Rancang Bangun Sistem Pengukur Kelajuan Kendaraan Berbasis Sensor HC-SR04 dengan Metode Pengukuran Dari Depan Dan Samping Terintegrasi Internet Of Things"
+        },
+        {
+          "peringkat": 7,
+          "skor": 0.645421,
+          "oai_identifier": "oai:eprints2.undip.ac.id:20016",
+          "url": "https://eprints2.undip.ac.id/id/eprint/20016/1/LAPORAN%20TA_SHEVA%20AISHA%20PUTRI_INSTRUMENTASI%20DAN%20ELEKTRONIKA.pdf",
+          "judul": "RANCANG BANGUN SISTEM PEMANTAUAN KECEPATAN\r\nKENDARAAN PADA SUATU KAWASAN MENGGUNAKAN\r\nMIKROKONTROLER ESP32"
+        },
+        {
+          "peringkat": 8,
+          "skor": 0.638641,
+          "oai_identifier": "oai:eprints2.undip.ac.id:62108",
+          "url": "https://eprints2.undip.ac.id/id/eprint/62108/1/LAPORAN%20SIDANG%20TUGAS%20AKHIR_FAWAZ%20ZAIDHAN%20WAFDAN%20ISNANDIWA.pdf",
+          "judul": "RANCANG BANGUN  KONTROL AUTOFOKUS UNTUK MIKROSKOP DIGITAL MENGGUNAKAN METODE OTSU BERBASIS MIKROKONTROLER ESP32"
+        },
+        {
+          "peringkat": 9,
+          "skor": 0.638178,
+          "oai_identifier": "oai:eprints2.undip.ac.id:29008",
+          "url": "https://eprints2.undip.ac.id/id/eprint/29008/1/TRO_S_Fadli%20Ramadhan.pdf",
+          "judul": "AUTOMATIC LABELING MACHINE MENGGUNAKAN SENSOR\r\nULTRASONIC DAN INFRARED PROXIMITY BERBASIS ARDUINO\r\nMEGA 2560"
+        },
+        {
+          "peringkat": 10,
+          "skor": 0.637208,
+          "oai_identifier": "oai:eprints2.undip.ac.id:62664",
+          "url": "https://eprints2.undip.ac.id/id/eprint/62664/1/Laporan_Tugas%20Akhir_Putri%20Dwi%20Saldra_TRO.pdf",
+          "judul": "Rancang Bangun Sistem Monitoring Massa dan Susut Bobot, Kontrol Kelembaban pada Alat Pengering Cabai (Chilli Dehydrator) Berbasis ESP32"
+        },
+        {
+          "peringkat": 11,
+          "skor": 0.632402,
+          "oai_identifier": "oai:eprints2.undip.ac.id:15167",
+          "url": "https://eprints2.undip.ac.id/id/eprint/15167/1/S_Firga%20Restu%20Harindra.pdf",
+          "judul": "MONITORING PEMAKAIAN ENERGI LISTRIK BERBASIS IOT\r\nMENGGUNAKAN APLIKASI BLYNK"
+        },
+        {
+          "peringkat": 12,
+          "skor": 0.624357,
+          "oai_identifier": "oai:eprints2.undip.ac.id:25043",
+          "url": "https://eprints2.undip.ac.id/id/eprint/25043/1/S_Suryanusaciptaning%20Akbar.pdf",
+          "judul": "ANALISIS MODEL SISTEM RANCANG BANGUN MONITORING\r\nTRIM KAPAL MENGGUNAKAN PEMROGRAMAN VS CODE\r\nBERBASIS INTERNET OF THINGS"
+        },
+        {
+          "peringkat": 13,
+          "skor": 0.624182,
+          "oai_identifier": "oai:eprints2.undip.ac.id:12779",
+          "url": "https://eprints2.undip.ac.id/id/eprint/12779/1/TA_Naufal%20Ibnu%20Aziz%20D_40040220655017.pdf",
+          "judul": "RANCANG BANGUN ALAT UJI KELURUSAN BENDA\r\nBERBASIS ARDUINO UNO DENGAN MENGGUNAKAN\r\nSENSOR HC-SR04"
+        },
+        {
+          "peringkat": 14,
+          "skor": 0.622948,
+          "oai_identifier": "oai:eprints2.undip.ac.id:55028",
+          "url": "https://eprints2.undip.ac.id/id/eprint/55028/8/FULLBAB.pdf",
+          "judul": "RANCANG BANGUN SISTEM AUTOMATED OPTICAL INSPECTION \r\nBERBASIS CONVOLUTIONAL NEURAL NETWORK UNTUK \r\nKLASIFIKASI KUALITAS SOLDER PCB THT PADA LINI CONVEYOR"
+        },
+        {
+          "peringkat": 15,
+          "skor": 0.620289,
+          "oai_identifier": "oai:eprints2.undip.ac.id:47166",
+          "url": "https://eprints2.undip.ac.id/id/eprint/47166/1/Elektro114.pdf",
+          "judul": "PERANCANGAN SISTEM KONTROL DAN MONITORING \r\nPADA ALAT PASTEURISASI SUSU MENGGUNAKAN \r\nARDUINO UNO R3"
+        },
+        {
+          "peringkat": 16,
+          "skor": 0.616764,
+          "oai_identifier": "oai:eprints2.undip.ac.id:17181",
+          "url": "https://eprints2.undip.ac.id/id/eprint/17181/1/COVER-BAB%20I_Dhika%20Pahleva%20Kurniawan.pdf",
+          "judul": "RANCANG BANGUN PROTOTYPE SISTEM MONITORING DAN\r\nKONTROL SUHU KELEMBAPAN PADA KUBIKEL 20 KV DENGAN\r\nINTERFACING THINGSPEAK"
+        },
+        {
+          "peringkat": 17,
+          "skor": 0.610053,
+          "oai_identifier": "oai:eprints2.undip.ac.id:62109",
+          "url": "https://eprints2.undip.ac.id/id/eprint/62109/1/LAPORAN%20SIDANG%20TUGAS%20AKHIR_FAIZ%20ATHALLAH%20WIRA%20RAKSA.pdf",
+          "judul": "PENGEMBANGAN SISTEM KONTROL OTOMATIS PERBESARAN MIKROSKOP DIGITAL BERBASIS PENGOLAHAN CITRA DAN ESP 32"
+        },
+        {
+          "peringkat": 18,
+          "skor": 0.607207,
+          "oai_identifier": "oai:eprints2.undip.ac.id:45382",
+          "url": "https://eprints2.undip.ac.id/id/eprint/45382/1/1.%20Cover.pdf",
+          "judul": "Rancang Bangun Prototipe Sistem Kendali Pintu Garasi dan Lampu Otomatis Menggunakan Sensor HC-SR04 Berbasis Mikrokontroler"
+        },
+        {
+          "peringkat": 19,
+          "skor": 0.607022,
+          "oai_identifier": "oai:eprints2.undip.ac.id:20065",
+          "url": "https://eprints2.undip.ac.id/id/eprint/20065/1/LAPORAN%20TA_Dafa%20R_INSTRUMENTASI%20DAN%20ELEKTRONIKA.pdf",
+          "judul": "PROTOTYPE ALAT KENDALI SUHU DAN KELEMBABAN PADA RUANG KAMAR BERBASIS MIKROKONTROLER"
+        },
+        {
+          "peringkat": 20,
+          "skor": 0.606656,
+          "oai_identifier": "oai:eprints2.undip.ac.id:44433",
+          "url": "https://eprints2.undip.ac.id/id/eprint/44433/1/Elektro59.pdf",
+          "judul": "PERANCANGAN PENGENDALIAN SISTEM OTOMATISASI DAN\r\nMONITORING YANG EFEKTIF PADA AUTOFEEDS SMART\r\nFARMING KANDANG AYAM UNTUK PAKAN DAN MINUM SECARA\r\nREAL TIME"
+        }
+      ]
+    }
+  ]
+}
