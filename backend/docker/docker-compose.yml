@@ -38,7 +38,7 @@ services:
       - "${API_PORT:-8000}:8000"
     volumes:
       # The whole data directory: ChromaDB needs write access, and `/ready`
-      # reads `history.json` written next to `documents.json` by the CLI.
+      # reads `history.json` written next to the corpus by the CLI.
       # Docker creates this as root if it is missing, which the container (UID
       # APP_UID) then cannot write. `docker-entrypoint.sh` detects that and says
       # so; create the directory as your own user before the first `up`.
@@ -66,8 +66,8 @@ services:
 
   # Ingestion CLI: the same image with the ingestion package (INGEST=1), so the
   # cached torch layer is reused instead of downloaded again. The whole backend
-  # directory is mounted because the script writes ./data/documents.json as well
-  # as ./data/vector_db.
+  # directory is mounted because the script writes ./data/temp/refined.json as
+  # well as ./data/vector_db.
   #
   #   docker compose -f docker/docker-compose.yml --env-file .env --profile tools run --rm tools --all
   #   docker compose -f docker/docker-compose.yml --env-file .env --profile tools run --rm tools --query "..."

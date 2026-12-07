@@ -32,6 +32,20 @@ from ingestion import (
 )
 
 # ---------- ingest: build_parser and main sequencing ----------
+def test_parser_accepts_allow_mass_delete():
+    args = ingest.build_parser().parse_args(["--index", "--upsert", "--allow-mass-delete"])
+    assert args.allow_mass_delete is True
+    assert args.upsert is True
+    # Refused by default: the guard is opt-in, never implicit.
+    assert ingest.build_parser().parse_args(["--upsert"]).allow_mass_delete is False
+
+
+def test_parser_defaults_json_to_the_derived_refined_corpus():
+    # `--json` defaults to None so the index can derive `TEMP_DIR/refined.json`;
+    # hard-coding a path here would pin it to `documents.json` again.
+    assert ingest.build_parser().parse_args(["--index"]).json is None
+
+
 def test_parser_names_progress_interval_units_explicitly():
     args = ingest.build_parser().parse_args(
         ["--harvest", "--progress-interval-seconds", "2"]
@@ -72,7 +86,7 @@ def test_main_persists_greppable_oai_record_failure(tmp_path, monkeypatch, caplo
         "_current",
         dataclasses.replace(
             ingestion_settings.get(),
-            ingest_json_path=str(data_dir / "documents.json"),
+            ingest_json_path=str(data_dir / "temp" / "refined.json"),
             temp_dir=str(data_dir / "temp"),
         ),
     )
@@ -88,8 +102,10 @@ def test_main_persists_greppable_oai_record_failure(tmp_path, monkeypatch, caplo
     with caplog.at_level("ERROR"):
         assert ingest.main(["--sync"]) == 1
 
+    # The marker is written beside the configured corpus, which is now the
+    # filter's `refined.json` under `TEMP_DIR`.
     marker = json.loads(
-        (data_dir / "oai_sync_failure.json").read_text(encoding="utf-8")
+        (data_dir / "temp" / "oai_sync_failure.json").read_text(encoding="utf-8")
     )
     assert marker["status"] == "blocked"
     assert marker["kind"] == "oai_record"
@@ -112,11 +128,14 @@ def test_successful_sync_clears_previous_oai_failure_marker(
     data_dir = tmp_path / "data"
     temp_dir = data_dir / "temp"
     temp_dir.mkdir(parents=True)
+    # `--sync` refuses overrides, so the configured corpus must be the one the
+    # index derives: the filter's `refined.json` under `TEMP_DIR`.
     ingest_settings(
-        ingest_json_path=str(data_dir / "documents.json"),
+        ingest_json_path=str(temp_dir / "refined.json"),
         temp_dir=str(temp_dir),
     )
-    marker = data_dir / "oai_sync_failure.json"
+    marker = Path(ingestion_settings.get().ingest_json_path).parent / "oai_sync_failure.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps({"status": "blocked"}), encoding="utf-8")
     monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
     monkeypatch.setattr(
@@ -238,10 +257,11 @@ def test_main_all_resets_incremental_sync_state_after_harvest_and_index(
 
     assert ingest.main(["--all"]) == 0
 
-    # `--all` runs every stage that exists today: stage 1, then stage 2. The
-    # normalize stage finds no harvested artifact here and writes nothing;
-    # filter (and with it `index`) arrive with the stages that implement them.
-    assert events == ["harvest"]
+    # `--all` runs the whole pipeline in stage order: harvest, normalize,
+    # filter, index. The normalize stage finds no harvested artifact here and
+    # writes nothing, and filter writes no `refined.json`, but `index` is still
+    # reached -- that is the commit's point: `--all` now ends at stage 4.
+    assert events == ["harvest", "index"]
     assert not state_path.exists()
     assert not pending_path.exists()
 
@@ -578,12 +598,15 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
     document = {
         "title": "Judul",
         "description": "Abstrak",
+        "title_normalized": "Judul",
+        "description_normalized": "Abstrak",
+        "filter_version": index_module.filter_version(),
         "creators": ["Penulis"],
         "url": "https://example.test/1",
         "oai_identifier": "oai:probe:1",
         "oai_datestamp": "2026-01-01T00:00:00Z",
     }
-    data_path = tmp_path / "documents.json"
+    data_path = tmp_path / "refined.json"
     data_path.write_text(json.dumps([document]), encoding="utf-8")
     db_path = tmp_path / "vector_db"
     temp_dir = tmp_path / "temp"

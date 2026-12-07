@@ -29,6 +29,7 @@ import json
 import logging
 import sys
 import time
+from pathlib import Path
 from typing import Sequence
 
 # `chromadb` and `resolve_device` are re-exported for the tests, which patch
@@ -55,6 +56,15 @@ from .sync_state import (
 )
 
 log = logging.getLogger("aisen.ingest")
+
+
+def _sync_json_path(json_path: str | None) -> Path:
+    """The corpus `--sync` will read: its `--json`, or the configured corpus."""
+    return Path(json_path) if json_path is not None else Path(settings.get().ingest_json_path)
+
+
+def _sync_db_path(db_path: str | None) -> Path:
+    return Path(db_path) if db_path is not None else Path(settings.get().db_path)
 
 
 # ---- CLI -------------------------------------------------------------------
@@ -92,8 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--all",
         action="store_true",
         help=(
-            "run every pipeline stage that exists (harvest, normalize, filter; "
-            "index stays behind --index until commit 6)"
+            "run the whole pipeline: harvest, then normalize, filter and index"
         ),
     )
     parser.add_argument("--query", metavar="TEXT", help="run a query against the index")
@@ -134,8 +143,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--json",
-        default=s.ingest_json_path,
-        help="path of the harvested JSON file",
+        default=None,
+        help=(
+            "path of the refined corpus (default: the filter's refined.json in "
+            "TEMP_DIR)"
+        ),
     )
     parser.add_argument(
         "--db", default=s.db_path, help="path of the Chroma directory"
@@ -160,6 +172,15 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "with --sync: refetch the whole repository, replace "
             "harvested.jsonl, and renumber receipt_index from 0"
+        ),
+    )
+    parser.add_argument(
+        "--allow-mass-delete",
+        action="store_true",
+        help=(
+            "with --upsert: permit deleting more than 10%% of the collection. "
+            "Without it, an upsert whose deletion set is larger is refused and "
+            "the collection is left untouched"
         ),
     )
     return parser
@@ -253,7 +274,7 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
 
     try:
         if args.sync:
-            _validate_sync_paths(args.json, args.db)
+            _validate_sync_paths(_sync_json_path(args.json), _sync_db_path(args.db))
 
         with tracked_ingest_lock():
             if args.all or args.harvest:
@@ -302,7 +323,7 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                     }},
                 )
             if args.all or args.normalize:
-                # `--all` runs every stage that exists; stage 2 precedes stage 3.
+                # `--all` runs the whole pipeline; stage 2 precedes stage 3.
                 stage = "normalize"
                 set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
                 stage_started = time.monotonic()
@@ -384,7 +405,9 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                         "duration_s": duration,
                     }},
                 )
-            if args.index:
+            if args.index or args.all:
+                # Stage 4. `--all` reaches it after the filter wrote the
+                # `refined.json` this stage reads.
                 stage = "index"
                 set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
                 stage_started = time.monotonic()
@@ -428,6 +451,7 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                     db_path=args.db,
                     embed_chunk_size=args.embed_chunk_size,
                     stats=upsert_stats,
+                    allow_mass_delete=args.allow_mass_delete,
                 )
                 counts["documents"] = int(upsert_stats.get("documents") or 0)
                 counts["documents_unchanged"] = int(upsert_stats.get("unchanged") or 0)

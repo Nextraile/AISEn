@@ -4,7 +4,7 @@ How the vector database gets built, and the contract the service depends on.
 Everything here happens in the `ingestion/` package, driven by `python -m ingestion.ingest`.
 
 > The app reads `./data/vector_db` and refuses to start without it. That
-> directory, `data/documents.json`, `data/history.json` and `data/temp/` are
+> directory, `data/temp/`, `data/history.json` and `data/backups/` are
 > git-ignored, so a fresh clone has no data until you run
 > `python -m ingestion.ingest --all`.
 >
@@ -15,15 +15,34 @@ Everything here happens in the `ingestion/` package, driven by `python -m ingest
 
 ## Pipeline overview
 
+Four stages, each writing one artifact under `data/temp/` (stage 4's output is
+the Chroma collection itself):
+
 ```
 OAI-PMH (eprints2.undip.ac.id/cgi/oai2)
-        │  harvest + filter
+        │  stage 1: harvest
         ▼
-data/documents.json          (47,993 records in the shipped build)
-        │  embed "{title}. {description}"
+data/temp/harvested.jsonl              55,756 records, raw Dublin Core
+        │  stage 2: normalize
         ▼
-data/vector_db/                 ChromaDB, collection "undip_research_search"
+data/temp/normalized.jsonl             55,756 records + derived fields
+data/temp/normalize_manifest.json
+        │  stage 3: filter
+        ▼
+data/temp/filtered.jsonl               one verdict per record
+data/temp/refined.json                 48,100 kept records
+        │  stage 4: index
+        │  embed "{title_normalized}. {description_normalized}"
+        ▼
+data/vector_db/                        ChromaDB, collection "undip_research_search"
 ```
+
+Measured on the seeded dump (`.opencode/raw/records.jsonl`, 55,756 records): the
+filter kept **48,100** and dropped 7,656 — `no_abstract` 7,289, `deleted` 273,
+`placeholder_abstract` 83, `administrative` 11. The `superseded` and
+`missing_identity` reasons are **zero on the seeded dump** because it holds one
+version per identifier; both become reachable only after a `--sync` records a
+second version of an identifier or an identity-less record (§5a, §5).
 
 ## Stage 1 — Harvest
 
@@ -33,37 +52,24 @@ data/vector_db/                 ChromaDB, collection "undip_research_search"
 | Metadata format | `oai_dc` |
 | Client | `sickle` |
 | Target | 1,000 valid records (default; the shipped build used the full feed) |
-| Observed | 47,993 kept out of ~55,649 scanned |
+| Observed | 55,756 records written to `harvested.jsonl` |
 
-A record is kept when **all** of these hold:
+Stage 1 writes **every** record as received — full Dublin Core, header fields,
+set specs, live and deleted — to `data/temp/harvested.jsonl`, one JSON object
+per line. It applies no filter and no mapping: no record is dropped for having
+no abstract, and an administrative review sheet is still written. That decision
+belongs to stage 3, where it is versioned and reported.
 
-- it has metadata (deleted/broken records are skipped);
-- it has a `description` whose trimmed length exceeds 50 characters;
-- the title does not contain `penilaian sejawat` and the URL does not contain
-  `peer_review` (those are administrative review sheets, not papers).
-
-Extraction rules:
-
-| Field | Rule |
-|---|---|
-| `title` | first `dc:title` |
-| `creators` | all `dc:creator` values (a list) |
-| `description` | first `dc:description` — treated as the abstract |
-| `url` | first `dc:identifier` containing `http` |
-| `date` | first `dc:date`, else `"Tanggal tidak diketahui"` |
-
-Result is written to `data/documents.json`.
-
-Because harvesting stops at `INGEST_TARGET`, a default run indexes an
-**early-page sample** of the OAI feed, not a random or complete sample of
-Undip's repository. The shipped build raised the target to the whole feed and
-kept 47,993 records.
+The blocking record filter that used to live here — deleted/broken records with
+no metadata, a `description` over 50 characters, and the `penilaian sejawat` /
+`peer_review` title and URL checks — is **gone from stage 1**. Its rules now run
+in stage 3 as the `deleted`, `no_abstract` and `administrative` reasons, applied
+to the converged text and reported one reason per record.
 
 ### Why most of the feed never reaches the corpus
 
-The three checks above are not what thins the feed: most raw OAI records carry
-no abstract at all. Measured on 2,900 captured raw records re-run through
-`is_valid_record`, field presence across the raw records:
+Most raw OAI records carry no abstract at all. Measured on 2,900 captured raw
+records, field presence across the raw records:
 
 | Field | Present |
 |---|---|
@@ -74,11 +80,10 @@ no abstract at all. Measured on 2,900 captured raw records re-run through
 | `date` | 23.5% |
 | `description` | 7.0% |
 
-The consequence is that the `description` test in `is_valid_record` removes
-about 82% of raw records on its own, while the administrative title check
-(`penilaian sejawat` / `peer_review`) fires roughly once per 3,000 records. The
-corpus is small because most feed records are not papers with abstracts, not
-because the harvester fails.
+The `no_abstract` rule removes about 82% of raw records on its own, while the
+administrative title check (`penilaian sejawat` / `peer_review`) fires roughly
+once per 3,000 records. The corpus is small because most feed records are not
+papers with abstracts, not because the harvester fails.
 
 One number is easy to misread: `records_skipped` in `data/history.json` counts
 only records the harvester could not parse (the `harvest skipped record`
@@ -141,7 +146,7 @@ feeding it, so two machines running the same code stamp the same value.
 `python -m ingestion.ingest --filter` reads `data/temp/normalized.jsonl` and
 writes `data/temp/filtered.jsonl` (one verdict per record) and
 `data/temp/refined.json` (the kept records, as a JSON array). `--all` runs it
-after normalize; `--index` is not part of `--all`.
+after normalize and before index; `--filter` alone runs just this stage.
 
 **Version resolution runs first.** A first pass builds
 `latest = {key: max(receipt_index)}` over every line, tombstones included,
@@ -178,25 +183,97 @@ byte-identical.
 
 `--status` prints per-stage counts and hashes without running anything.
 
-## Stage 2 — Embed and index
+## Stage 4 — Embed and index
 
 | Setting | Value |
 |---|---|
 | Model | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` |
 | Vector size | 384 |
-| Text embedded | `"{title}. {description}"` |
+| Source | `data/temp/refined.json` — the kept records from stage 3 |
+| Text embedded | `"{title_normalized}. {description_normalized}"` |
+| Metadata | the **original** `title` and `description`, plus `creators`, `url`, `date`, `oai_identifier`, `oai_datestamp` |
 | Encoding | `batch_size=64` |
 | Collection | `undip_research_search` |
 | Distance | `{"hnsw:space": "cosine"}` |
 | Insert batch | 1,000 (Chroma rejects batches above ~5,461) |
 | Document IDs | `record_<sha256>` from the OAI identifier (preferred) or document URL |
 
+The embedder reads the **normalized** pair because that is the text the filter
+measured; the metadata keeps the **original** pair because that is the text a
+user reads and a citation quotes. The normalized title is never shown. The
+separator is `". "`, the same one the pre-filter pipeline used.
+
+### `--upsert`: re-embed, metadata-only, and delete
+
+`--upsert` re-derives the whole corpus decision from `refined.json` and handles
+three kinds of row, keyed on the two hashes:
+
+| Change | Action |
+|---|---|
+| new row (`record_id` not in the collection) | added and embedded |
+| `content_hash` changed | the embedded text changed → **re-embedded** |
+| `content_hash` unchanged, `record_hash` changed | metadata-only → **updated, no embedding** |
+
+Then it **deletes**: every collection id absent from `refined.json` is removed,
+one `collection.delete(ids=...)` per batch. The post-condition is
+`collection.count() == len(refined.json)` and it is asserted, not assumed — a
+mismatch fails the run.
+
+An add-only upsert would leave the vector of every record that became deleted or
+superseded in the collection forever. The **mass-deletion guard** stops the
+opposite failure: a truncated or mis-generated `refined.json` would otherwise
+delete most of the index in one run. A deletion set larger than **10%** of the
+collection is refused before any delete is issued, so a refused run leaves the
+collection untouched. The refusal names the deletion count, the collection
+count, and the flag. Pass `--allow-mass-delete` only when the drop is intended.
+
+`--upsert` refuses when the collection's stored `filter_version` differs from
+`refined.json`'s, or when the collection has none; the second case names
+`--index`. The collection also records `embedding_model`, `id_scheme`,
+`hnsw:space` and `corpus_hash`, and an upsert refuses a mismatch of any of them.
+
+**`--upsert` modifies `data/vector_db` in place.** Two processes on one Chroma
+directory are not supported, so stop the API, run the upsert, and start it
+again.
+
+### Backing up and swapping the vector DB
+
+The JSON artifacts regenerate in seconds; the vector DB takes a full encode. So
+before a full build writes anything, ingestion copies `data/vector_db` to
+`data/backups/<utc>/` and verifies the copy (every relative path and size, plus
+the totals). A copy that fails verification is deleted and the build is
+refused.
+
+It also checks free space first and refuses with a clear message if there is not
+enough: a full rebuild holds at once the four pipeline artifacts, the copy of
+the existing database, and the in-progress Chroma build. Measured on the shipped
+corpus, `data/vector_db` is **1.2 GB** and `harvested.jsonl` is **105 MB**; the
+four artifacts together are roughly **800 MB**, so a full rebuild needs on the
+order of **3 GB** free (twice the current DB plus the artifacts).
+
+**The directory swap is not automated.** The backend holds the Chroma collection
+open for the life of the process, so replacing `data/vector_db` beneath a live
+API serves stale results with no error. The procedure is an operator's, a
+stop-swap-start:
+
+1. Build into a new directory, so the live one is never written:
+   `python -m ingestion.ingest --index --db data/vector_db.new`.
+2. Stop the API process. It holds handles into `data/vector_db`.
+3. `mv data/vector_db data/vector_db.old`
+4. `mv data/vector_db.new data/vector_db`
+5. Start the API.
+6. Delete `data/vector_db.old` only after `/ready` returns healthy.
+
+The search API is unavailable for the duration of steps 3–4 and the restart, on
+the order of seconds. If step 5 fails, `data/vector_db.old` is intact and can be
+renamed back.
+
 **`ingestion/locking.py` takes a single writer lock** and records its progress under
 `data/temp/`, so both stages are resumable:
 
 | Stage | State it keeps | What a rerun does |
 |---|---|---|
-| Harvest | `data/temp/harvest.jsonl` (journal of accepted records; compacted by corpus sync), `data/temp/harvest_state.json` (page cursor, scan counter, target) | Continues from the stored cursor and tops up to `--target` |
+| Harvest | `data/temp/harvested.jsonl` (stage-1 artifact), `data/temp/harvest_state.json` (page cursor, scan counter, target) | Continues from the stored cursor and tops up to `--target` |
 | Index | `data/temp/index_state.json` (phase, corpus fingerprint, model), `data/temp/index_vectors.npy` (finished embedding chunks) | Skips rows already in the collection and vectors already on disk; a finished collection records `corpus_hash` alongside `embedding_model` |
 
 A finished collection records the `corpus_hash` and `embedding_model` it was
@@ -214,19 +291,20 @@ rerun resumes. When `--fresh` discards a non-empty harvest journal it logs
 thrown away is visible; a fresh run with no journal to drop logs nothing. A
 resume is only honoured when the corpus and the model are unchanged. One
 exception: when `data/temp/oai_sync_pending.json` exists, the harvest journal
-is first rebuilt from `data/documents.json` before the run resumes, so an
+is first rebuilt from `data/temp/harvested.jsonl` before the run resumes, so an
 interrupted sync cannot have its withdrawals undone by a stale journal. The OAI
 cursor is kept, so the harvest still resumes rather than restarting.
 Each Chroma ID is stable for a source record: it is a SHA-256 digest of the OAI
 identifier, falling back to the document URL when the OAI identifier is absent.
 The ordered corpus fingerprint is a SHA-256 over each stable ID and its
 `record_hash`. The `content_hash` covers only the embedded text
-(`"{title}. {description}"`), while `record_hash` covers that text plus the
-record metadata. A title or abstract change therefore requires a new embedding;
-a metadata-only change (for example to `creators`, `date` or `url`) changes
-`record_hash` but not `content_hash`, so `--upsert` can update Chroma metadata
-without re-embedding. A changed corpus fingerprint or model prevents an
-interrupted full-index build from resuming against stale rows or vectors.
+(`"{title_normalized}. {description_normalized}"`), while `record_hash` covers
+that text plus the record metadata. A change to the normalized text therefore
+requires a new embedding; a metadata-only change (for example to the original
+`title` or `description`, `creators`, `date` or `url`) changes `record_hash` but
+not `content_hash`, so `--upsert` can update Chroma metadata without
+re-embedding. A changed corpus fingerprint or model prevents an interrupted
+full-index build from resuming against stale rows or vectors.
 
 Stop the API server before a *full* rebuild so it is not querying a collection
 that is being replaced. A resumed build rewrites nothing, so the server can keep
@@ -297,16 +375,18 @@ Other ingestion commands may still use their normal per-run path overrides. When
    python -m ingestion.ingest --all
    ```
 
-   That harvests `eprints2` into `data/documents.json`, then deletes and
-   recreates the Chroma collection only when the corpus or model changed (or
-   `--fresh` is given); otherwise it reports `index up to date`. Use
-   `--harvest` / `--index` to run one stage,
-   `--target N` to change the record count, and `--query "..."` for a
+   That harvests `eprints2` into `data/temp/harvested.jsonl`, normalizes and
+   filters it into `data/temp/refined.json`, then deletes and recreates the
+   Chroma collection only when the corpus or model changed (or `--fresh` is
+   given); otherwise it reports `index up to date`. Use
+   `--harvest` / `--normalize` / `--filter` / `--index` to run one stage,
+   `--limit N` to change the record count, and `--query "..."` for a
    similarity check against the fresh index. Add `--fresh` to discard the resume
    state; without it, the same command resumes an interrupted run and tops the
-   harvest up to `--target`. One exception is a leftover
+   harvest up to `--limit`. One exception is a leftover
    `data/temp/oai_sync_pending.json`: the harvest journal is then rebuilt from
-   `data/documents.json` first, and the run resumes from the stored cursor.
+   `data/temp/harvested.jsonl` first, and the run resumes from the stored cursor.
+   `--status` prints per-stage counts and hashes without running anything.
 
    Without Python on the host, the same script ships in the `tools` Compose
    profile (the serving image does not contain it):
@@ -363,7 +443,7 @@ covers harvesting as well as serving.
 | Harvest logs an exception and stops | OAI endpoint unreachable or rate-limited | Retry later; the run resumes from its cursor. Check the endpoint in a browser |
 | `harvest skipped record` warnings | Records whose fields cannot be parsed | Expected in small numbers; the count is in `data/history.json` as `records_skipped` |
 | Harvest saved fewer records than `--target` | The OAI stream ended before the target | Read the log; the count is not a filter problem |
-| `data/documents.json` missing after an error | The first page never completed | Re-run `python -m ingestion.ingest --harvest`; it resumes from the stored cursor |
+| `data/temp/harvested.jsonl` missing after an error | The first page never completed | Re-run `python -m ingestion.ingest --harvest`; it resumes from the stored cursor |
 | Chroma rejects an insert batch | Batch over the ~5,461 cap | Keep the 1,000-record batching |
 | `documents: 0` in `/ready` after ingest | Wrong `CHROMA_DB_PATH` (relative to CWD) | Run `ingestion/ingest.py` and the server from `backend/` |
 | Search results look random | Collection not built with `hnsw:space=cosine` | Recreate it with `python -m ingestion.ingest --index` |

@@ -50,6 +50,8 @@ EVENT_NAMES = frozenset({
     "embedding_device_resolved",
     "index_completed",
     "index_upsert_completed",
+    "index_mass_delete_refused",
+    "index_backup_completed",
     "ingest_failure_marker_write_failed",
     "journal_read_completed",
     "harvested_read_completed",

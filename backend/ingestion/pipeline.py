@@ -1125,4 +1125,13 @@ def filter_status(*, temp_dir: str | Path | None = None) -> dict:
         "filtered_sha256": digest(filtered),
         "refined_sha256": digest(refined),
     }
+    # Stage 4's input is `refined.json` and its output is the collection, so
+    # `--status` reports the same count stage 4 will index, plus the version
+    # an `--upsert` will be gated against.
+    status["index"] = {
+        "present": refined.exists(),
+        "records": refined_records,
+        "filter_version": refined_version,
+        "source": str(refined),
+    }
     return status

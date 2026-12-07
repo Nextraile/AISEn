@@ -10,9 +10,9 @@ from . import settings
 
 # ---- harvest state ---------------------------------------------------------
 # Everything a resumed harvest needs lives in data/temp/. Stage 1 writes the raw
-# `harvested.jsonl`; the index still reads the corpus file until commit 6.
+# `harvested.jsonl`; the index reads the filter's `refined.json` (commit 6).
 def harvest_paths(temp_dir: str | Path | None = None) -> dict[str, Path]:
-    """Locations of the stage-1 artifact, its cursor, and the corpus shim."""
+    """Locations of the stage-1 artifact and its cursor."""
     s = settings.get()
     base = Path(temp_dir or s.temp_dir)
     return {
@@ -21,10 +21,6 @@ def harvest_paths(temp_dir: str | Path | None = None) -> dict[str, Path]:
         # names that same file rather than a second, older `harvest.jsonl`.
         "journal": base / "harvested.jsonl",
         "state": base / "harvest_state.json",
-        # Temporary compatibility shim: read only by `build_index` until commit
-        # 6 moves the index onto `refined.json`. No stage writes it any more.
-        # Commit 6 deletes this key.
-        "output": Path(s.ingest_json_path),
     }
 
 

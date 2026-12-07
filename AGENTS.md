@@ -24,7 +24,7 @@ a plain Vite app, so the rules below apply as-is.
 
 Each service assumes its own directory as the working directory.
 
-Backend — `common/config.py` (generated: `./data/vector_db`, `data/documents.json`),
+Backend — `common/config.py` (generated: `./data/vector_db`, `data/temp/`),
 `pyproject.toml` (`pythonpath = ["."], testpaths = ["tests"]`), and
 `--env-file .env` are all relative to `backend/`. Compose lives in `backend/docker/`,
 so it must be named with `-f` and its paths are relative to that directory:

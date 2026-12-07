@@ -202,8 +202,9 @@ guidance instead of a list.
 
 ## Data is not in the repository
 
-`backend/data/vector_db/`, `backend/data/documents.json`,
-`backend/data/history.json`, and `backend/data/temp/` are git-ignored, but
+`backend/data/vector_db/`, `backend/data/history.json`,
+`backend/data/backups/`, and `backend/data/temp/` (which holds the four-stage
+pipeline artifacts, ending in `refined.json`) are git-ignored, but
 `backend/data/` itself is
 committed (an empty directory via `data/.gitkeep`) so Docker never has to
 create it as root. A fresh clone has no index. Build it with either path:

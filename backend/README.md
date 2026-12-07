@@ -154,8 +154,10 @@ is the Docker-only path: no `pip install`, and `--query` uses the same
 
 
 For the one-time migration from an older positional-ID collection, run a full
-index build once. After that, `--upsert` updates or adds only records present in
-`data/documents.json` whose searchable content or metadata has changed:
+index build once. After that, `--upsert` brings the collection in line with
+`data/temp/refined.json`: it adds new records, re-embeds records whose
+normalized text changed, updates metadata without re-embedding when only
+metadata changed, and deletes records that left the corpus:
 
 ```bash
 docker compose -f docker/docker-compose.yml --env-file .env --profile tools run --rm tools --index
@@ -163,7 +165,11 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
 ```
 
 An unchanged record is skipped. A metadata-only change updates Chroma metadata
-without re-embedding the abstract.
+without re-embedding the abstract. A deletion set larger than 10% of the
+collection is refused unless `--allow-mass-delete` is passed, so a truncated
+corpus cannot wipe the index in one run. `--upsert` refuses when the
+collection's `filter_version` differs from the corpus's; rebuild with `--index`
+after a filter change.
 
 ### Incremental OAI-PMH sync
 
@@ -184,12 +190,12 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
 
 `--sync` reads the OAI-PMH `Identify` response to choose the repository's
 declared datestamp granularity. On the first run after the full baseline, it
-starts from the newest usable `oai_datestamp` in `data/documents.json`, with a
+starts from the newest usable `oai_datestamp` in `data/temp/harvested.jsonl`, with a
 two-day overlap to cover changes near the end of the baseline harvest (clamped
 to the endpoint's `earliestDatestamp`). If the baseline has no usable
 datestamps, it safely falls back to `earliestDatestamp`. Later runs use the
-saved checkpoint with the same two-day overlap. Sync merges changes into
-`data/documents.json`, upserts changed records, removes returned tombstones
+saved checkpoint with the same two-day overlap. Sync appends changes to
+`data/temp/harvested.jsonl`, upserts changed records, removes returned tombstones
 from Chroma, and only then saves the checkpoint in
 `data/temp/oai_sync_state.json`. A pending change journal in
 `data/temp/oai_sync_pending.json` makes interrupted updates replayable.
@@ -293,7 +299,7 @@ need. `.env.example` is the full inventory with the reasoning for each value.
 | `TZ` | — (Compose: `Asia/Jakarta`) | Local-time zone for processes that use the machine clock (such as `watch.py`). Application text/JSON logs from `common.log` always use UTC. Empty leaves the host's local zone unchanged |
 | `OAI_ENDPOINT` | `https://eprints2.undip.ac.id/cgi/oai2` | Harvest source |
 | `INGEST_TARGET` | `1000` | Valid records to harvest |
-| `INGEST_JSON_PATH` | `data/documents.json` | Harvest output |
+| `INGEST_JSON_PATH` | `data/documents.json` | Legacy pre-filter corpus path. The index now reads the filter's `TEMP_DIR/refined.json`; this setting still locates `history.json` and the sync failure marker |
 | `INSERT_BATCH_SIZE` | `1000` | Records per ChromaDB insert (cap ≈ 5,461) |
 | `EMBED_BATCH_SIZE` | `64` | Documents per embedding batch |
 | `PROGRESS_INTERVAL_SECONDS` | `5` | Minimum seconds between progress lines in long-running loops |
