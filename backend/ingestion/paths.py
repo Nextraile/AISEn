@@ -1,7 +1,8 @@
-"""Where each stage keeps its journal, cursor, and resume markers."""
+"""Where each stage keeps its journal, cursor, resume markers, and artifact."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import settings
@@ -41,3 +42,31 @@ def sync_failure_path() -> Path:
 def index_state_path(temp_dir: str | Path | None = None) -> Path:
     """Where an interrupted index build leaves its phase marker and count."""
     return Path(temp_dir or settings.get().temp_dir) / "index_state.json"
+
+
+# ---- pipeline artifacts (four-stage pipeline) -------------------------------
+@dataclass(frozen=True)
+class PipelinePaths:
+    """The durable artifact of each stage in the four-stage pipeline."""
+
+    harvested: Path
+    normalized: Path
+    normalize_manifest: Path
+    filtered: Path
+    refined: Path
+
+
+def pipeline_paths(temp_dir: str | Path | None = None) -> PipelinePaths:
+    """Locations of the five artifacts the four-stage pipeline reads and writes.
+
+    All five live under `TEMP_DIR`: `refined.json` is the last intermediate, not
+    the final output.
+    """
+    base = Path(temp_dir or settings.get().temp_dir)
+    return PipelinePaths(
+        harvested=base / "harvested.jsonl",
+        normalized=base / "normalized.jsonl",
+        normalize_manifest=base / "normalize_manifest.json",
+        filtered=base / "filtered.jsonl",
+        refined=base / "refined.json",
+    )
