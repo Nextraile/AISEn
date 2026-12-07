@@ -136,6 +136,48 @@ masquerade as the whole corpus.
 `FILTER_VERSION` is computed from code constants with no environment variable
 feeding it, so two machines running the same code stamp the same value.
 
+## Stage 3 — Filter
+
+`python -m ingestion.ingest --filter` reads `data/temp/normalized.jsonl` and
+writes `data/temp/filtered.jsonl` (one verdict per record) and
+`data/temp/refined.json` (the kept records, as a JSON array). `--all` runs it
+after normalize; `--index` is not part of `--all`.
+
+**Version resolution runs first.** A first pass builds
+`latest = {key: max(receipt_index)}` over every line, tombstones included,
+where `key` is the `oai_identifier`, or `url:<url>` when the identifier is empty.
+A record whose `receipt_index` is not the latest for its key is a superseded
+version. Keying by URL matters: a bare `""` key would put every identifier-less
+record in one bucket and wrongly supersede all but the last. A record with
+**both** identifier and URL empty has no key, is absent from `latest`, and rule 1
+is not evaluated for it; it falls through to `missing_identity`.
+
+The ladder, first match wins, exactly one reason per record:
+
+| # | Condition | Reason |
+|---|---|---|
+| 1 | `receipt_index != latest[key]` | `superseded` |
+| 2 | `deleted` | `deleted` |
+| 3 | identifier and URL both empty | `missing_identity` |
+| 4 | title contains `penilaian sejawat`, or URL contains `peer_review` | `administrative` |
+| 5 | `abstract_state == "absent"` | `no_abstract` |
+| 6 | `abstract_state == "placeholder"` | `placeholder_abstract` |
+
+Otherwise the record is **kept**. There is **no word-count floor** and **no
+content-duplicate rule**. Measured on the 2026-12-05 enumeration, the duplicate
+key `(identifier, url:<url>)` formed zero groups of two or more, and the embedder
+does not use a word count, so neither rule could reject a record.
+
+**Write order and crash safety.** Both files are built as `.tmp`, fsynced, then
+`refined.json` is renamed **first** and `filtered.jsonl` second. A crash between
+the renames leaves a valid `refined.json` and a stale `filtered.jsonl`;
+`verify_outputs` refuses that pair (line counts, kept counts and
+`filter_version` must agree) so the rerun is forced. The output is a pure
+function of `normalized.jsonl` and `FILTER_VERSION`: two runs are
+byte-identical.
+
+`--status` prints per-stage counts and hashes without running anything.
+
 ## Stage 2 — Embed and index
 
 | Setting | Value |

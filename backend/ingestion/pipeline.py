@@ -1,9 +1,10 @@
-"""Normalization: the four-stage pipeline's stage 2 (plan §4, commit 4).
+"""Stages 2 and 3 of the four-stage pipeline: normalize, then filter.
 
-One streaming pass over `TEMP_DIR/harvested.jsonl`, writing `normalized.jsonl`
-line for line and a `normalize_manifest.json` beside it. Nothing is filtered and
-nothing is dropped: every harvested record becomes one normalized line, so the
-two files reconcile by construction and stage 3 can key on `receipt_index`.
+**Stage 2 (plan §4, commit 4).** One streaming pass over
+`TEMP_DIR/harvested.jsonl`, writing `normalized.jsonl` line for line and a
+`normalize_manifest.json` beside it. Nothing is filtered and nothing is dropped:
+every harvested record becomes one normalized line, so the two files reconcile
+by construction and stage 3 can key on `receipt_index`.
 
 The record keeps three deliberate field families. `title`, `description` and
 `creators` are the display values exactly as the source published them; they are
@@ -16,6 +17,16 @@ The keyword rule ships **disabled** (`KEYWORD_STRIP_ENABLED = False`). The
 hypothesis it encodes is unverified against a measured sample, and enabling it
 changes the embedded text of a large share of the corpus (plan §4). The audit
 below reports the layouts it would act on; it does not act on them.
+
+**Stage 3 (plan §5, commit 5).** Two passes over `normalized.jsonl`, the corpus
+never held in memory: Pass 0 resolves versions into `latest`, the write pass
+decides each record with the six-rule ladder and writes `filtered.jsonl` (one
+verdict per record) and `refined.json` (the kept records, streamed as a JSON
+array). Version resolution precedes the ladder and is keyed by URL when the
+identifier is empty, so identifier-less records with distinct URLs are not
+collapsed into one bucket. There is no content-duplicate rule and no word
+floor: measured on the 2026-12-05 enumeration a duplicate key formed zero
+groups of two or more, and the embedder does not use a word count.
 """
 
 from __future__ import annotations
@@ -28,8 +39,8 @@ import os
 import re
 from pathlib import Path
 
-from .harvest import _as_list, _first
-from .journal import _atomic_write
+from .harvest import UNKNOWN_DATE, _as_list, _first
+from .journal import _atomic_write, _fsync_directory
 from .paths import pipeline_paths
 from .reporting import ProgressReporter
 
@@ -391,6 +402,9 @@ def _normalize_record(record: dict, version: str) -> dict:
         "date": _first(dc.get("date")),
         "oai_identifier": str(record.get("oai_identifier") or ""),
         "oai_datestamp": str(record.get("oai_datestamp") or ""),
+        # Stage 3 rule 2 reads this; dropping it here made every tombstone
+        # keepable, so stage 3 could never reject a deleted record.
+        "deleted": bool(record.get("deleted")),
         "abstract_state": _abstract_state(description, description_normalized),
         "abstract_word_count": _word_count(description_normalized),
         "japanese_detected": False,
@@ -619,3 +633,496 @@ def audit_keyword_layouts(
         }},
     )
     return {"sample": seen, **counts}
+
+
+# ---- stage 3: filter -------------------------------------------------------
+# The ladder's version, part of `FILTER_VERSION` above. Bump it when the rules
+# change: `filter_version()` hashes it, so a rule change without a bump would
+# let a stale `filtered.jsonl` and `refined.json` pair pass reconciliation.
+FILTER_LADDER_VERSION = "ladder-1"
+
+# The administrative predicates (rule 4). Lowercased comparison on both sides.
+ADMINISTRATIVE_TITLE_MARKER = "penilaian sejawat"
+ADMINISTRATIVE_URL_MARKER = "peer_review"
+
+# Exactly one reason per record, in ladder order (plan §5). `None` is a kept
+# record. The order here is the order the ladder evaluates in.
+FILTER_REASONS = (
+    "superseded",
+    "deleted",
+    "missing_identity",
+    "administrative",
+    "no_abstract",
+    "placeholder_abstract",
+)
+
+# The `_index_payload` metadata keys a `refined.json` element must carry, so
+# stage 4 can rebuild the Chroma metadata without re-deriving it (plan §3).
+REFINED_METADATA_KEYS = (
+    "title", "creators", "url", "description", "date", "oai_identifier",
+    "oai_datestamp",
+)
+
+
+def _version_key(record: dict) -> str | None:
+    """The identity a record's versions share (plan §5, Pass 0).
+
+    `url:<url>` when the identifier is empty, the identifier otherwise. `None`
+    when both are empty: such a record has no identity to resolve, is absent
+    from `latest`, and rule 1 is not evaluated for it. Keying a bare `""` would
+    put every identifier-less record in one bucket and wrongly supersede all but
+    the last.
+    """
+    identifier = str(record.get("oai_identifier") or "")
+    if identifier:
+        return identifier
+    url = str(record.get("url") or "")
+    if url:
+        return "url:" + url
+    return None
+
+
+def _filter_reason(record: dict, latest: dict[str, int]) -> str | None:
+    """First matching ladder rule, or `None` for a kept record."""
+    key = _version_key(record)
+    receipt_index = record.get("receipt_index")
+    # Rule 1. Not evaluated for an identity-less record: `latest[key]` would
+    # raise `KeyError`, and such a record is rule 3's to reject.
+    if key is not None:
+        if receipt_index != latest.get(key):
+            return "superseded"
+    if record.get("deleted"):
+        return "deleted"
+    if key is None:
+        return "missing_identity"
+    title = str(record.get("title") or "").lower()
+    url = str(record.get("url") or "").lower()
+    if (
+        ADMINISTRATIVE_TITLE_MARKER in title
+        or ADMINISTRATIVE_URL_MARKER in url
+    ):
+        return "administrative"
+    state = record.get("abstract_state")
+    if state == "absent":
+        return "no_abstract"
+    if state == "placeholder":
+        return "placeholder_abstract"
+    return None
+
+
+def _iter_records(path: Path):
+    """Yield each parsed record in file order; a blank line is skipped."""
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            stripped = line.strip()
+            if stripped:
+                yield json.loads(stripped)
+
+
+def _refined_element(record: dict, version: str) -> dict:
+    """The `refined.json` element for a kept record (plan §3).
+
+    The seven `_index_payload` metadata keys, kept as the record already holds
+    them (`title`/`description` original, `date` falling back to `UNKNOWN_DATE`
+    when absent), plus the converged copies and the source metadata stage 4
+    records. `creators` is normalized to the list `_index_payload` joins.
+    """
+    element = {
+        "title": record["title"],
+        "creators": _as_list(record.get("creators")),
+        "url": record.get("url", ""),
+        "description": record["description"],
+        "date": _first(record.get("date"), UNKNOWN_DATE),
+        "oai_identifier": str(record.get("oai_identifier") or ""),
+        "oai_datestamp": str(record.get("oai_datestamp") or ""),
+        "title_normalized": record.get("title_normalized", record["title"]),
+        "description_normalized": record.get(
+            "description_normalized", record["description"]
+        ),
+        "abstract_word_count": int(record.get("abstract_word_count") or 0),
+        "dc_type": _as_list(record.get("dc_type")),
+        "dc_subject": _as_list(record.get("dc_subject")),
+        "dc_language": _as_list(record.get("dc_language")),
+        "dc_publisher": _as_list(record.get("dc_publisher")),
+        "sets": _as_list(record.get("sets")),
+        "filter_version": version,
+        "normalization_version": record.get(
+            "normalization_version", NORMALIZATION_VERSION
+        ),
+        "receipt_index": int(record.get("receipt_index") or 0),
+    }
+    return element
+
+def _read_normalize_manifest(path: Path) -> dict:
+    """The manifest stage 2 wrote, or a refusal naming the file."""
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ValueError(
+            f"{path} is missing: run --normalize before --filter"
+        ) from None
+    except (OSError, ValueError) as error:
+        raise ValueError(
+            f"{path} cannot be read as JSON: {type(error).__name__}: {error}. "
+            "Re-run --normalize to rebuild it."
+        ) from None
+    if not isinstance(manifest, dict):
+        raise ValueError(f"{path} is not a JSON object; re-run --normalize")
+    return manifest
+
+
+def _count_jsonl_lines(path: Path) -> int:
+    with path.open("r", encoding="utf-8") as handle:
+        return sum(1 for line in handle if line.strip())
+
+
+def _read_verdict_header(path: Path) -> tuple[int, str | None]:
+    """The first verdict line's version, and the line count, of a verdict file.
+
+    Returns `(lines, filter_version)`. An empty file has no version; the
+    disagreement check treats that as a mismatch rather than a pass.
+    """
+    lines = 0
+    version: str | None = None
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            lines += 1
+            if version is None:
+                version = str(json.loads(stripped).get("filter_version") or "")
+    return lines, version
+
+
+def _count_json_array(path: Path) -> tuple[int, str | None]:
+    """Count the elements of a streamed JSON array without holding it.
+
+    Returns `(records, filter_version)` from the first element. A file that
+    does not parse is a refusal, not a silent zero.
+    """
+    records = 0
+    version: str | None = None
+    decoder = json.JSONDecoder()
+    with path.open("r", encoding="utf-8") as handle:
+        text = handle.read()
+    position = 0
+    length = len(text)
+    while position < length and text[position] in " \t\r\n":
+        position += 1
+    if position >= length or text[position] != "[":
+        raise ValueError(f"{path} is not a JSON array")
+    position += 1
+    while position < length:
+        while position < length and text[position] in " \t\r\n,":
+            position += 1
+        if position >= length:
+            break
+        if text[position] == "]":
+            position += 1
+            break
+        element, position = decoder.raw_decode(text, position)
+        records += 1
+        if version is None:
+            version = str(element.get("filter_version") or "")
+    return records, version
+
+
+def _count_kept_verdicts(path: Path) -> int:
+    """Count `kept` verdict lines, so the pair check does not need a kept count."""
+    kept = 0
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            stripped = line.strip()
+            if stripped and json.loads(stripped).get("verdict") == "kept":
+                kept += 1
+    return kept
+
+
+def verify_outputs(*, temp_dir: str | Path | None = None) -> None:
+    """Refuse when the two stage-3 outputs disagree.
+
+    The pair is validated on `filtered.jsonl` and `refined.json` together: the
+    verdict line count must equal the input line count (every record decided),
+    the `kept` verdict count must equal `refined.json`'s element count, and both
+    must carry this code's `filter_version`. A crash between the renames leaves
+    a valid `refined.json` and a stale `filtered.jsonl`; that disagreement is
+    what this names, so the rerun is forced rather than served.
+    """
+    out_paths = pipeline_paths(temp_dir)
+    version = filter_version()
+    try:
+        filtered_lines, filtered_version = _read_verdict_header(out_paths.filtered)
+        kept_verdicts = _count_kept_verdicts(out_paths.filtered)
+        refined_records, refined_version = _count_json_array(out_paths.refined)
+        normalized_lines = _count_jsonl_lines(out_paths.normalized)
+    except FileNotFoundError as error:
+        raise ValueError(
+            f"{error.filename} is missing: run --filter to produce the pair"
+        ) from None
+
+    if filtered_version != version:
+        raise ValueError(
+            f"{out_paths.filtered} has filter_version {filtered_version!r}, "
+            f"this code is {version!r}: the outputs are stale; re-run --filter"
+        )
+    if refined_records and refined_version != version:
+        raise ValueError(
+            f"{out_paths.refined} has filter_version {refined_version!r}, "
+            f"this code is {version!r}: the outputs are stale; re-run --filter"
+        )
+    if filtered_lines != normalized_lines:
+        raise ValueError(
+            f"{out_paths.filtered} has {filtered_lines} lines but "
+            f"{out_paths.normalized} has {normalized_lines}: the verdicts and "
+            "the input disagree; re-run --filter"
+        )
+    if kept_verdicts != refined_records:
+        raise ValueError(
+            f"{out_paths.filtered} has {kept_verdicts} kept verdicts but "
+            f"{out_paths.refined} has {refined_records} records: the two "
+            "outputs disagree; re-run --filter"
+        )
+
+
+def filter_records(
+    source_path: str | Path,
+    *,
+    out_paths=None,
+    temp_dir: str | Path | None = None,
+) -> dict:
+    """Run stage 3: resolve versions, apply the ladder, write both outputs.
+
+    Two passes over `normalized.jsonl`, the corpus never held in memory. Pass 0
+    builds `latest {key: max(receipt_index)}` over every line, tombstones
+    included. The write pass re-derives the same map and decides each record,
+    appending a verdict line to `filtered.jsonl.tmp` and, when kept, a streamed
+    element to `refined.json.tmp` in the same iteration. Both are fsynced, then
+    `refined.json` is renamed first and `filtered.jsonl` second: a crash between
+    the renames leaves a valid `refined.json`, and the stale `filtered.jsonl` is
+    harmless because the rerun repairs both.
+
+    Refuses -- rather than guesses -- when the normalize manifest is missing,
+    when its `input_sha256` no longer matches `harvested.jsonl` on disk, when
+    its `filter_version` differs from this code's, or when `filtered.jsonl` and
+    `refined.json` disagree on line count, input hash or `filter_version`.
+    """
+    source_path = Path(source_path)
+    out_paths = out_paths or pipeline_paths(temp_dir)
+    version = filter_version()
+
+    manifest = _read_normalize_manifest(out_paths.normalize_manifest)
+    if manifest.get("filter_version") != version:
+        raise ValueError(
+            f"{out_paths.normalize_manifest} was written by filter_version "
+            f"{manifest.get('filter_version')!r}, this code is {version!r}: "
+            "re-run --normalize"
+        )
+    try:
+        harvested_sha256 = hashlib.sha256(
+            out_paths.harvested.read_bytes()
+        ).hexdigest()
+    except FileNotFoundError:
+        raise ValueError(
+            f"{out_paths.harvested} is missing: the normalize manifest refers to "
+            "a harvest that is no longer on disk; re-run --harvest and --normalize"
+        ) from None
+    if manifest.get("input_sha256") != harvested_sha256:
+        raise ValueError(
+            f"{out_paths.normalize_manifest} records input_sha256 "
+            f"{manifest.get('input_sha256')!r} but {out_paths.harvested} is "
+            f"{harvested_sha256!r}: the harvest changed after normalize; "
+            "re-run --normalize"
+        )
+
+    try:
+        source_path.open("r", encoding="utf-8").close()
+    except FileNotFoundError:
+        raise ValueError(
+            f"{source_path} is missing: run --normalize first"
+        ) from None
+
+    # ---- Pass 0: version resolution over every line -------------------------
+    latest: dict[str, int] = {}
+    scanned = 0
+    for record in _iter_records(source_path):
+        scanned += 1
+        key = _version_key(record)
+        if key is None:
+            continue
+        receipt_index = int(record.get("receipt_index") or 0)
+        if receipt_index > latest.get(key, -1):
+            latest[key] = receipt_index
+
+    # ---- write pass: decide and write both artifacts in one iteration -------
+    out_paths.filtered.parent.mkdir(parents=True, exist_ok=True)
+    filtered_tmp = out_paths.filtered.with_name(out_paths.filtered.name + ".tmp")
+    refined_tmp = out_paths.refined.with_name(out_paths.refined.name + ".tmp")
+
+    kept = 0
+    dropped: dict[str, int] = {}
+    progress = ProgressReporter(
+        "filter", total=scanned, message="filter progress"
+    )
+
+    def filter_snapshot() -> tuple[int, dict[str, object]]:
+        return kept + sum(dropped.values()), {
+            "kept": kept,
+            "dropped": dropped.copy(),
+            "dropped_total": sum(dropped.values()),
+        }
+
+    with filtered_tmp.open("w", encoding="utf-8") as verdicts, refined_tmp.open(
+        "w", encoding="utf-8"
+    ) as refined:
+        refined.write("[")
+        done = 0
+        for record in progress.iterate(_iter_records(source_path), filter_snapshot):
+            done += 1
+            reason = _filter_reason(record, latest)
+            verdict = {
+                "oai_identifier": str(record.get("oai_identifier") or ""),
+                "receipt_index": int(record.get("receipt_index") or 0),
+                "verdict": "rejected" if reason else "kept",
+                "reason": reason,
+                "filter_version": version,
+            }
+            verdicts.write(
+                json.dumps(verdict, ensure_ascii=False, sort_keys=True) + "\n"
+            )
+            if reason is None:
+                if kept:
+                    refined.write(",")
+                refined.write(
+                    json.dumps(
+                        _refined_element(record, version),
+                        ensure_ascii=False,
+                        sort_keys=True,
+                    )
+                )
+                kept += 1
+            else:
+                dropped[reason] = dropped.get(reason, 0) + 1
+            progress.report(
+                done,
+                extra={
+                    "kept": kept,
+                    "dropped": dropped.copy(),
+                    "dropped_total": sum(dropped.values()),
+                },
+            )
+        refined.write("]")
+        verdicts.flush()
+        os.fsync(verdicts.fileno())
+        refined.flush()
+        os.fsync(refined.fileno())
+
+    # Reconciliation before the renames: a short or long file never lands.
+    dropped_total = sum(dropped.values())
+    if done != scanned:
+        raise RuntimeError(
+            f"filter reconciliation failed for {source_path}: "
+            f"{scanned} lines scanned, {done} decided"
+        )
+    if kept + dropped_total != scanned:
+        raise RuntimeError(
+            f"filter reconciliation failed: scanned={scanned}, kept={kept}, "
+            f"dropped_total={dropped_total}"
+        )
+    refined_records, refined_version = _count_json_array(refined_tmp)
+    # An empty array has no element to carry a version; that is a valid
+    # all-rejected corpus, not a mismatch.
+    if refined_records != kept or (refined_records and refined_version != version):
+        raise RuntimeError(
+            f"filter reconciliation failed for {refined_tmp}: {refined_records} "
+            f"records written, {kept} kept"
+        )
+    filtered_lines = _count_jsonl_lines(filtered_tmp)
+    if filtered_lines != scanned:
+        raise RuntimeError(
+            f"filter reconciliation failed for {filtered_tmp}: {filtered_lines} "
+            f"verdict lines written, {scanned} scanned"
+        )
+
+    # Rename order is the crash contract: `refined.json` first, so the index
+    # always reads a complete array even if the process dies between the two.
+    os.replace(refined_tmp, out_paths.refined)
+    _fsync_directory(out_paths.refined.parent)
+    os.replace(filtered_tmp, out_paths.filtered)
+    _fsync_directory(out_paths.filtered.parent)
+
+    # Post-rename: the pair that is now on disk must reconcile, or the run
+    # reports failure rather than leaving an inconsistent pair behind.
+    verify_outputs(temp_dir=out_paths.filtered.parent)
+
+    log.info(
+        "filter complete",
+        extra={"event": "filter_completed", "extra_data": {
+            "stage": "filter",
+            "scanned": scanned,
+            "kept": kept,
+            "dropped": dropped,
+            "dropped_total": dropped_total,
+            "filter_version": version,
+            "filtered_out": out_paths.filtered,
+            "refined_out": out_paths.refined,
+        }},
+    )
+    return {
+        "scanned": scanned,
+        "kept": kept,
+        "dropped": dict(dropped),
+        "dropped_total": dropped_total,
+        "filter_version": version,
+        "input_sha256": manifest.get("input_sha256"),
+    }
+
+
+def filter_status(*, temp_dir: str | Path | None = None) -> dict:
+    """Per-stage counts and hashes for `--status`, without running a stage."""
+    out_paths = pipeline_paths(temp_dir)
+    status: dict[str, object] = {"filter_version": filter_version()}
+
+    def digest(path: Path) -> str | None:
+        try:
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+        except FileNotFoundError:
+            return None
+
+    try:
+        manifest = json.loads(
+            out_paths.normalize_manifest.read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        manifest = {}
+    status["normalize"] = {
+        "present": out_paths.normalized.exists(),
+        "record_count": manifest.get("record_count"),
+        "input_sha256": manifest.get("input_sha256"),
+        "filter_version": manifest.get("filter_version"),
+        "sha256": digest(out_paths.normalized),
+    }
+    filtered = out_paths.filtered
+    refined = out_paths.refined
+    if filtered.exists():
+        filtered_lines, filtered_version = _read_verdict_header(filtered)
+    else:
+        filtered_lines, filtered_version = 0, None
+    if refined.exists():
+        try:
+            refined_records, refined_version = _count_json_array(refined)
+        except ValueError:
+            refined_records, refined_version = 0, None
+    else:
+        refined_records, refined_version = 0, None
+    status["filter"] = {
+        "present": filtered.exists() and refined.exists(),
+        "scanned": filtered_lines,
+        "kept": refined_records,
+        "dropped_total": filtered_lines - refined_records,
+        "filtered_version": filtered_version,
+        "refined_version": refined_version,
+        "filtered_sha256": digest(filtered),
+        "refined_sha256": digest(refined),
+    }
+    return status

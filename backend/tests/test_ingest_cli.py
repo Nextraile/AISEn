@@ -230,6 +230,10 @@ def test_main_all_resets_incremental_sync_state_after_harvest_and_index(
 
     monkeypatch.setattr(ingest, "harvest", fake_harvest)
     monkeypatch.setattr(ingest, "build_index", fake_build_index)
+    monkeypatch.setattr(ingest, "filter_records", lambda *args, **kwargs: {
+        "scanned": 0, "kept": 0, "dropped": {}, "dropped_total": 0,
+        "filter_version": "test", "input_sha256": None,
+    })
     monkeypatch.setattr(ingest, "_write_run_summary", lambda **kwargs: None)
 
     assert ingest.main(["--all"]) == 0

@@ -1,9 +1,15 @@
-"""Stage 2: normalization into `normalized.jsonl` (plan §4, §9).
+"""Stages 2 and 3: normalization into `normalized.jsonl`, filtering (plan §4, §5, §9).
 
 The contract under test is the plan's, not the implementation's: the fixed-point
 loop converges on nested entities, every step runs in the specified order, the
 title rule strips only what it says it strips, measurement runs on the converged
 text, the keyword rule is shipped disabled, and two runs are byte-identical.
+
+Stage 3 is tested against the same standard: the ladder is first-match-wins with
+exactly one reason, version resolution precedes it and is keyed by URL when the
+identifier is empty, an identity-less record is never wrongly superseded, there
+is no duplicate rule and no word floor, the two outputs reconcile, and a rerun is
+byte-identical.
 """
 
 import hashlib
@@ -21,7 +27,7 @@ from ingestion.pipeline import (
 
 RECORD_FIELDS = {
     "title", "description", "creators", "title_normalized", "description_normalized",
-    "url", "date", "oai_identifier", "oai_datestamp", "abstract_state",
+    "url", "date", "oai_identifier", "oai_datestamp", "deleted", "abstract_state",
     "abstract_word_count", "japanese_detected", "normalization_log",
     "filter_version", "receipt_index",
 }
@@ -432,3 +438,536 @@ def test_cli_target_is_still_the_harvest_target():
     assert args.target == 7
     # `--target` keeps the `target` dest it always had; `--limit` is separate.
     assert args.limit is None
+
+
+# ---------- stage 3: filter ------------------------------------------------
+FILTER_VERSION = pipeline_module.filter_version()
+
+
+def normalized_record(
+    *, identifier="oai:1", url="https://example.test/1", receipt_index=0,
+    title="Judul", description="Abstrak yang cukup panjang untuk dipertahankan.",
+    abstract_state="present", abstract_word_count=None, deleted=False,
+):
+    """One `normalized.jsonl` line, the shape stage 2 writes (plan §3)."""
+    return {
+        "title": title,
+        "description": description,
+        "creators": ["Penulis"],
+        "title_normalized": title,
+        "description_normalized": description,
+        "url": url,
+        "date": "",
+        "oai_identifier": identifier,
+        "oai_datestamp": "2026-11-28T00:00:00Z",
+        "deleted": deleted,
+        "abstract_state": abstract_state,
+        "abstract_word_count": (
+            abstract_word_count
+            if abstract_word_count is not None
+            else len(description.split())
+        ),
+        "japanese_detected": False,
+        "normalization_log": {},
+        "filter_version": FILTER_VERSION,
+        "receipt_index": receipt_index,
+        "dc_type": ["Article"],
+        "dc_subject": ["Teknik"],
+        "dc_language": ["id"],
+        "dc_publisher": ["Undip"],
+        "sets": ["undip:article"],
+        "normalization_version": NORMALIZATION_VERSION,
+    }
+
+
+def write_normalized(tmp_path, records):
+    """Write `normalized.jsonl` and the matching manifest stage 2 would write."""
+    out = paths.pipeline_paths(tmp_path)
+    out.normalized.parent.mkdir(parents=True, exist_ok=True)
+    body = "".join(
+        json.dumps(record, ensure_ascii=False) + "\n" for record in records
+    )
+    out.normalized.write_text(body, encoding="utf-8")
+    # Stage 3 hashes the harvest on disk against the manifest, so the manifest
+    # must name the harvest this sandbox actually holds.
+    harvested = out.harvested
+    harvested.write_text(
+        "".join(json.dumps({"receipt_index": r["receipt_index"]}) + "\n" for r in records),
+        encoding="utf-8",
+    )
+    manifest = {
+        "input_sha256": hashlib.sha256(harvested.read_bytes()).hexdigest(),
+        "record_count": len(records),
+        "filter_version": FILTER_VERSION,
+    }
+    out.normalize_manifest.write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
+    )
+    return out
+
+
+def run_filter(tmp_path):
+    out = paths.pipeline_paths(tmp_path)
+    return pipeline_module.filter_records(out.normalized, out_paths=out)
+
+
+def read_verdicts(tmp_path):
+    out = paths.pipeline_paths(tmp_path)
+    return [
+        json.loads(line)
+        for line in out.filtered.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+
+def read_refined(tmp_path):
+    out = paths.pipeline_paths(tmp_path)
+    return json.loads(out.refined.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("state", ["absent", "placeholder"])
+def test_absent_and_placeholder_abstracts_are_rejected(tmp_path, ingest_settings, state):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(tmp_path, [normalized_record(abstract_state=state)])
+
+    stats = run_filter(tmp_path)
+
+    assert stats["kept"] == 0
+    verdict = read_verdicts(tmp_path)[0]
+    expected = "no_abstract" if state == "absent" else "placeholder_abstract"
+    assert verdict["reason"] == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["-", "—", "none", "nihil", "abstrak", "abstract", "tidak ada",
+     "belum ada", "abstrak abstrak abstrak abstrak"],
+)
+def test_every_placeholder_text_is_recognized_by_stage_2(tmp_path, ingest_settings, text):
+    # The placeholder rule is applied in stage 2; stage 3 trusts `abstract_state`.
+    # This pins that the set stage 3 branches on is the one measured in the plan.
+    assert pipeline_module._abstract_state(text, text) == "placeholder"
+
+
+def test_long_abstract_has_no_word_floor(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    long_text = " ".join(f"kata{i}" for i in range(400))
+    write_normalized(
+        tmp_path,
+        [normalized_record(description=long_text, abstract_word_count=400)],
+    )
+
+    stats = run_filter(tmp_path)
+
+    assert stats["kept"] == 1
+    element = read_refined(tmp_path)[0]
+    # Recorded, never rejecting.
+    assert element["abstract_word_count"] == 400
+
+
+@pytest.mark.parametrize(
+    "record, expected",
+    [
+        (
+            [normalized_record(identifier="oai:1", receipt_index=0),
+             normalized_record(identifier="oai:1", receipt_index=1)],
+            ["superseded", None],
+        ),
+        ([normalized_record(deleted=True)], ["deleted"]),
+        ([normalized_record(identifier="", url="")], ["missing_identity"]),
+        (
+            [normalized_record(title="Lembar penilaian sejawat")],
+            ["administrative"],
+        ),
+        ([normalized_record(abstract_state="absent")], ["no_abstract"]),
+        ([normalized_record(abstract_state="placeholder")], ["placeholder_abstract"]),
+    ],
+)
+def test_exactly_one_reason_per_record(
+    tmp_path, ingest_settings, record, expected
+):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(tmp_path, record)
+
+    run_filter(tmp_path)
+
+    verdicts = read_verdicts(tmp_path)
+    assert [verdict["reason"] for verdict in verdicts] == expected
+    for verdict in verdicts:
+        assert (verdict["verdict"] == "kept") == (verdict["reason"] is None)
+
+
+def test_observed_reason_set_equals_the_six_named_reasons(
+    tmp_path, ingest_settings
+):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0),
+            normalized_record(identifier="oai:1", receipt_index=1),
+            normalized_record(identifier="oai:2", deleted=True),
+            normalized_record(identifier="", url="", receipt_index=2),
+            normalized_record(identifier="oai:3", title="penilaian sejawat"),
+            normalized_record(identifier="oai:4", abstract_state="absent"),
+            normalized_record(identifier="oai:5", abstract_state="placeholder"),
+        ],
+    )
+
+    run_filter(tmp_path)
+
+    observed = {verdict["reason"] for verdict in read_verdicts(tmp_path)}
+    assert observed - {None} == {
+        "superseded", "deleted", "missing_identity", "administrative",
+        "no_abstract", "placeholder_abstract",
+    }
+    # One kept record: the first `oai:1` line is superseded by the second.
+    assert None in observed
+
+
+def test_no_duplicate_reason_and_no_duplicate_of_field(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", title="Sama"),
+            normalized_record(identifier="oai:2", title="Sama"),
+        ],
+    )
+
+    run_filter(tmp_path)
+
+    verdicts = read_verdicts(tmp_path)
+    assert {verdict["reason"] for verdict in verdicts} == {None}
+    for verdict in verdicts:
+        assert "duplicate_of" not in verdict
+        assert set(verdict) == {
+            "oai_identifier", "receipt_index", "verdict", "reason",
+            "filter_version",
+        }
+
+
+def test_later_tombstone_supersedes_earlier_live_record(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0, deleted=False),
+            normalized_record(identifier="oai:1", receipt_index=1, deleted=True),
+        ],
+    )
+
+    run_filter(tmp_path)
+
+    assert [v["reason"] for v in read_verdicts(tmp_path)] == ["superseded", "deleted"]
+
+
+def test_live_record_after_tombstone_is_promoted(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0, deleted=True),
+            normalized_record(identifier="oai:1", receipt_index=1, deleted=False),
+        ],
+    )
+
+    run_filter(tmp_path)
+
+    assert [v["reason"] for v in read_verdicts(tmp_path)] == ["superseded", None]
+
+
+def test_same_datestamp_later_receipt_index_wins(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=3),
+            normalized_record(identifier="oai:1", receipt_index=9),
+        ],
+    )
+
+    run_filter(tmp_path)
+
+    assert [v["reason"] for v in read_verdicts(tmp_path)] == ["superseded", None]
+
+
+def test_latest_is_computed_over_tombstones_too(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    # The tombstone is the newest version; the live record is stale.
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0, deleted=False),
+            normalized_record(identifier="oai:1", receipt_index=5, deleted=True),
+        ],
+    )
+
+    stats = run_filter(tmp_path)
+
+    # The tombstone is the newest version: it survives rule 1 and rule 2 rejects
+    # it. The earlier live record is superseded by it, never reaching the rest.
+    assert stats["dropped"] == {"superseded": 1, "deleted": 1}
+
+
+def test_empty_identifiers_with_different_urls_both_survive(
+    tmp_path, ingest_settings
+):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="", url="https://a.test/x", receipt_index=0),
+            normalized_record(identifier="", url="https://b.test/y", receipt_index=1),
+        ],
+    )
+
+    stats = run_filter(tmp_path)
+
+    assert stats["kept"] == 2
+    assert [v["reason"] for v in read_verdicts(tmp_path)] == [None, None]
+
+
+def test_same_empty_identifier_and_url_collapse_later_wins(
+    tmp_path, ingest_settings
+):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="", url="https://a.test/x", receipt_index=0),
+            normalized_record(identifier="", url="https://a.test/x", receipt_index=1),
+        ],
+    )
+
+    run_filter(tmp_path)
+
+    assert [v["reason"] for v in read_verdicts(tmp_path)] == ["superseded", None]
+
+
+def test_identity_less_record_is_missing_identity_not_superseded(
+    tmp_path, ingest_settings
+):
+    ingest_settings(temp_dir=str(tmp_path))
+    # Both identifier and url empty: Pass 0 skips it, so rule 1 must not look it
+    # up (that would raise KeyError) and rule 3 rejects it.
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="", url="", receipt_index=0),
+            normalized_record(identifier="", url="", receipt_index=1),
+        ],
+    )
+
+    stats = run_filter(tmp_path)
+
+    assert stats["dropped"] == {"missing_identity": 2}
+
+
+def test_two_passes_reconcile(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0),
+            normalized_record(identifier="oai:2", receipt_index=1, abstract_state="absent"),
+            normalized_record(identifier="oai:3", receipt_index=2),
+            normalized_record(identifier="", url="", receipt_index=3),
+        ],
+    )
+
+    stats = run_filter(tmp_path)
+
+    out = paths.pipeline_paths(tmp_path)
+    lines = len(out.filtered.read_text(encoding="utf-8").splitlines())
+    refined = read_refined(tmp_path)
+    kept = sum(1 for v in read_verdicts(tmp_path) if v["verdict"] == "kept")
+    assert lines == stats["scanned"]
+    assert len(refined) == kept == stats["kept"]
+    assert stats["kept"] == stats["scanned"] - stats["dropped_total"]
+
+
+def test_refined_json_is_an_array_of_kept_records_in_order(
+    tmp_path, ingest_settings
+):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0, title="Satu"),
+            normalized_record(identifier="oai:2", receipt_index=1, abstract_state="absent"),
+            normalized_record(identifier="oai:3", receipt_index=2, title="Tiga"),
+        ],
+    )
+
+    run_filter(tmp_path)
+
+    refined = read_refined(tmp_path)
+    assert isinstance(refined, list)
+    assert [element["title"] for element in refined] == ["Satu", "Tiga"]
+    # Originals stay original; the converged copies are the embedder's input.
+    assert refined[0]["title"] == "Satu"
+    assert refined[0]["title_normalized"] == "Satu"
+    # `date` falls back to UNKNOWN_DATE when the source had none.
+    assert refined[0]["date"] == "Tanggal tidak diketahui"
+
+
+def test_stage_3_is_byte_identical_on_rerun(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0),
+            normalized_record(identifier="oai:2", receipt_index=1, abstract_state="absent"),
+        ],
+    )
+
+    run_filter(tmp_path)
+    out = paths.pipeline_paths(tmp_path)
+    first_filtered = out.filtered.read_bytes()
+    first_refined = out.refined.read_bytes()
+
+    run_filter(tmp_path)
+
+    assert out.filtered.read_bytes() == first_filtered
+    assert out.refined.read_bytes() == first_refined
+
+
+def test_crash_between_renames_leaves_parseable_refined_and_rerun_repairs(
+    tmp_path, ingest_settings, monkeypatch
+):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0),
+            normalized_record(identifier="oai:2", receipt_index=1),
+        ],
+    )
+    out = paths.pipeline_paths(tmp_path)
+
+    real_replace = pipeline_module.os.replace
+    calls = {"n": 0}
+
+    def crash_on_filtered(src, dst):
+        calls["n"] += 1
+        # First rename is `refined.json`; crash on the second.
+        if calls["n"] == 2:
+            raise RuntimeError("simulated crash between renames")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(pipeline_module.os, "replace", crash_on_filtered)
+    with pytest.raises(RuntimeError):
+        run_filter(tmp_path)
+    monkeypatch.setattr(pipeline_module.os, "replace", real_replace)
+
+    # `refined.json` landed and parses; `filtered.jsonl` is absent (stale).
+    assert len(read_refined(tmp_path)) == 2
+    assert not out.filtered.exists()
+
+    run_filter(tmp_path)
+    assert len(read_refined(tmp_path)) == 2
+    assert len(read_verdicts(tmp_path)) == 2
+
+
+def test_stage_3_refuses_a_stale_manifest(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    out = write_normalized(tmp_path, [normalized_record()])
+    # The harvest changed after normalize: its hash no longer matches.
+    out.harvested.write_text('{"receipt_index": 99}\n', encoding="utf-8")
+
+    with pytest.raises(ValueError) as error:
+        run_filter(tmp_path)
+    assert "input_sha256" in str(error.value)
+
+
+def test_stage_3_refuses_a_missing_manifest(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    out = write_normalized(tmp_path, [normalized_record()])
+    out.normalize_manifest.unlink()
+
+    with pytest.raises(ValueError) as error:
+        run_filter(tmp_path)
+    assert "normalize_manifest.json" in str(error.value)
+
+
+def test_stage_3_refuses_a_manifest_from_another_filter_version(
+    tmp_path, ingest_settings
+):
+    ingest_settings(temp_dir=str(tmp_path))
+    out = write_normalized(tmp_path, [normalized_record()])
+    manifest = json.loads(out.normalize_manifest.read_text(encoding="utf-8"))
+    manifest["filter_version"] = "stale0000000000"
+    out.normalize_manifest.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError) as error:
+        run_filter(tmp_path)
+    assert "filter_version" in str(error.value)
+
+
+def test_stage_3_refuses_outputs_that_disagree_on_line_count(
+    tmp_path, ingest_settings
+):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0),
+            normalized_record(identifier="oai:2", receipt_index=1),
+        ],
+    )
+    run_filter(tmp_path)
+    out = paths.pipeline_paths(tmp_path)
+    # Drop one verdict line: the pair now disagrees.
+    lines = out.filtered.read_text(encoding="utf-8").splitlines()
+    out.filtered.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError) as error:
+        pipeline_module.verify_outputs(temp_dir=str(tmp_path))
+    assert "disagree" in str(error.value)
+
+
+def test_stage_3_refuses_outputs_that_disagree_on_filter_version(
+    tmp_path, ingest_settings
+):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(tmp_path, [normalized_record()])
+    run_filter(tmp_path)
+    out = paths.pipeline_paths(tmp_path)
+    refined = json.loads(out.refined.read_text(encoding="utf-8"))
+    refined[0]["filter_version"] = "stale0000000000"
+    out.refined.write_text(json.dumps(refined), encoding="utf-8")
+
+    with pytest.raises(ValueError) as error:
+        pipeline_module.verify_outputs(temp_dir=str(tmp_path))
+    assert "filter_version" in str(error.value)
+
+
+def test_cli_filter_flag_runs_the_stage(tmp_path, ingest_settings, monkeypatch):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(tmp_path, [normalized_record()])
+    monkeypatch.setattr(ingest, "_write_run_summary", lambda **kwargs: None)
+
+    assert ingest.main(["--filter"]) == 0
+    assert paths.pipeline_paths(tmp_path).filtered.exists()
+    assert paths.pipeline_paths(tmp_path).refined.exists()
+
+
+def test_cli_status_prints_per_stage_counts(tmp_path, ingest_settings, capsys):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0),
+            normalized_record(identifier="oai:2", receipt_index=1, abstract_state="absent"),
+        ],
+    )
+    run_filter(tmp_path)
+
+    assert ingest.main(["--status"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["filter"]["scanned"] == 2
+    assert status["filter"]["kept"] == 1
+    assert status["filter"]["dropped_total"] == 1
+    assert status["normalize"]["record_count"] == 2
+

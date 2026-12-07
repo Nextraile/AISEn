@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 from functools import wraps
+import json
 import logging
 import sys
 import time
@@ -42,7 +43,7 @@ from .index import build_index, delete_index_records, query_demo, upsert_index
 from .journal import _atomic_write
 from .locking import IngestLocked, ingest_lock
 from .paths import pipeline_paths
-from .pipeline import normalize
+from .pipeline import filter_records, filter_status, normalize
 from .reporting import (
     _utc_now, _format_duration, _write_run_summary,
     begin_run, set_run_stage, preserve_failed_run_marker, finish_run,
@@ -71,6 +72,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="normalize TEMP_DIR/harvested.jsonl into TEMP_DIR/normalized.jsonl",
     )
+    parser.add_argument(
+        "--filter",
+        action="store_true",
+        help="apply the filter ladder to TEMP_DIR/normalized.jsonl",
+    )
     parser.add_argument("--index", action="store_true", help="build or resume the Chroma index")
     parser.add_argument(
         "--upsert",
@@ -86,11 +92,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--all",
         action="store_true",
         help=(
-            "run every pipeline stage that exists (harvest, normalize; "
-            "filter arrives with the stage that implements it)"
+            "run every pipeline stage that exists (harvest, normalize, filter; "
+            "index stays behind --index until commit 6)"
         ),
     )
     parser.add_argument("--query", metavar="TEXT", help="run a query against the index")
+    parser.add_argument(
+        "--status",
+        action="store_true",
+        help="print per-stage counts and hashes of the pipeline artifacts",
+    )
     parser.add_argument(
         "--target",
         type=int,
@@ -174,10 +185,13 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if not (args.harvest or args.normalize or args.index or args.upsert or args.sync or args.all or args.query):
-        parser.error("choose one of --harvest, --normalize, --index, --upsert, --sync, --all, --query")
+    if not (args.harvest or args.normalize or args.filter or args.index or args.upsert or args.sync or args.all or args.query or args.status):
+        parser.error("choose one of --harvest, --normalize, --filter, --index, --upsert, --sync, --all, --query, --status")
 
-    if args.sync and (args.harvest or args.normalize or args.index or args.upsert or args.all or args.query):
+    if args.status and (args.harvest or args.normalize or args.filter or args.index or args.upsert or args.sync or args.all or args.query):
+        parser.error("--status cannot be combined with other operation flags")
+
+    if args.sync and (args.harvest or args.normalize or args.filter or args.index or args.upsert or args.all or args.query):
         parser.error("--sync cannot be combined with other operation flags")
 
     if args.full and not args.sync:
@@ -188,6 +202,13 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
 
     started_at = _utc_now()
     started = time.monotonic()
+
+    if args.status:
+        # Read-only: no lock, no run marker, no history entry. It reports what
+        # the artifacts on disk say, not what a run did.
+        print(json.dumps(filter_status(), ensure_ascii=False, indent=2, sort_keys=True))
+        return 0
+
     stage_started = started
     stage_durations: dict[str, float] = {}
     counts: dict[str, object] = {}
@@ -198,9 +219,13 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
             "normalize"
             if args.normalize
             else (
-                "index"
-                if args.index
-                else ("upsert" if args.upsert else ("sync" if args.sync else "query"))
+                "filter"
+                if args.filter
+                else (
+                    "index"
+                    if args.index
+                    else ("upsert" if args.upsert else ("sync" if args.sync else "query"))
+                )
             )
         )
     )
@@ -277,8 +302,7 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                     }},
                 )
             if args.all or args.normalize:
-                # `--all` runs every stage that exists; stage 2 is the last one
-                # until the filter stage lands.
+                # `--all` runs every stage that exists; stage 2 precedes stage 3.
                 stage = "normalize"
                 set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
                 stage_started = time.monotonic()
@@ -321,6 +345,41 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                         "word_delta_total": counts["normalize_word_delta_total"],
                         "filter_version": counts["filter_version"],
                         "manifest_written": counts["normalize_manifest_written"],
+                        "status": "ok",
+                        "duration_s": duration,
+                    }},
+                )
+            if args.all or args.filter:
+                # Stage 3. `--all` runs it after normalize; it needs the manifest
+                # stage 2 just wrote, which is why a `--limit` run reaches filter
+                # only without a manifest and is refused, loudly, by design.
+                stage = "filter"
+                set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
+                stage_started = time.monotonic()
+                log.info(
+                    "stage start",
+                    extra={"event": "stage_started", "extra_data": {
+                        "stage": "filter",
+                    }},
+                )
+                filter_stats = filter_records(
+                    pipeline_paths().normalized, out_paths=pipeline_paths()
+                )
+                counts["filtered_scanned"] = int(filter_stats["scanned"])
+                counts["filtered_kept"] = int(filter_stats["kept"])
+                counts["filtered_dropped"] = filter_stats["dropped"]
+                counts["filtered_dropped_total"] = int(filter_stats["dropped_total"])
+                counts["filter_version"] = filter_stats["filter_version"]
+                duration = finish_stage("filter")
+                log.info(
+                    "stage complete",
+                    extra={"event": "stage_completed", "extra_data": {
+                        "stage": "filter",
+                        "scanned": counts["filtered_scanned"],
+                        "kept": counts["filtered_kept"],
+                        "dropped": counts["filtered_dropped"],
+                        "dropped_total": counts["filtered_dropped_total"],
+                        "filter_version": counts["filter_version"],
                         "status": "ok",
                         "duration_s": duration,
                     }},

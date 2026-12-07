@@ -66,6 +66,7 @@ EVENT_NAMES = frozenset({
     "normalize_limited",
     "normalize_nonconvergent",
     "normalize_keyword_audit",
+    "filter_completed",
     "ingest_lock_unavailable",
     "logging_file_unavailable",
     "service_configuration",
