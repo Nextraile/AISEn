@@ -897,16 +897,17 @@ def upsert_index(
 
     **It also deletes.** A record that becomes deleted or superseded leaves
     `refined.json`; an add-only loop would leave its vector in the collection
-    forever. After the add/change pass, every collection id absent from
-    `refined.json` is deleted in one `collection.delete` per batch, and the
-    post-condition `collection.count() == len(refined.json)` is asserted, not
-    assumed.
+    forever. The deletion set and its guard are decided before the first write;
+    after the add/change pass, every collection id absent from `refined.json`
+    is deleted in one `collection.delete` per batch, and the post-condition
+    `collection.count() == len(refined.json)` is asserted, not assumed.
 
     **Mass-deletion guard.** A truncated or mis-generated `refined.json` would
     otherwise wipe most of the index in one run. A deletion set over
-    `MASS_DELETE_LIMIT` of the collection is refused before any delete is
-    issued, so a refused run leaves the collection untouched; pass
-    `allow_mass_delete` (`--allow-mass-delete`) only when the drop is intended.
+    `MASS_DELETE_LIMIT` of the collection's size *before* this run's writes is
+    decided before anything is written, so a refused run leaves the collection
+    untouched; pass `allow_mass_delete` (`--allow-mass-delete`) only when the
+    drop is intended.
 
     This path requires a collection created with the stable-ID scheme, by the
     same embedding model, with the same `filter_version` that wrote
@@ -1006,6 +1007,41 @@ def upsert_index(
     ], stage="upsert")
     if stats is not None:
         stats["corpus_hash"] = corpus_fingerprint
+
+    # Deletion is part of upsert. A record that became deleted or superseded
+    # leaves `refined.json`; without this pass its vector would stay in the
+    # collection forever. The complete stored ID set is read here, before any
+    # add, update, or delete, because the vanished rows are exactly the ones
+    # `refined.json` does not name and the guard must see the collection as the
+    # operator knows it.
+    existing_ids = set(collection.get(include=[])["ids"])
+    to_delete = sorted(existing_ids - keep_ids)
+    deletion_count = len(to_delete)
+
+    # Decided before a single write is issued: a truncated `refined.json` can
+    # otherwise empty most of the index in one run, and a refused run must
+    # leave the collection exactly as it was. The denominator is the size
+    # before this run's writes, not after: the guard asks "what fraction of the
+    # collection am I about to remove", which is a question about the
+    # collection the operator has, not the one this run is building.
+    if deletion_count and not allow_mass_delete:
+        limit = MASS_DELETE_LIMIT * len(existing_ids)
+        if deletion_count > limit:
+            message = (
+                f"--upsert would delete {deletion_count} of "
+                f"{len(existing_ids)} records (over "
+                f"{MASS_DELETE_LIMIT:.0%}); refusing. Re-run with "
+                "--allow-mass-delete if the drop is intended."
+            )
+            log.error(
+                "upsert refused: mass deletion",
+                extra={"event": "index_mass_delete_refused", "extra_data": {
+                    "deletion_count": deletion_count,
+                    "collection_count": len(existing_ids),
+                    "limit": MASS_DELETE_LIMIT,
+                }},
+            )
+            raise ValueError(message)
 
     changed: list[tuple[str, str, dict]] = []
     metadata_only: list[tuple[str, dict]] = []
@@ -1112,37 +1148,6 @@ def upsert_index(
                 upsert_progress.report(
                     upsert_done, extra={"phase": "vector_upsert"}
                 )
-
-    # Deletion is part of upsert. A record that became deleted or superseded
-    # leaves `refined.json`; without this pass its vector would stay in the
-    # collection forever. The complete stored ID set is read here, not only the
-    # ones `refined.json` names, because the vanished rows are exactly the ones
-    # it does not.
-    existing_ids = set(collection.get(include=[])["ids"])
-    to_delete = sorted(existing_ids - keep_ids)
-    deletion_count = len(to_delete)
-
-    # Checked before a single delete is issued: a truncated `refined.json` can
-    # otherwise empty most of the index in one run, and a refused run must
-    # leave the collection exactly as it was.
-    if deletion_count and not allow_mass_delete:
-        limit = MASS_DELETE_LIMIT * len(existing_ids)
-        if deletion_count > limit:
-            message = (
-                f"--upsert would delete {deletion_count} of "
-                f"{len(existing_ids)} records (over "
-                f"{MASS_DELETE_LIMIT:.0%}); refusing. Re-run with "
-                "--allow-mass-delete if the drop is intended."
-            )
-            log.error(
-                "upsert refused: mass deletion",
-                extra={"event": "index_mass_delete_refused", "extra_data": {
-                    "deletion_count": deletion_count,
-                    "collection_count": len(existing_ids),
-                    "limit": MASS_DELETE_LIMIT,
-                }},
-            )
-            raise ValueError(message)
 
     delete_progress = ProgressReporter(
         "upsert", total=deletion_count, message="upsert deletion progress"

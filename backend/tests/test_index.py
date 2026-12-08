@@ -180,8 +180,13 @@ class FakeCollection:
         self.metadata = {"hnsw:space": "cosine"}
         self.batches = []
         self.records = {}
+        self.calls = []
+
+    def _record(self, name, ids):
+        self.calls.append((name, list(ids)))
 
     def add(self, ids, embeddings, metadatas, documents):
+        self._record("add", ids)
         self.batches.append({"ids": ids, "metadatas": metadatas, "documents": documents})
         for record_id, embedding, metadata, document in zip(
             ids, embeddings, metadatas, documents
@@ -195,6 +200,7 @@ class FakeCollection:
             }
 
     def upsert(self, ids, embeddings, metadatas, documents):
+        self._record("upsert", ids)
         self.batches.append({"ids": ids, "metadatas": metadatas, "documents": documents})
         for record_id, embedding, metadata, document in zip(
             ids, embeddings, metadatas, documents
@@ -206,12 +212,14 @@ class FakeCollection:
             }
 
     def update(self, ids, metadatas):
+        self._record("update", ids)
         for record_id, metadata in zip(ids, metadatas):
             if record_id not in self.records:
                 raise ValueError(f"unknown ID: {record_id}")
             self.records[record_id]["metadata"] = metadata
 
     def delete(self, ids):
+        self._record("delete", ids)
         for record_id in ids:
             self.records.pop(record_id, None)
 
@@ -1657,8 +1665,10 @@ def test_upsert_refuses_a_mass_deletion_without_the_flag(tmp_path):
     )
     before = dict(client.collection.records)
 
-    # Five of ten is over the 10% limit: a truncated `refined.json`.
-    data = json.loads(json_path.read_text(encoding="utf-8"))[:5]
+    # Six of ten are gone, and the one survivor's embedded text changed. Without
+    # the guard running first, that survivor is re-embedded before the refusal.
+    data = json.loads(json_path.read_text(encoding="utf-8"))[:4]
+    data[0]["description_normalized"] = "abstrak yang berubah total"
     json_path.write_text(json.dumps(data), encoding="utf-8")
 
     with pytest.raises(ValueError, match="--allow-mass-delete"):
@@ -1666,8 +1676,68 @@ def test_upsert_refuses_a_mass_deletion_without_the_flag(tmp_path):
             json_path=json_path, model=FakeModel(), client=client
         )
 
-    # The refusal is issued before any delete, so nothing changed.
-    assert client.collection.records == before
+    # The refusal is decided before any write, so nothing changed: the same ids
+    # are present and no new `content_hash` landed.
+    assert set(client.collection.records) == set(before)
+    for record_id, record in before.items():
+        assert (
+            client.collection.records[record_id]["metadata"]["content_hash"]
+            == record["metadata"]["content_hash"]
+        )
+    assert not [call for call in client.collection.calls if call[0] in {"upsert", "update", "delete"}]
+
+def test_upsert_mass_delete_guard_uses_the_pre_upsert_count(tmp_path):
+    # N=20 stored rows; `refined.json` keeps one of them and adds two new ones.
+    # The deletion set is 19 of 20 (95%) -- over 10% of the collection as the
+    # operator knows it, though 19 of the 22 rows this run would leave is 86%.
+    json_path = _write_json(tmp_path, n=20)
+    client = FakeClient()
+    index_module.build_index(
+        json_path=json_path, model=FakeModel(), client=client, backup=False
+    )
+
+    data = json.loads(json_path.read_text(encoding="utf-8"))[:1]
+    data += [
+        _refined(
+            f"Judul tambahan {i}",
+            "abstrak tambahan",
+            creators=["C"],
+            url=f"http://y/{i}.pdf",
+            date="2024",
+            oai_identifier=f"oai:test:extra:{i}",
+            oai_datestamp="2026-11-28",
+        )
+        for i in range(2)
+    ]
+    json_path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="19 of 20"):
+        index_module.upsert_index(
+            json_path=json_path, model=FakeModel(), client=client
+        )
+
+def test_upsert_refusal_issues_no_write_call(tmp_path):
+    json_path = _write_json(tmp_path, n=10)
+    client = FakeClient()
+    index_module.build_index(
+        json_path=json_path, model=FakeModel(), client=client, backup=False
+    )
+    client.collection.calls.clear()
+
+    # A survivor whose metadata changed and one whose content changed: both
+    # would write before the guard if the decision ran after the add/update pass.
+    data = json.loads(json_path.read_text(encoding="utf-8"))[:2]
+    data[0]["title"] = "Judul Diperbaiki"
+    data[1]["description_normalized"] = "abstrak yang berubah total"
+    json_path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="--allow-mass-delete"):
+        index_module.upsert_index(
+            json_path=json_path, model=FakeModel(), client=client
+        )
+
+    writes = [call for call in client.collection.calls if call[0] in {"upsert", "update", "delete"}]
+    assert writes == []
 
 
 def test_upsert_allows_a_mass_deletion_with_the_flag(tmp_path):
