@@ -210,6 +210,20 @@ def test_iterations_are_bounded(tmp_path):
     assert 1 <= entry["normalization_log"]["iterations"] <= NORMALIZE_MAX_ITERATIONS
 
 
+def test_normalize_fsyncs_the_directory_after_renaming(tmp_path, monkeypatch):
+    # Plan §2: the rename is made durable by fsyncing the parent directory.
+    seen = []
+    monkeypatch.setattr(
+        pipeline_module, "_fsync_directory", lambda directory: seen.append(directory)
+    )
+    write_harvested(tmp_path, [harvested_line()])
+
+    run_normalize(tmp_path)
+
+    out = paths.pipeline_paths(tmp_path)
+    assert out.normalized.parent in seen
+
+
 # ---------- keyword rule, enabled for the test -------------------------------
 @pytest.fixture
 def keyword_enabled(monkeypatch):
@@ -728,6 +742,41 @@ def test_live_record_after_tombstone_is_promoted(tmp_path, ingest_settings):
     run_filter(tmp_path)
 
     assert [v["reason"] for v in read_verdicts(tmp_path)] == ["superseded", None]
+
+
+def test_a_string_receipt_index_is_not_treated_as_superseded(
+    tmp_path, ingest_settings
+):
+    # The only line in the corpus is also the newest version, so it must be
+    # kept: comparing the raw string "7" against the stored int 7 rejected it.
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [normalized_record(identifier="oai:1", receipt_index="7")],
+    )
+
+    stats = run_filter(tmp_path)
+
+    assert stats["kept"] == 1
+    assert stats["dropped"] == {}
+
+
+def test_a_receipt_index_tie_is_refused(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=4),
+            normalized_record(identifier="oai:1", receipt_index=4),
+        ],
+    )
+
+    with pytest.raises(ValueError) as caught:
+        run_filter(tmp_path)
+
+    message = str(caught.value)
+    assert "oai:1" in message
+    assert "receipt_index 4" in message
 
 
 def test_same_datestamp_later_receipt_index_wins(tmp_path, ingest_settings):

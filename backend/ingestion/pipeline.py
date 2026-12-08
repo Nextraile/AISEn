@@ -544,6 +544,7 @@ def normalize(
         sink.flush()
         os.fsync(sink.fileno())
     os.replace(tmp_path, normalized_path)
+    _fsync_directory(normalized_path.parent)
 
     if limit is None and records_written != lines_in:
         raise RuntimeError(
@@ -688,10 +689,20 @@ def _version_key(record: dict) -> str | None:
     return None
 
 
+def _receipt_index(record: dict) -> int:
+    """The record's `receipt_index` as an int, the one coercion Pass 0 and rule 1 share.
+
+    Pass 0 stores this int; rule 1 must compare the same value. Reading the raw
+    field there made a string `"7"` unequal to the stored `7`, so the newest
+    version was rejected as `superseded`.
+    """
+    return int(record.get("receipt_index") or 0)
+
+
 def _filter_reason(record: dict, latest: dict[str, int]) -> str | None:
     """First matching ladder rule, or `None` for a kept record."""
     key = _version_key(record)
-    receipt_index = record.get("receipt_index")
+    receipt_index = _receipt_index(record)
     # Rule 1. Not evaluated for an identity-less record: `latest[key]` would
     # raise `KeyError`, and such a record is rule 3's to reject.
     if key is not None:
@@ -1023,15 +1034,25 @@ def filter_records(
 
     # ---- Pass 0: version resolution over every line -------------------------
     latest: dict[str, int] = {}
+    owner: dict[str, int] = {}
     scanned = 0
     for record in _iter_records(source_path):
         scanned += 1
         key = _version_key(record)
         if key is None:
             continue
-        receipt_index = int(record.get("receipt_index") or 0)
+        receipt_index = _receipt_index(record)
         if receipt_index > latest.get(key, -1):
             latest[key] = receipt_index
+            owner[key] = scanned
+        elif receipt_index == latest[key]:
+            # A tie leaves two lines with the same stable id; `index.py` would
+            # refuse the duplicate later and blame stage 1 for a stage-2 defect.
+            raise ValueError(
+                f"{source_path} lines {owner[key]} and {scanned} share "
+                f"identifier {key!r} and receipt_index {receipt_index}: "
+                "receipt_index must be unique per identifier"
+            )
 
     # ---- write pass: decide and write both artifacts in one iteration -------
     out_paths.filtered.parent.mkdir(parents=True, exist_ok=True)
