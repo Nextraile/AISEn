@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from ingestion import ingest, journal, paths
+from ingestion import harvest, ingest, journal, paths
 from ingestion import pipeline as pipeline_module
 from ingestion.pipeline import (
     NORMALIZE_MAX_ITERATIONS,
@@ -662,6 +662,72 @@ def test_exactly_one_reason_per_record(
     assert [verdict["reason"] for verdict in verdicts] == expected
     for verdict in verdicts:
         assert (verdict["verdict"] == "kept") == (verdict["reason"] is None)
+
+
+def sync_shaped_harvest(*, identifier="oai:1", later_deleted=False):
+    """Two versions of one identifier, the shape `--sync` leaves in the harvest.
+
+    Same `oai_identifier`, different abstract text, `receipt_index` 0 and 1, and
+    `dc_sha256` computed by the harvester's own function so the fixture cannot
+    drift from what stage 1 actually writes.
+    """
+    lines = []
+    for receipt_index, description, deleted in (
+        (0, "Abstract versi pertama yang sudah digantikan.", False),
+        (1, "Abstract versi kedua yang menggantikan versi pertama.", later_deleted),
+    ):
+        line = harvested_line(
+            identifier=identifier, description=description,
+            receipt_index=receipt_index,
+        )
+        line["deleted"] = deleted
+        line["dc_sha256"] = harvest._dc_sha256(line["dc"], deleted)
+        lines.append(line)
+    return lines
+
+
+def test_superseded_rule_end_to_end_keeps_only_the_later_version(
+    tmp_path, ingest_settings
+):
+    # Stage 2's real output is what stage 3 sees: no hand-written normalized.jsonl.
+    ingest_settings(temp_dir=str(tmp_path))
+    write_harvested(tmp_path, sync_shaped_harvest())
+
+    run_normalize(tmp_path)
+    stats = run_filter(tmp_path)
+
+    verdicts = read_verdicts(tmp_path)
+    assert [v["reason"] for v in verdicts] == ["superseded", None]
+    assert stats["kept"] == 1
+    refined = read_refined(tmp_path)
+    assert len(refined) == 1
+    assert refined[0]["receipt_index"] == 1
+    assert refined[0]["description"] == (
+        "Abstract versi kedua yang menggantikan versi pertama."
+    )
+    assert stats["kept"] + stats["dropped_total"] == stats["scanned"]
+    assert stats["dropped"]["superseded"] == 1
+
+
+def test_newer_tombstone_supersedes_live_version_end_to_end(
+    tmp_path, ingest_settings
+):
+    # Ladder order is load-bearing here: `superseded` is decided before
+    # `deleted`, so the stale live version is superseded and the tombstone is
+    # what falls through to `deleted`. Nothing is kept.
+    ingest_settings(temp_dir=str(tmp_path))
+    write_harvested(tmp_path, sync_shaped_harvest(later_deleted=True))
+
+    run_normalize(tmp_path)
+    stats = run_filter(tmp_path)
+
+    verdicts = read_verdicts(tmp_path)
+    assert [v["reason"] for v in verdicts] == ["superseded", "deleted"]
+    assert stats["kept"] == 0
+    assert read_refined(tmp_path) == []
+    assert stats["kept"] + stats["dropped_total"] == stats["scanned"]
+    assert stats["dropped"]["superseded"] == 1
+    assert stats["dropped"]["deleted"] == 1
 
 
 def test_observed_reason_set_equals_the_six_named_reasons(
