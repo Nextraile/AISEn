@@ -330,6 +330,31 @@ def test_keyword_rule_is_shipped_disabled(tmp_path):
     assert stats["keyword_affected"] == 1
 
 
+def test_embedding_window_is_a_measured_positive_int():
+    # Measured on the loaded model (plan §4), not assumed: `max_seq_length` is
+    # the int 128. A bare `None` here would mean the window is unknown again.
+    window = pipeline_module.EMBEDDING_WINDOW_TOKENS
+    assert isinstance(window, int) and not isinstance(window, bool)
+    assert window > 0
+
+
+def test_keyword_strip_in_window_is_null_only_because_nothing_stripped(tmp_path):
+    # With the rule disabled no span is removed, so there is no strip whose
+    # place in the window can be judged: the field is `None` because the strip
+    # did not fire, not because it is a hardcoded placeholder. Asserting the
+    # `steps_fired` fact alongside the field keeps the two from drifting apart.
+    write_harvested(
+        tmp_path,
+        [harvested_line(description="Kata kunci: air, sungai\nAbstrak sesudah.")],
+    )
+    run_normalize(tmp_path)
+    entry = read_normalized(tmp_path)[0]
+
+    assert "keyword" not in entry["normalization_log"]["steps_fired"]
+    assert entry["normalization_log"]["keyword_strip_in_window"] is None
+
+
+
 # ---------- title rule ------------------------------------------------------
 def test_title_rule_a_strips_matching_brackets(tmp_path):
     entry = one(tmp_path, title='"Analisis Kualitas Air Sungai"')

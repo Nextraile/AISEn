@@ -73,10 +73,15 @@ KEYWORD_FALLBACK_MIN_WORDS = 20
 # audited (plan §4).
 KEYWORD_AUDIT_MAX_WORDS = 40
 
-# The embedding window is the model's `max_seq_length`, which the plan does not
-# measure. `keyword_strip_in_window` is therefore null: unknown, not false.
-# Record the measured value before enabling the keyword rule.
-EMBEDDING_WINDOW_TOKENS: int | None = None
+# The embedding window is the loaded model's `max_seq_length`. Measured on
+# 2026-12-08 against sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+# (sentence-transformers 6.x): `SentenceTransformer(...).max_seq_length` returns
+# the int 128, and encode() truncates a longer text to its first 128 tokens --
+# verified by encoding a 632-token text and its 128-token prefix and getting the
+# same vector (max_abs_diff 0.0). `keyword_strip_in_window` now reads this value
+# instead of assuming it. The rule itself stays disabled (see
+# KEYWORD_STRIP_ENABLED); enabling it also bumps NORMALIZATION_VERSION.
+EMBEDDING_WINDOW_TOKENS: int = 128
 
 _KEYWORD_MARKER = re.compile(r"Kata kunci\s*:|Keywords\s*:", re.IGNORECASE)
 _AVAILABILITY_MARKER = re.compile(r"NO KETERSEDIAAN", re.IGNORECASE)
@@ -84,6 +89,24 @@ _EDGE_PUNCTUATION = ".,-():"
 _BYLINE_SEPARATORS = (" - ", ": ")
 _CODE_TOKEN = re.compile(r"^[A-Z]{1,3}\d+$")
 _OPEN_TO_CLOSE = {'"': '"', "\u201c": "\u201d", "(": ")", "[": "]"}
+
+# Lazily-built model tokenizer, used only to place a stripped span against
+# `EMBEDDING_WINDOW_TOKENS`. Kept out of import time and out of the disabled
+# path so the pipeline stays importable (and the suite runnable) without torch.
+_TOKENIZER = None
+
+
+def _token_count(text: str) -> int:
+    """Token count of `text` under the embedding model's own tokenizer."""
+    global _TOKENIZER
+    if _TOKENIZER is None:
+        from transformers import AutoTokenizer  # lazy: only when a strip fires
+
+        from common.config import SETTINGS
+
+        _TOKENIZER = AutoTokenizer.from_pretrained(SETTINGS.model_name)
+    return len(_TOKENIZER(text, add_special_tokens=True)["input_ids"])
+
 
 # Step names, in execution order (plan §4). `steps_fired` records these.
 _STEP_HTML = "html_unescape"
@@ -185,6 +208,14 @@ def _strip_keyword(text: str, log_entry: dict) -> str:
             # record counted as affected. With the rule disabled nothing is
             # stripped either -- the span is only observed.
             return text
+        if log_entry["keyword_strip_start_tokens"] is None:
+            # Token position of the strip inside the description, measured
+            # once, before the first removal. The embedder reads
+            # `"{title}. {description}"`, so the record's start token is this
+            # plus the title; `_normalize_record` adds that. Only the enabled
+            # branch ever tokenizes, so the model-free suite never loads a
+            # tokenizer.
+            log_entry["keyword_strip_start_tokens"] = _token_count(text[:start])
         log_entry["steps_fired"].add(_STEP_KEYWORD)
         removed_words = len(text[start:end].split())
         log_entry["keyword_strip_max_words"] = max(
@@ -348,6 +379,7 @@ def _new_log_entry() -> dict:
         "word_delta": 0,
         "keyword_strip_max_words": 0,
         "keyword_strip_in_window": None,
+        "keyword_strip_start_tokens": None,
         "keyword_layouts": set(),
     }
 
@@ -372,6 +404,21 @@ def _normalize_record(record: dict, version: str) -> dict:
         title_entry["keyword_strip_max_words"],
         description_entry["keyword_strip_max_words"],
     )
+    # Whether a stripped span began inside the embedding window, i.e. whether
+    # removing it actually changes what the embedder reads. `None` when nothing
+    # was stripped -- the rule is disabled (shipped state), the record has no
+    # marker, or layout (d) left the text alone -- because there is no span
+    # whose place in the window can be judged. Not a placeholder: it is derived
+    # from whether the strip actually fired, so it cannot silently drift back to
+    # a bare `None` while a strip did happen.
+    if _STEP_KEYWORD in steps:
+        title_tokens = _token_count(f"{title_normalized}. ")
+        strip_in_window = (
+            title_tokens + description_entry["keyword_strip_start_tokens"]
+            < EMBEDDING_WINDOW_TOKENS
+        )
+    else:
+        strip_in_window = None
     if not converged:
         log.warning(
             "normalization did not converge",
@@ -414,7 +461,7 @@ def _normalize_record(record: dict, version: str) -> dict:
                 _word_count(description_normalized) - _word_count(description)
             ),
             "keyword_strip_max_words": strip_max,
-            "keyword_strip_in_window": None,
+            "keyword_strip_in_window": strip_in_window,
             "keyword_layouts": sorted(layouts),
         },
         "filter_version": version,

@@ -329,6 +329,14 @@ documents until the run finishes.
 The model truncates at 128 tokens, so a stored vector effectively represents the
 title plus the opening of the abstract — not the whole document.
 
+That 128 is measured, not taken from the model card: on 2026-12-08 the loaded
+`SentenceTransformer` reported `max_seq_length == 128` (an int), and encoding a
+632-token text produced the same vector as encoding only its first 128 tokens
+(`max_abs_diff` 0.0) — the tail is discarded. On the seeded full corpus (48,100
+refined records) 46,615 (96.9%) exceed 128 tokens, so for almost every record the
+tail of the abstract is not embedded and only partly searchable; the median
+record is 375 tokens, p90 546, max 2,602.
+
 ## Metadata contract
 
 `ingestion/index.py` owns the metadata shape (`_index_payload`); `service/app.py` reads it. Change both together.
