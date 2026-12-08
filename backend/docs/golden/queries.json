@@ -1,5 +1,5 @@
 {
-  "note": "Relevance labels are not yet assigned. Top-k before/after comparison is the available evidence until they are.",
+  "note": "Relevance labels are not yet assigned. Top-k before/after comparison is the available evidence until they are. That comparison now exists in after-four-stage.json.",
   "labelled_by": null,
   "labelled_at_utc": null,
   "queries": [
