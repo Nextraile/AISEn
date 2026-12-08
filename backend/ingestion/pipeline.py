@@ -845,22 +845,63 @@ def _count_kept_verdicts(path: Path) -> int:
     return kept
 
 
-def verify_outputs(*, temp_dir: str | Path | None = None) -> None:
+def _iter_verdict_identities(path: Path):
+    """Yield each `kept` verdict's `(oai_identifier, receipt_index)`, in order."""
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            verdict = json.loads(stripped)
+            if verdict.get("verdict") == "kept":
+                yield (
+                    str(verdict.get("oai_identifier") or ""),
+                    int(verdict.get("receipt_index") or 0),
+                )
+
+
+def _read_refined_identities(path: Path) -> tuple[int, str | None, list[tuple[str, int]]]:
+    """Parse `refined.json` once: `(records, filter_version, identities)`."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    version = str(data[0].get("filter_version") or "") if data else None
+    identities = [
+        (str(e.get("oai_identifier") or ""), int(e.get("receipt_index") or 0))
+        for e in data
+    ]
+    return len(data), version, identities
+
+
+def _read_identities(iterator) -> tuple[int, list[tuple[str, int]]]:
+    """Drain an identity iterator into `(count, identities)`."""
+    identities = list(iterator)
+    return len(identities), identities
+
+
+def verify_outputs(
+    *, temp_dir: str | Path | None = None, out_paths=None
+) -> None:
     """Refuse when the two stage-3 outputs disagree.
 
     The pair is validated on `filtered.jsonl` and `refined.json` together: the
     verdict line count must equal the input line count (every record decided),
-    the `kept` verdict count must equal `refined.json`'s element count, and both
-    must carry this code's `filter_version`. A crash between the renames leaves
-    a valid `refined.json` and a stale `filtered.jsonl`; that disagreement is
-    what this names, so the rerun is forced rather than served.
+    the `kept` verdicts' `(oai_identifier, receipt_index)` must equal
+    `refined.json`'s in file order, and both must carry this code's
+    `filter_version`. The identity sequence catches a crash between the renames,
+    where a stale `filtered.jsonl` beside a fresh `refined.json` can hold the
+    same counts over a different set of records; reordering is caught too.
+
+    `out_paths`, when given, names the exact artifacts to validate. Otherwise
+    the default filenames are derived under `temp_dir`; a caller passing
+    non-default artifact paths must pass them, or the default names in that
+    directory are checked instead.
     """
-    out_paths = pipeline_paths(temp_dir)
+    out_paths = out_paths or pipeline_paths(temp_dir)
     version = filter_version()
     try:
         filtered_lines, filtered_version = _read_verdict_header(out_paths.filtered)
-        kept_verdicts = _count_kept_verdicts(out_paths.filtered)
-        refined_records, refined_version = _count_json_array(out_paths.refined)
+        refined_records, refined_version, refined_ids = _read_refined_identities(
+            out_paths.refined
+        )
         normalized_lines = _count_jsonl_lines(out_paths.normalized)
     except FileNotFoundError as error:
         raise ValueError(
@@ -883,12 +924,27 @@ def verify_outputs(*, temp_dir: str | Path | None = None) -> None:
             f"{out_paths.normalized} has {normalized_lines}: the verdicts and "
             "the input disagree; re-run --filter"
         )
+    # Same count is not the same pair: compare which records, in order, so a
+    # stale `filtered.jsonl` over a changed harvest cannot pass. `zip` stops at
+    # the shorter side, so lengths are compared before the sequence.
+    kept_verdicts, verdict_ids = _read_identities(
+        _iter_verdict_identities(out_paths.filtered)
+    )
     if kept_verdicts != refined_records:
         raise ValueError(
             f"{out_paths.filtered} has {kept_verdicts} kept verdicts but "
             f"{out_paths.refined} has {refined_records} records: the two "
             "outputs disagree; re-run --filter"
         )
+    for position, (verdict_id, refined_id) in enumerate(
+        zip(verdict_ids, refined_ids), start=1
+    ):
+        if verdict_id != refined_id:
+            raise ValueError(
+                f"{out_paths.filtered} kept verdict {position} is {verdict_id!r} "
+                f"but {out_paths.refined} record {position} is {refined_id!r}: "
+                "the two outputs disagree; re-run --filter"
+            )
 
 
 def filter_records(
@@ -1076,7 +1132,7 @@ def filter_records(
 
     # Post-rename: the pair that is now on disk must reconcile, or the run
     # reports failure rather than leaving an inconsistent pair behind.
-    verify_outputs(temp_dir=out_paths.filtered.parent)
+    verify_outputs(out_paths=out_paths)
 
     log.info(
         "filter complete",

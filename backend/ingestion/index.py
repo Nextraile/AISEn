@@ -621,7 +621,11 @@ def build_index(
             "Re-run --harvest to rebuild it."
         ) from None
     if not data:
-        raise ValueError(f"{json_path} is empty: run --harvest first")
+        raise ValueError(
+            f"{json_path} is empty: the filter kept no records, so there is "
+            "nothing to index. Check the ladder counts with --status; re-run "
+            "--filter only if the harvest or normalization is wrong."
+        )
 
     model_name = s.model_name
     state_path = index_state_path(temp_dir)
@@ -1212,11 +1216,19 @@ def _refined_filter_version(data: Sequence[dict]) -> str:
 
     Every element of one filter run carries the same value (§5), so the first
     is the corpus's version. An element without one is refused rather than
-    defaulted: a corpus that cannot name its ladder cannot be gated.
+    defaulted: a corpus that cannot name its ladder cannot be gated. An empty
+    corpus is a legal ladder outcome (the filter kept nothing), so it is named
+    as that rather than as a missing version.
     """
     first = data[0] if data else None
     version = str((first or {}).get("filter_version") or "")
     if not version:
+        if not data:
+            raise ValueError(
+                "refined.json is empty: the filter kept no records, so there "
+                "is nothing to upsert. Check the ladder counts with --status; "
+                "re-run --filter only if the harvest or normalization is wrong."
+            )
         raise ValueError(
             "refined.json carries no filter_version; regenerate it with "
             "--filter before using --upsert."

@@ -343,12 +343,45 @@ def test_build_index_rejects_empty_json(tmp_path):
         index_module.build_index(json_path=json_path, model=FakeModel(), client=FakeClient(), backup=False)
 
 
+def test_build_index_names_an_empty_refined_as_filter_keeping_nothing(tmp_path):
+    # An all-rejected corpus is a legal ladder outcome, not a harvest failure.
+    json_path = tmp_path / "refined.json"
+    json_path.write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError) as excinfo:
+        index_module.build_index(
+            json_path=json_path, model=FakeModel(), client=FakeClient(), backup=False
+        )
+
+    message = str(excinfo.value)
+    assert "filter kept no records" in message
+    assert "--status" in message
+    assert "--harvest first" not in message
+
+
+def test_upsert_index_names_an_empty_refined_as_filter_keeping_nothing(tmp_path):
+    json_path = tmp_path / "refined.json"
+    json_path.write_text("[]", encoding="utf-8")
+    client = FakeClient()
+    _filtered_collection(client, index_module.filter_version())
+
+    with pytest.raises(ValueError) as excinfo:
+        index_module.upsert_index(
+            json_path=json_path, model=FakeModel(), client=client
+        )
+
+    message = str(excinfo.value)
+    assert "filter kept no records" in message
+    assert "--status" in message
+    assert "carries no filter_version" not in message
+    assert client.collection.records == {}
+
+
 def test_build_index_names_a_missing_corpus(tmp_path):
     missing_path = tmp_path / "never-created.json"
     with pytest.raises(ValueError) as excinfo:
         index_module.build_index(
             json_path=missing_path, model=FakeModel(), client=FakeClient(), backup=False
-    )
+        )
 
     message = str(excinfo.value)
     assert str(missing_path) in message
