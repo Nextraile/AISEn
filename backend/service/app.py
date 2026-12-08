@@ -27,6 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from common.log import configure_logging
 from common.config import SETTINGS
 from common.device import resolve_device
+from common.bookkeeping import history_path, sync_failure_path
 from service.ranking import SearchResponse, SearchResult, metadata_text, rank_results
 
 # Threshold bounds are captured by `SearchRequest` when the class is created,
@@ -44,14 +45,15 @@ GUIDANCE = [
 
 log = configure_logging("aisen.search")
 
-# Run bookkeeping lives under `TEMP_DIR`, beside the pipeline artifacts: the
+# Run bookkeeping lives under `TEMP_DIR`, beside the pipeline artifacts. The
 # serving image ships no `ingestion/` package, so `ingestion/paths.py` cannot be
-# imported here, and these names have to match its `history_path()` /
-# `sync_failure_path()` exactly. The `api` service bind-mounts all of
-# `../data`, so its `TEMP_DIR` and the CLI's resolve to the same directory.
+# imported here; the names live in `common/bookkeeping.py`, which both images
+# copy, and `ingestion/paths.py` delegates to it, so there is one definition,
+# not two that have to agree. The `api` service bind-mounts all of `../data`, so
+# its `TEMP_DIR` and the CLI's resolve to the same directory.
 BOOKKEEPING_DIR = Path(SETTINGS.temp_dir)
-HISTORY_PATH = BOOKKEEPING_DIR / "history.json"
-OAI_SYNC_FAILURE_PATH = BOOKKEEPING_DIR / "oai_sync_failure.json"
+HISTORY_PATH = history_path(BOOKKEEPING_DIR)
+OAI_SYNC_FAILURE_PATH = sync_failure_path(BOOKKEEPING_DIR)
 
 
 def _last_ingest() -> dict | None:

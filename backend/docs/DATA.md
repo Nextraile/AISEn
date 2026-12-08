@@ -397,7 +397,10 @@ except the index itself**. Moving it isolates a run completely:
   and the single-writer lock `.ingest.lock`.
 - Sync bookkeeping: `oai_sync_state.json`, `oai_sync_pending.json`.
 - Run bookkeeping: `history.json`, `ingest_in_progress.json`, and
-  `oai_sync_failure.json`.
+  `oai_sync_failure.json`. Their filenames live in `common/bookkeeping.py`,
+  imported by both `ingestion/paths.py` and `service/app.py`, so the CLI and
+  the serving image (which ships no `ingestion/` package) agree on one
+  definition.
 
 It does **not** relocate `CHROMA_DB_PATH`, `INGEST_JSON_PATH`, or `BACKUP_DIR`
 (full rebuilds still copy to `data/backups/`). Those are per-command overrides.

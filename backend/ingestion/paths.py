@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from common import bookkeeping
+
 from . import settings
 
 
@@ -37,23 +39,24 @@ def sync_pending_path(temp_dir: str | Path | None = None) -> Path:
 
 def sync_failure_path(temp_dir: str | Path | None = None) -> Path:
     """Where the most recent blocked OAI sync is exposed to the API watcher."""
-    return Path(temp_dir or settings.get().temp_dir) / "oai_sync_failure.json"
+    # Shared with `service/app.py`; see `common/bookkeeping.py` for the owner.
+    return bookkeeping.sync_failure_path(temp_dir or settings.get().temp_dir)
 
 
 # ---- run bookkeeping -------------------------------------------------------
 # The run history, the in-progress marker, and the blocked-sync marker are run
 # bookkeeping, not pipeline output, so they follow `TEMP_DIR` like every other
 # file a run writes: a scratch `TEMP_DIR` must not append to the live history
-# or consume the live marker. `service/app.py` derives the same three names from
-# `TEMP_DIR` for `/ready`; both must agree.
+# or consume the live marker. `common/bookkeeping.py` owns the three filenames
+# so `service/app.py` (which has no `ingestion/` package) imports the same one.
 def history_path(temp_dir: str | Path | None = None) -> Path:
     """The append-only JSONL that records every successful run."""
-    return Path(temp_dir or settings.get().temp_dir) / "history.json"
+    return bookkeeping.history_path(temp_dir or settings.get().temp_dir)
 
 
 def run_marker_path(temp_dir: str | Path | None = None) -> Path:
     """The marker a live run holds so a later process can detect a hard kill."""
-    return Path(temp_dir or settings.get().temp_dir) / "ingest_in_progress.json"
+    return bookkeeping.run_marker_path(temp_dir or settings.get().temp_dir)
 
 
 # ---- index -----------------------------------------------------------------

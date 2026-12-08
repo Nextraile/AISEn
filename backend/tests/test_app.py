@@ -1,11 +1,15 @@
 import json
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from google.genai import errors as genai_errors
 
+from common import bookkeeping
+from common.config import SETTINGS
+from ingestion import paths as ingestion_paths
 from service import app
 from service.app import app as api
 
@@ -582,12 +586,34 @@ def test_ready_without_history_has_no_last_ingest(tmp_path, monkeypatch):
 
 
 # ---------- run bookkeeping follows TEMP_DIR ----------
-def test_history_path_is_derived_from_the_bookkeeping_dir():
-    # `ingestion.paths.history_path()` and this constant are two spellings of one
-    # path; the serving image ships no `ingestion/` package, so they cannot share
-    # code, and only this test keeps them from drifting apart.
-    assert app.HISTORY_PATH == app.BOOKKEEPING_DIR / "history.json"
-    assert app.OAI_SYNC_FAILURE_PATH == app.BOOKKEEPING_DIR / "oai_sync_failure.json"
+def test_app_and_ingestion_share_one_definition_of_the_bookkeeping_paths():
+    # The serving image ships no `ingestion/` package, so these used to be two
+    # spellings kept honest by a test. They now come from one module: assert the
+    # API constants and `ingestion.paths` both equal that module's answer, and
+    # read the filenames from it rather than re-spelling them here.
+    base = app.BOOKKEEPING_DIR
+
+    assert app.HISTORY_PATH == bookkeeping.history_path(base)
+    assert app.HISTORY_PATH == ingestion_paths.history_path(base)
+    assert app.OAI_SYNC_FAILURE_PATH == bookkeeping.sync_failure_path(base)
+    assert app.OAI_SYNC_FAILURE_PATH == ingestion_paths.sync_failure_path(base)
+    assert app.HISTORY_PATH == base / bookkeeping.HISTORY_FILENAME
+    assert app.OAI_SYNC_FAILURE_PATH == base / bookkeeping.SYNC_FAILURE_FILENAME
+
+
+def test_bookkeeping_paths_resolve_under_temp_dir_default_and_explicit(tmp_path):
+    # One place pins all three names: the default (configured `TEMP_DIR`) and an
+    # explicit override, for the shared module and both callers.
+    default_dir = Path(SETTINGS.temp_dir)
+    scratch = tmp_path / "scratch"
+
+    for temp_dir, base in ((None, default_dir), (scratch, scratch)):
+        assert bookkeeping.history_path(temp_dir) == base / bookkeeping.HISTORY_FILENAME
+        assert bookkeeping.run_marker_path(temp_dir) == base / bookkeeping.RUN_MARKER_FILENAME
+        assert bookkeeping.sync_failure_path(temp_dir) == base / bookkeeping.SYNC_FAILURE_FILENAME
+        assert ingestion_paths.history_path(temp_dir) == base / bookkeeping.HISTORY_FILENAME
+        assert ingestion_paths.run_marker_path(temp_dir) == base / bookkeeping.RUN_MARKER_FILENAME
+        assert ingestion_paths.sync_failure_path(temp_dir) == base / bookkeeping.SYNC_FAILURE_FILENAME
 
 
 def test_ready_reports_last_ingest_wherever_history_path_points(tmp_path, monkeypatch):
