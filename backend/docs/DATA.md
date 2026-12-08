@@ -23,27 +23,29 @@ the Chroma collection itself):
 OAI-PMH (eprints2.undip.ac.id/cgi/oai2)
         │  stage 1: harvest
         ▼
-data/temp/harvested.jsonl              55,756 records, raw Dublin Core
+data/temp/harvested.jsonl              55,780 records, raw Dublin Core
         │  stage 2: normalize
         ▼
-data/temp/normalized.jsonl             55,756 records + derived fields
+data/temp/normalized.jsonl             55,780 records + derived fields
 data/temp/normalize_manifest.json
         │  stage 3: filter
         ▼
 data/temp/filtered.jsonl               one verdict per record
-data/temp/refined.json                 48,100 kept records
+data/temp/refined.json                 48,124 kept records
         │  stage 4: index
         │  embed "{title_normalized}. {description_normalized}"
         ▼
 data/vector_db/                        ChromaDB, collection "undip_research_search"
 ```
 
-Measured on the seeded dump (`.opencode/raw/records.jsonl`, 55,756 records): the
-filter kept **48,100** and dropped 7,656 — `no_abstract` 7,289, `deleted` 273,
-`placeholder_abstract` 83, `administrative` 11. The `superseded` and
-`missing_identity` reasons are **zero on the seeded dump** because it holds one
-version per identifier; both become reachable only after a `--sync` records a
-second version of an identifier or an identity-less record (§5a, §5).
+Measured on a full live harvest on 2026-12-08: 55,780 records in, **48,124** kept,
+7,656 dropped — `no_abstract` 7,289, `deleted` 273, `placeholder_abstract` 83,
+`administrative` 11. The totals drift as records are deposited; the per-reason
+breakdown is what has stayed constant. The seeded dump (`.opencode/raw/records.jsonl`)
+holds 24 fewer records and yields 48,100 of 55,756 with the same breakdown. The
+`superseded` and `missing_identity` reasons are zero on both because a fresh harvest
+holds one version per identifier; both become reachable only after a `--sync` records
+a second version of an identifier or an identity-less record (§5a, §5).
 
 ## Stage 1 — Harvest
 
@@ -53,7 +55,7 @@ second version of an identifier or an identity-less record (§5a, §5).
 | Metadata format | `oai_dc` |
 | Client | `sickle` |
 | Target | 1,000 valid records (default; the shipped build used the full feed) |
-| Observed | 55,756 records written to `harvested.jsonl` |
+| Observed | 55,780 records written to `harvested.jsonl` (full live harvest, 32m25s) |
 
 Stage 1 writes **every** record as received — full Dublin Core, header fields,
 set specs, live and deleted — to `data/temp/harvested.jsonl`, one JSON object
