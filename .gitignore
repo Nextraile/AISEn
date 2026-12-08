@@ -14,3 +14,6 @@ __pycache__/
 .env
 *.pem
 *.key
+
+# Agent scratch directory: raw dump, repair reference, per-task scratch
+.opencode/
