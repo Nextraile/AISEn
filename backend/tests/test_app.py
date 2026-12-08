@@ -10,7 +10,7 @@ from google.genai import errors as genai_errors
 from common import bookkeeping
 from common.config import SETTINGS
 from ingestion import paths as ingestion_paths
-from service import app
+from service import app, watch
 from service.app import app as api
 
 
@@ -616,6 +616,31 @@ def test_bookkeeping_paths_resolve_under_temp_dir_default_and_explicit(tmp_path)
         assert ingestion_paths.sync_failure_path(temp_dir) == base / bookkeeping.SYNC_FAILURE_FILENAME
 
 
+def test_temp_dir_env_puts_ready_and_cli_on_the_same_marker_file(tmp_path, monkeypatch):
+    # Compose sets `TEMP_DIR` and bind-mounts one `../data` for both services,
+    # so the marker the CLI writes must be the file `/ready` reads. Both resolve
+    # through `common/bookkeeping.py`; reload with the env value in place, the
+    # order Compose starts a process, and assert the two agree.
+    import importlib
+
+    from common import config as settings
+
+    temp_dir = tmp_path / "compose-temp"
+    monkeypatch.setenv("TEMP_DIR", str(temp_dir))
+    try:
+        importlib.reload(settings)
+        reloaded = importlib.reload(app)
+
+        assert reloaded.OAI_SYNC_FAILURE_PATH == bookkeeping.sync_failure_path(temp_dir)
+        assert reloaded.OAI_SYNC_FAILURE_PATH == ingestion_paths.sync_failure_path(temp_dir)
+        assert reloaded.OAI_SYNC_FAILURE_PATH == temp_dir / bookkeeping.SYNC_FAILURE_FILENAME
+    finally:
+        monkeypatch.delenv("TEMP_DIR", raising=False)
+        importlib.reload(settings)
+        importlib.reload(app)
+
+
+
 def test_ready_reports_last_ingest_wherever_history_path_points(tmp_path, monkeypatch):
     # `/ready` follows the configured path, not a hardcoded `data/` location.
     elsewhere = tmp_path / "scratch-temp"
@@ -631,6 +656,50 @@ def test_ready_reports_last_ingest_wherever_history_path_points(tmp_path, monkey
 
     assert body["problems"] == []
     assert body["last_ingest"]["records_harvested"] == 42
+
+
+# ---------- the sync-failure marker end to end ----------
+def test_real_marker_file_drives_ready_and_watcher_end_to_end(tmp_path, monkeypatch):
+    # commit 1c02f30 moved `oai_sync_failure.json` from the ingest JSON's parent
+    # to `TEMP_DIR`, behind `common/bookkeeping.py`. Nothing proved afterwards
+    # that the file the CLI writes is the one `/ready` reads and the watcher
+    # alerts on: every watcher test handed a dict straight to
+    # `_observe_sync_failure`. This drives a real file through the chain.
+    temp_dir = tmp_path / "temp"
+    temp_dir.mkdir()
+    monkeypatch.setattr(app, "BOOKKEEPING_DIR", temp_dir)
+    monkeypatch.setattr(app, "OAI_SYNC_FAILURE_PATH", bookkeeping.sync_failure_path(temp_dir))
+    monkeypatch.setattr(app, "HISTORY_PATH", bookkeeping.history_path(temp_dir))
+
+    marker = temp_dir / bookkeeping.SYNC_FAILURE_FILENAME
+    # Exactly what `_write_sync_failure` in `ingestion/sync_state.py` writes.
+    written = {
+        "status": "blocked",
+        "kind": "oai_record",
+        "error_type": "OAIRecordError",
+        "error": "OAI_RECORD_BLOCKED: broken record",
+        "occurred_at": "2026-12-01T00:00:00+00:00",
+    }
+    marker.write_text(json.dumps(written, indent=2) + "\n", encoding="utf-8")
+
+    body = make_client([0.1]).get("/ready").json()
+    assert body["problems"] == []
+    assert body["oai_sync_failure"] == written
+
+    messages = []
+    monkeypatch.setattr(watch, "notify", messages.append)
+
+    signature = watch._observe_sync_failure(body["oai_sync_failure"], None)
+    assert signature is not None
+    assert len(messages) == 1 and "BLOCKED" in messages[0]
+
+    # A successful sync unlinks the marker (`_clear_sync_failure`).
+    marker.unlink()
+    body = make_client([0.1]).get("/ready").json()
+    assert body["oai_sync_failure"] is None
+
+    assert watch._observe_sync_failure(body["oai_sync_failure"], signature) is None
+    assert len(messages) == 2 and "cleared" in messages[1].lower()
 
 
 def test_request_id_is_echoed():
