@@ -38,6 +38,8 @@ def harvest_into(tmp_path, **kwargs):
 def harvested_path(tmp_path):
     return paths.pipeline_paths(tmp_path / "temp").harvested
 
+def harvest_paths(tmp_path):
+    return paths.harvest_paths(tmp_path / "temp")
 
 def read_lines(tmp_path):
     path = harvested_path(tmp_path)
@@ -287,6 +289,83 @@ def test_repeated_identifier_in_one_run_is_one_record(tmp_path):
     assert [item["dc"]["title"] for item in items] == [["Pertama"]]
     assert stats["dropped"] == {"duplicate": 1}
     assert stats["scanned"] == stats["kept"] + stats["dropped_total"]
+
+
+def test_a_changed_record_already_on_disk_is_kept_as_a_new_version(tmp_path):
+    harvest_into(tmp_path, target=1, records=[record("oai:1", "Lama")])
+    # With the state file gone the artifact alone holds the copy this fetch
+    # supersedes, which is the re-fetch this test is about.
+    harvest_paths(tmp_path)["state"].unlink()
+
+    stats: dict = {}
+    items = harvest_into(
+        tmp_path,
+        target=10,
+        records=[record("oai:1", "Baru")],
+        stats=stats,
+    )
+
+    assert [item["dc"]["title"] for item in items] == [["Lama"], ["Baru"]]
+    assert [item["receipt_index"] for item in items] == [0, 1]
+    assert items[0]["dc_sha256"] != items[1]["dc_sha256"]
+    assert stats["dropped"] == {}
+    assert [line["dc"]["title"] for line in read_lines(tmp_path)] == [["Lama"], ["Baru"]]
+
+
+def test_a_repeated_identifier_in_one_run_is_still_one_record(tmp_path):
+    stats: dict = {}
+
+    items = harvest_into(
+        tmp_path,
+        target=10,
+        records=[record("oai:dup", "Pertama"), record("oai:dup", "Kedua")],
+        stats=stats,
+    )
+
+    assert [item["dc"]["title"] for item in items] == [["Pertama"]]
+    assert [item["receipt_index"] for item in items] == [0]
+    assert stats["dropped"] == {"duplicate": 1}
+    assert stats["scanned"] == stats["kept"] + stats["dropped_total"]
+
+
+def test_an_identical_record_already_on_disk_is_dropped_as_a_duplicate(tmp_path):
+    harvest_into(tmp_path, target=1, records=[record("oai:1", "Sama")])
+    # A crash replay: the page was written, the cursor was not, so the state
+    # file is missing and the same page is fetched again.
+    harvest_paths(tmp_path)["state"].unlink()
+
+    stats: dict = {}
+    items = harvest_into(
+        tmp_path,
+        target=10,
+        records=[record("oai:1", "Sama")],
+        stats=stats,
+    )
+
+    assert len(items) == 1
+    assert [line["dc"]["title"] for line in read_lines(tmp_path)] == [["Sama"]]
+    assert stats["dropped"] == {"duplicate": 1}
+    assert stats["scanned"] == stats["kept"] + stats["dropped_total"]
+
+
+def test_a_deleted_flip_is_treated_as_a_change(tmp_path):
+    harvest_into(tmp_path, target=1, records=[record("oai:1", "Hidup")])
+    harvest_paths(tmp_path)["state"].unlink()
+
+    stats: dict = {}
+    items = harvest_into(
+        tmp_path,
+        target=10,
+        records=[
+            FakeRecord(None, identifier="oai:1", datestamp="2026-11-30", deleted=True)
+        ],
+        stats=stats,
+    )
+
+    assert [item["deleted"] for item in items] == [False, True]
+    assert [item["receipt_index"] for item in items] == [0, 1]
+    assert items[0]["dc_sha256"] != items[1]["dc_sha256"]
+    assert stats["dropped"] == {}
 
 
 # ---------- malformed records ----------------------------------------------

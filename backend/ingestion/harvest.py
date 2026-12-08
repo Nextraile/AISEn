@@ -495,11 +495,22 @@ def harvest(
         existing_records, read_summary = _read_harvested(harvested_path)
 
     items: list[dict] = list(existing_records)
-    seen: set[str] = {
-        str(record.get("oai_identifier") or "")
-        for record in items
-        if record.get("oai_identifier")
-    }
+    # Content, not identity, decides whether a re-fetched record is a duplicate.
+    # `on_disk` holds, per identifier, the position of the newest line already
+    # in `harvested.jsonl` — the copy a re-fetched record supersedes — and
+    # `seen` the identifiers this run has written, which stay one record per
+    # run. Every line carries the `dc_sha256` of what it captured (§5a).
+    on_disk: dict[str, int] = {}
+    for position, record in enumerate(items):
+        disk_identifier = str(record.get("oai_identifier") or "")
+        if not disk_identifier:
+            continue
+        known = on_disk.get(disk_identifier)
+        if known is None or int(record.get("receipt_index") or -1) >= int(
+            items[known].get("receipt_index") or -1
+        ):
+            on_disk[disk_identifier] = position
+    seen: set[str] = set()
     next_index = 0 if fresh else int(read_summary.get("max_receipt_index", -1)) + 1
     # `dropped` is this run's accounting carried across resumes; the reader's
     # own malformed-line counts are derived from the file every run, so they are
@@ -690,16 +701,32 @@ def harvest(
                 page_consumed()
                 continue
 
-            # Per-run dedup only: a repeated identifier inside this stream is
-            # the same fetch, not a new version. Across runs every occurrence is
-            # kept and stage 3 resolves versions by `receipt_index` (§5a).
-            if identifier and identifier in seen:
+            # Content, not identity, decides duplication. An identical payload
+            # is the same fetch seen twice — a crash replay re-lists a page
+            # whose records already reached disk — so it is dropped. A changed
+            # payload is a new version: it is kept with a new `receipt_index`,
+            # which outranks the copy it supersedes so stage 3 resolves it
+            # (§5a). On resume the copy on disk is the one the fetch supersedes;
+            # within one run an identifier is collapsed however often it
+            # repeats, as it always has, because only a cross-run fetch can be
+            # the new version.
+            fingerprint = _dc_sha256(dc, deleted)
+            on_disk_index = on_disk.get(identifier) if identifier else None
+            if identifier and (
+                identifier in seen
+                or (
+                    on_disk_index is not None
+                    and str(items[on_disk_index].get("dc_sha256") or "")
+                    == fingerprint
+                )
+            ):
                 dropped["duplicate"] = dropped.get("duplicate", 0) + 1
                 report_progress()
                 page_consumed()
                 continue
             if identifier:
                 seen.add(identifier)
+                on_disk[identifier] = len(items)
 
             items.append(_harvested_record(
                 oai_identifier=identifier,
