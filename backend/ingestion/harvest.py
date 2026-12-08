@@ -15,8 +15,11 @@ import hashlib
 import json
 import logging
 import re
+import time
 from pathlib import Path
 from typing import Iterable
+
+import requests
 
 from . import settings
 from .journal import _load_harvest_state, _read_harvested, _write
@@ -50,6 +53,13 @@ DC_FIELDS = (
 _ILLEGAL_XML_CHARS = re.compile(
     "[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]"
 )
+
+# A page fetch is the only step retried, and only for a transient network
+# failure. The page is the unit of resume, so one stalled read must not discard
+# the records already committed; but an OAI `<error>` is the endpoint answering,
+# not a stall, and retrying it would only add delay to a correct response.
+HARVEST_PAGE_ATTEMPTS = 3
+HARVEST_PAGE_RETRY_INITIAL_S = 1.0
 
 
 class OAIRecordError(ValueError):
@@ -179,8 +189,51 @@ class _RepairingClient:
     def __getattr__(self, name):
         return getattr(self._client, name)
 
+    def _harvest_page(self, params):
+        """Fetch one page, retrying a transient network failure.
+
+        Only `self._client.harvest` is retried: never the record loop, never the
+        repair, never a write. `NoRecordsMatch` and every other OAI `<error>`
+        pass through untouched — those are answers, not stalls.
+        """
+        token = params.get("resumptionToken") or "-"
+        attempt = 0
+        delay = HARVEST_PAGE_RETRY_INITIAL_S
+        while True:
+            attempt += 1
+            try:
+                return self._client.harvest(**params)
+            except (requests.exceptions.ConnectionError,
+                    requests.exceptions.Timeout) as error:
+                # `ReadTimeout` and `ConnectTimeout` are both `Timeout`.
+                retryable, failure = True, error
+            except requests.exceptions.HTTPError as error:
+                status = getattr(error.response, "status_code", None)
+                retryable, failure = status is not None and 500 <= status < 600, error
+            if not retryable:
+                raise failure
+            if attempt >= HARVEST_PAGE_ATTEMPTS:
+                raise RuntimeError(
+                    f"harvest page {self.page_number + 1} failed after "
+                    f"{attempt} attempts: {type(failure).__name__}: {failure}"
+                ) from failure
+            log.warning(
+                "harvest page fetch failed; retrying",
+                extra={"event": "harvest_page_retry", "extra_data": {
+                    "stage": "harvest",
+                    "page": self.page_number + 1,
+                    "attempt": attempt,
+                    "max_attempts": HARVEST_PAGE_ATTEMPTS,
+                    "error_type": type(failure).__name__,
+                    "token": token,
+                    "delay_s": delay,
+                }},
+            )
+            time.sleep(delay)
+            delay *= 2
+
     def harvest(self, **params):
-        response = self._client.harvest(**params)
+        response = self._harvest_page(params)
         if params.get("verb") != "ListRecords":
             return response
         self.page_number += 1

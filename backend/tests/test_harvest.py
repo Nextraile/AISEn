@@ -10,6 +10,7 @@ import hashlib
 import json
 
 import pytest
+import requests
 
 from fakes import FakeRecord, make_metadata
 from ingestion import harvest as harvest_module
@@ -921,3 +922,123 @@ def test_progress_reporter_emits_recurring_wall_clock_updates(monkeypatch, caplo
     assert len(lines) == 2
     assert all(record.event == "ingest_progress" for record in lines)
     assert [record.extra_data["done"] for record in lines] == [2, 4]
+
+
+# ---------- page fetch retry ------------------------------------------------
+class _PageClient:
+    """A client whose `harvest` returns `response` or raises `errors` in order.
+
+    Sickle's iterator reaches `_RepairingClient.harvest` once per page, so a fake
+    client with the same surface is enough to drive the retry directly.
+    """
+
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = 0
+
+    def harvest(self, **params):
+        self.calls += 1
+        outcome = self.responses.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+class _Page:
+    def __init__(self, content=b"<OAI-PMH/>"):
+        self.http_response = type("HTTP", (), {"content": content})()
+
+def _connection_error():
+    return requests.exceptions.ConnectionError("Read timed out.")
+
+def _http_error(status):
+    response = type("Resp", (), {"status_code": status})()
+    return requests.exceptions.HTTPError(f"{status} error", response=response)
+
+def _patch_sleep(monkeypatch):
+    delays = []
+    monkeypatch.setattr(harvest_module.time, "sleep", delays.append)
+    return delays
+
+def test_page_fetch_retries_a_connection_error_then_returns_the_page(monkeypatch, caplog):
+    _patch_sleep(monkeypatch)
+    page = _Page()
+    client = harvest_module._RepairingClient(_PageClient([_connection_error(), page]))
+
+    with caplog.at_level("WARNING"):
+        result = client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+
+    assert result is page
+    retries = [r for r in caplog.records if r.event == "harvest_page_retry"]
+    assert len(retries) == 1
+    assert retries[0].levelname == "WARNING"
+    assert retries[0].extra_data["page"] == 1
+    assert retries[0].extra_data["attempt"] == 1
+    assert retries[0].extra_data["error_type"] == "ConnectionError"
+    assert retries[0].extra_data["token"] == "-"
+
+def test_page_fetch_raises_after_max_attempts_naming_page_and_count(monkeypatch):
+    _patch_sleep(monkeypatch)
+    client = harvest_module._RepairingClient(
+        _PageClient([_connection_error() for _ in range(harvest_module.HARVEST_PAGE_ATTEMPTS)])
+    )
+
+    with pytest.raises(RuntimeError) as excinfo:
+        client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+
+    assert "page 1" in str(excinfo.value)
+    assert f"{harvest_module.HARVEST_PAGE_ATTEMPTS} attempts" in str(excinfo.value)
+    assert isinstance(excinfo.value.__cause__, requests.exceptions.ConnectionError)
+
+def test_page_fetch_does_not_retry_no_records_match(monkeypatch):
+    _patch_sleep(monkeypatch)
+    from sickle.oaiexceptions import NoRecordsMatch
+
+    inner = _PageClient([NoRecordsMatch("no records")])
+    client = harvest_module._RepairingClient(inner)
+
+    with pytest.raises(NoRecordsMatch):
+        client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+
+    assert inner.calls == 1
+
+@pytest.mark.parametrize(
+    "status, calls",
+    [(400, 1), (503, 2)],
+)
+def test_page_fetch_retries_only_server_errors(monkeypatch, status, calls):
+    _patch_sleep(monkeypatch)
+    outcomes = [_http_error(status), _Page()]
+    inner = _PageClient(outcomes)
+    client = harvest_module._RepairingClient(inner)
+
+    if calls == 1:
+        with pytest.raises(requests.exceptions.HTTPError):
+            client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+    else:
+        assert client.harvest(verb="ListRecords", metadataPrefix="oai_dc") is not None
+
+    assert inner.calls == calls
+
+def test_page_fetch_success_makes_exactly_one_client_call(monkeypatch):
+    delays = _patch_sleep(monkeypatch)
+    inner = _PageClient([_Page()])
+    client = harvest_module._RepairingClient(inner)
+
+    client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+
+    assert inner.calls == 1
+    assert delays == []
+
+def test_page_fetch_backoff_delays_double(monkeypatch):
+    delays = _patch_sleep(monkeypatch)
+    inner = _PageClient([_connection_error() for _ in range(harvest_module.HARVEST_PAGE_ATTEMPTS)])
+    client = harvest_module._RepairingClient(inner)
+
+    with pytest.raises(RuntimeError):
+        client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+
+    assert delays == [
+        harvest_module.HARVEST_PAGE_RETRY_INITIAL_S * (2 ** index)
+        for index in range(harvest_module.HARVEST_PAGE_ATTEMPTS - 1)
+    ]
+

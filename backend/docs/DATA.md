@@ -96,6 +96,18 @@ The sample behind these figures is a partial capture of 2,900 raw records, so
 treat the percentages as representative of the feed's shape, not as exact
 census values.
 
+### Page fetch retry
+
+A page fetch is the only step retried, and only for a transient network
+failure: `ConnectionError`, `Timeout`/`ReadTimeout`, and an `HTTPError` with a
+5xx status. The page is the unit of resume, so one stalled read must not discard
+the records already committed — it is retried up to three attempts with a
+backoff that starts at 1 s and doubles, each retry logged as
+`harvest_page_retry` with the page, attempt, exception type and token. An OAI
+`<error>` — `NoRecordsMatch` or any other code — and a 4xx are answers from the
+endpoint rather than stalls, so they are not retried; after the last attempt the
+run stops with a message naming the page, the attempt count and the last error.
+
 ## Stage 2 — Normalize
 
 `python -m ingestion.ingest --normalize` reads `data/temp/harvested.jsonl` and
