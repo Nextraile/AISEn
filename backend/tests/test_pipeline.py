@@ -12,8 +12,10 @@ is no duplicate rule and no word floor, the two outputs reconcile, and a rerun i
 byte-identical.
 """
 
+import ast
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -1072,6 +1074,29 @@ def test_stage_3_refuses_outputs_that_disagree_on_line_count(
     with pytest.raises(ValueError) as error:
         pipeline_module.verify_outputs(temp_dir=str(tmp_path))
     assert "disagree" in str(error.value)
+
+
+def test_filter_version_hashes_the_ladder_version_that_is_actually_in_effect():
+    assert pipeline_module._filter_payload()["ladder_version"] == "ladder-1"
+    assert pipeline_module.FILTER_LADDER_VERSION == "ladder-1"
+
+
+def test_pipeline_defines_each_ladder_constant_once():
+    source_path = Path(pipeline_module.__file__)
+    tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
+    assigned = [
+        target.id
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    ]
+    for name in (
+        "FILTER_LADDER_VERSION",
+        "ADMINISTRATIVE_TITLE_MARKER",
+        "ADMINISTRATIVE_URL_MARKER",
+    ):
+        assert assigned.count(name) == 1, name
 
 
 def test_stage_3_refuses_outputs_that_disagree_on_filter_version(

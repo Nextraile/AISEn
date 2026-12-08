@@ -55,21 +55,11 @@ NORMALIZE_MAX_ITERATIONS = 5
 # embedded text and therefore forces a re-embed of every affected record.
 NORMALIZATION_VERSION = "normalize-v1"
 
-# The filter ladder's version. Stage 3 owns the ladder, but `FILTER_VERSION`
-# hashes the ladder version together with the normalization version, and stage
-# 2 stamps it into every line, so the constant lives here from this commit.
-FILTER_LADDER_VERSION = "ladder-v1"
-
 # Matched against the converged description, lowercased and trimmed (plan §4).
 PLACEHOLDER_TEXTS = frozenset({
     "", "-", "—", "none", "nihil", "abstrak", "abstract", "tidak ada",
     "belum ada",
 })
-
-# Administrative predicates from ladder rule 4 (plan §5). Stage 3 evaluates
-# them; they are part of `FILTER_VERSION` and are hashed here.
-ADMINISTRATIVE_TITLE_MARKER = "penilaian sejawat"
-ADMINISTRATIVE_URL_MARKER = "peer_review"
 
 # The keyword rule is shipped disabled (plan §4). No record's text is stripped
 # while this is False, and the affected count is still reported each run.
@@ -652,9 +642,9 @@ def audit_keyword_layouts(
 
 
 # ---- stage 3: filter -------------------------------------------------------
-# The ladder's version, part of `FILTER_VERSION` above. Bump it when the rules
-# change: `filter_version()` hashes it, so a rule change without a bump would
-# let a stale `filtered.jsonl` and `refined.json` pair pass reconciliation.
+# The ladder's version, part of `filter_version()`'s digest. Bump it when the
+# rules change: `filter_version()` hashes it, so a rule change without a bump
+# would let a stale `filtered.jsonl` and `refined.json` pair pass reconciliation.
 FILTER_LADDER_VERSION = "ladder-1"
 
 # The administrative predicates (rule 4). Lowercased comparison on both sides.
