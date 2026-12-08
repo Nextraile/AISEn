@@ -372,8 +372,9 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                 )
             if args.all or args.filter:
                 # Stage 3. `--all` runs it after normalize; it needs the manifest
-                # stage 2 just wrote, which is why a `--limit` run reaches filter
-                # only without a manifest and is refused, loudly, by design.
+                # stage 2 just wrote. A `--limit` run deletes that manifest, so
+                # the filter stage finds none and refuses rather than trusting a
+                # stale corpus count.
                 stage = "filter"
                 set_run_stage(started_at=started_at, stage=stage, run_id=run_id)
                 stage_started = time.monotonic()

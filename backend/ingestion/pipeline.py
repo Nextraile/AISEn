@@ -440,9 +440,10 @@ def normalize(
     producing a manifest that overstates the corpus.
 
     `limit` caps the records processed for smoke runs. A limited run writes the
-    truncated `normalized.jsonl` but no manifest, because a manifest claiming
-    `record_count` for a truncated file would let stage 3 believe the corpus is
-    complete.
+    truncated `normalized.jsonl` but no manifest, and deletes the manifest a
+    previous full run left behind: a manifest claiming `record_count` for a
+    truncated file would let stage 3 believe the corpus is complete, so stage 3
+    finds no manifest and refuses rather than trusting a stale count.
     """
     harvested = Path(harvested_path)
     out = out_paths if out_paths is not None else pipeline_paths(temp_dir)
@@ -480,7 +481,8 @@ def normalize(
         raise ValueError(f"--limit must be >= 1 (got {limit})")
     if limit is not None:
         # A partial artifact beside a whole-corpus manifest is exactly the drift
-        # the manifest exists to prevent, so the manifest is refused.
+        # the manifest exists to prevent, so a previous run's manifest is removed
+        # at the end of this run.
         log.warning(
             "normalize limited run; manifest not written",
             extra={"event": "normalize_limited", "extra_data": {
@@ -561,6 +563,12 @@ def normalize(
             manifest_path,
             json.dumps(manifest, sort_keys=True, indent=2, ensure_ascii=False) + "\n",
         )
+    else:
+        # A limited run wrote a truncated `normalized.jsonl`. Remove the manifest
+        # a previous full run left behind: it still validates (it describes the
+        # harvest, which this run did not touch), so leaving it would let stage 3
+        # accept a corpus this file no longer holds.
+        manifest_path.unlink(missing_ok=True)
 
     log.info(
         "normalize complete",
@@ -904,8 +912,10 @@ def filter_records(
 
     Refuses -- rather than guesses -- when the normalize manifest is missing,
     when its `input_sha256` no longer matches `harvested.jsonl` on disk, when
-    its `filter_version` differs from this code's, or when `filtered.jsonl` and
-    `refined.json` disagree on line count, input hash or `filter_version`.
+    its `filter_version` differs from this code's, when its `record_count`
+    disagrees with the lines `normalized.jsonl` actually holds, or when
+    `filtered.jsonl` and `refined.json` disagree on line count, input hash or
+    `filter_version`.
     """
     source_path = Path(source_path)
     out_paths = out_paths or pipeline_paths(temp_dir)
@@ -941,6 +951,21 @@ def filter_records(
         raise ValueError(
             f"{source_path} is missing: run --normalize first"
         ) from None
+
+    # The manifest promises a corpus size; check the file stage 3 is about to
+    # read actually holds it. `record_count` is what stage 2 wrote, so a file
+    # truncated after that (or a `--limit` run that left a stale manifest) is
+    # refused here instead of being filtered into a smaller collection.
+    promised = manifest.get("record_count")
+    if promised is not None:
+        on_disk = _count_jsonl_lines(source_path)
+        if on_disk != int(promised):
+            raise ValueError(
+                f"{out_paths.normalize_manifest} records record_count "
+                f"{promised!r} but {source_path} holds {on_disk} records: the "
+                "corpus is truncated; re-run --normalize without --limit, or "
+                "--fresh if the harvest changed"
+            )
 
     # ---- Pass 0: version resolution over every line -------------------------
     latest: dict[str, int] = {}

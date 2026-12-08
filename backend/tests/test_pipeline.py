@@ -432,6 +432,24 @@ def test_cli_limit_writes_no_manifest(tmp_path, ingest_settings, monkeypatch):
     assert not paths.pipeline_paths(tmp_path).normalize_manifest.exists()
 
 
+def test_limited_normalize_removes_a_full_runs_manifest(tmp_path):
+    write_harvested(
+        tmp_path, [harvested_line(identifier=f"oai:{i}") for i in range(4)]
+    )
+    manifest = paths.pipeline_paths(tmp_path).normalize_manifest
+
+    run_normalize(tmp_path)
+    assert manifest.exists()
+    assert json.loads(manifest.read_text(encoding="utf-8"))["record_count"] == 4
+
+    run_normalize(tmp_path, limit=2)
+
+    # The truncated file must not sit beside the manifest of the full run: it
+    # still validates (it describes an unchanged harvest) and would let stage 3
+    # accept a corpus this file no longer holds.
+    assert not manifest.exists()
+
+
 def test_cli_target_is_still_the_harvest_target():
     parser = ingest.build_parser()
     args = parser.parse_args(["--harvest", "--target", "7"])
@@ -879,6 +897,47 @@ def test_stage_3_refuses_a_stale_manifest(tmp_path, ingest_settings):
     with pytest.raises(ValueError) as error:
         run_filter(tmp_path)
     assert "input_sha256" in str(error.value)
+
+
+def test_stage_3_refuses_a_normalized_file_that_disagrees_with_the_manifest(
+    tmp_path, ingest_settings
+):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0),
+            normalized_record(identifier="oai:2", receipt_index=1),
+        ],
+    )
+    out = paths.pipeline_paths(tmp_path)
+    # The manifest keeps promising five records; the file holds two.
+    manifest = json.loads(out.normalize_manifest.read_text(encoding="utf-8"))
+    manifest["record_count"] = 5
+    out.normalize_manifest.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError) as error:
+        run_filter(tmp_path)
+    message = str(error.value)
+    assert "5" in message and "2" in message
+    assert "truncated" in message
+    assert not out.filtered.exists()
+
+
+def test_filter_accepts_a_matching_count(tmp_path, ingest_settings):
+    ingest_settings(temp_dir=str(tmp_path))
+    write_normalized(
+        tmp_path,
+        [
+            normalized_record(identifier="oai:1", receipt_index=0),
+            normalized_record(identifier="oai:2", receipt_index=1),
+        ],
+    )
+
+    # Same fixture and honest manifest: the new count check must not reject the
+    # normal path.
+    run_filter(tmp_path)
+    assert len(read_verdicts(tmp_path)) == 2
 
 
 def test_stage_3_refuses_a_missing_manifest(tmp_path, ingest_settings):
