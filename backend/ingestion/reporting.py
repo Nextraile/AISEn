@@ -14,6 +14,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 
 from . import settings
+from .paths import history_path, run_marker_path
 
 
 class ProgressReporter:
@@ -144,7 +145,7 @@ def _format_duration(seconds: float) -> str:
 
 
 def _run_marker_path() -> Path:
-    return Path(settings.get().ingest_json_path).parent / "ingest_in_progress.json"
+    return run_marker_path()
 
 
 def _write_run_marker(payload: dict) -> None:
@@ -273,7 +274,7 @@ def _write_run_summary(
     A removed `--rm` container takes its logs with it; this file is what answers
     "did the last ingest work?" from the host or from `/ready`.
 
-    `data/history.json` is append-only JSONL: one line per *successful* run, so
+    `TEMP_DIR/history.json` is append-only JSONL: one line per *successful* run, so
     a resumed harvest leaves a record of every run that moved the corpus
     forward instead of overwriting the previous one. Failures are logged and
     reported by the CLI but not appended — a failed run produced no data, and
@@ -283,7 +284,7 @@ def _write_run_summary(
     contract: same keys, same shape, one entry.
     """
     s = settings.get()
-    path = Path(s.ingest_json_path).parent / "history.json"
+    path = history_path()
     previous_corpus_hash = _last_corpus_hash(path)
     corpus_hash = counts.get("corpus_hash")
     payload = {

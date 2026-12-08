@@ -55,9 +55,11 @@ def make_client(distances, summarize=None, metadatas=None, raise_server_exceptio
 
 @pytest.fixture(autouse=True)
 def _no_history(monkeypatch, tmp_path):
-    """Keep /ready deterministic: never read a real data/history.json."""
-    monkeypatch.setattr(app, "HISTORY_PATH", tmp_path / "history.json")
-    monkeypatch.setattr(app, "OAI_SYNC_FAILURE_PATH", tmp_path / "oai_sync_failure.json")
+    """Keep /ready deterministic: never read the live TEMP_DIR bookkeeping."""
+    bookkeeping = tmp_path / "temp"
+    monkeypatch.setattr(app, "BOOKKEEPING_DIR", bookkeeping)
+    monkeypatch.setattr(app, "HISTORY_PATH", bookkeeping / "history.json")
+    monkeypatch.setattr(app, "OAI_SYNC_FAILURE_PATH", bookkeeping / "oai_sync_failure.json")
 
 
 # ---------- input validation ----------
@@ -577,6 +579,32 @@ def test_ready_without_history_has_no_last_ingest(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "HISTORY_PATH", tmp_path / "history.json")
     body = make_client([0.1]).get("/ready").json()
     assert body["last_ingest"] is None
+
+
+# ---------- run bookkeeping follows TEMP_DIR ----------
+def test_history_path_is_derived_from_the_bookkeeping_dir():
+    # `ingestion.paths.history_path()` and this constant are two spellings of one
+    # path; the serving image ships no `ingestion/` package, so they cannot share
+    # code, and only this test keeps them from drifting apart.
+    assert app.HISTORY_PATH == app.BOOKKEEPING_DIR / "history.json"
+    assert app.OAI_SYNC_FAILURE_PATH == app.BOOKKEEPING_DIR / "oai_sync_failure.json"
+
+
+def test_ready_reports_last_ingest_wherever_history_path_points(tmp_path, monkeypatch):
+    # `/ready` follows the configured path, not a hardcoded `data/` location.
+    elsewhere = tmp_path / "scratch-temp"
+    elsewhere.mkdir()
+    history = elsewhere / "history.json"
+    history.write_text(
+        '{"status": "ok", "records_harvested": 42, "resume_from": null}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(app, "HISTORY_PATH", history)
+
+    body = make_client([0.1]).get("/ready").json()
+
+    assert body["problems"] == []
+    assert body["last_ingest"]["records_harvested"] == 42
 
 
 def test_request_id_is_echoed():

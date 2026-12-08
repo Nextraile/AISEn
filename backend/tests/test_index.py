@@ -89,10 +89,9 @@ def _index_settings(tmp_path, monkeypatch, client, ingest_settings, n=3):
     `--index` calls `build_index` without a model, so without the stub it would
     load the real `SentenceTransformer` and download weights.
 
-    `history.json` is written beside the corpus (`Path(s.ingest_json_path)`'s
-    parent), so the corpus sits in `data/` and only its name says which stage
-    produced it — `refined.json` is the filter's output, which is what the
-    index reads.
+    `history.json` is written under `TEMP_DIR`, so the corpus sits in `data/`
+    and only its name says which stage produced it — `refined.json` is the
+    filter's output, which is what the index reads.
     """
     class FakeTransformer:
         def __init__(self, name, device=None):
@@ -126,8 +125,7 @@ def test_index_run_records_how_many_rows_it_added(tmp_path, monkeypatch, ingest_
 
     assert ingest.main(["--index"]) == 0
 
-    # `history.json` is written beside the corpus, which now lives in
-    # `TEMP_DIR` as `refined.json`.
+    # `history.json` lives under `TEMP_DIR`, beside the pipeline artifacts.
     entry = json.loads((data_dir / "temp" / "history.json").read_text(encoding="utf-8"))
     # `documents_indexed` is the collection size; `documents_added` is what this
     # run inserted into it.

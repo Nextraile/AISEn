@@ -44,8 +44,14 @@ GUIDANCE = [
 
 log = configure_logging("aisen.search")
 
-HISTORY_PATH = Path(SETTINGS.ingest_json_path).parent / "history.json"
-OAI_SYNC_FAILURE_PATH = Path(SETTINGS.ingest_json_path).parent / "oai_sync_failure.json"
+# Run bookkeeping lives under `TEMP_DIR`, beside the pipeline artifacts: the
+# serving image ships no `ingestion/` package, so `ingestion/paths.py` cannot be
+# imported here, and these names have to match its `history_path()` /
+# `sync_failure_path()` exactly. The `api` service bind-mounts all of
+# `../data`, so its `TEMP_DIR` and the CLI's resolve to the same directory.
+BOOKKEEPING_DIR = Path(SETTINGS.temp_dir)
+HISTORY_PATH = BOOKKEEPING_DIR / "history.json"
+OAI_SYNC_FAILURE_PATH = BOOKKEEPING_DIR / "oai_sync_failure.json"
 
 
 def _last_ingest() -> dict | None:

@@ -106,7 +106,7 @@ Log lines are stamped in local time, and the containers default to `TZ=Asia/Jaka
 (WIB) so those stamps match your wall clock instead of sitting 7 hours behind in
 UTC. Set `TZ` in `backend/.env` to change it; an unknown name fails startup
 rather than quietly logging in UTC. Recorded timestamps in
-`data/history.json` stay UTC, because `/ready` and any comparison read them as
+`data/temp/history.json` stay UTC, because `/ready` and any comparison read them as
 machine values rather than display.
 
 `backend/data/` is committed as an empty directory (via `data/.gitkeep`) for a
@@ -202,7 +202,7 @@ guidance instead of a list.
 
 ## Data is not in the repository
 
-`backend/data/vector_db/`, `backend/data/history.json`,
+`backend/data/vector_db/`, `backend/data/temp/history.json`,
 `backend/data/backups/`, and `backend/data/temp/` (which holds the four-stage
 pipeline artifacts, ending in `refined.json`) are git-ignored, but
 `backend/data/` itself is

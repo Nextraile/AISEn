@@ -35,9 +35,25 @@ def sync_pending_path(temp_dir: str | Path | None = None) -> Path:
     return Path(temp_dir or settings.get().temp_dir) / "oai_sync_pending.json"
 
 
-def sync_failure_path() -> Path:
+def sync_failure_path(temp_dir: str | Path | None = None) -> Path:
     """Where the most recent blocked OAI sync is exposed to the API watcher."""
-    return Path(settings.get().ingest_json_path).parent / "oai_sync_failure.json"
+    return Path(temp_dir or settings.get().temp_dir) / "oai_sync_failure.json"
+
+
+# ---- run bookkeeping -------------------------------------------------------
+# The run history, the in-progress marker, and the blocked-sync marker are run
+# bookkeeping, not pipeline output, so they follow `TEMP_DIR` like every other
+# file a run writes: a scratch `TEMP_DIR` must not append to the live history
+# or consume the live marker. `service/app.py` derives the same three names from
+# `TEMP_DIR` for `/ready`; both must agree.
+def history_path(temp_dir: str | Path | None = None) -> Path:
+    """The append-only JSONL that records every successful run."""
+    return Path(temp_dir or settings.get().temp_dir) / "history.json"
+
+
+def run_marker_path(temp_dir: str | Path | None = None) -> Path:
+    """The marker a live run holds so a later process can detect a hard kill."""
+    return Path(temp_dir or settings.get().temp_dir) / "ingest_in_progress.json"
 
 
 # ---- index -----------------------------------------------------------------

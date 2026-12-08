@@ -4,7 +4,8 @@ How the vector database gets built, and the contract the service depends on.
 Everything here happens in the `ingestion/` package, driven by `python -m ingestion.ingest`.
 
 > The app reads `./data/vector_db` and refuses to start without it. That
-> directory, `data/temp/`, `data/history.json` and `data/backups/` are
+> directory, `data/temp/` (including the `history.json`, `ingest_in_progress.json`
+> and `oai_sync_failure.json` written inside it) and `data/backups/` are
 > git-ignored, so a fresh clone has no data until you run
 > `python -m ingestion.ingest --all`.
 >
@@ -85,7 +86,7 @@ administrative title check (`penilaian sejawat` / `peer_review`) fires roughly
 once per 3,000 records. The corpus is small because most feed records are not
 papers with abstracts, not because the harvester fails.
 
-One number is easy to misread: `records_skipped` in `data/history.json` counts
+One number is easy to misread: `records_skipped` in `data/temp/history.json` counts
 only records the harvester could not parse (the `harvest skipped record`
 warnings), **not** records the filter rejected. A run that keeps 5.7% of the
 feed and reports `records_skipped=3` is not evidence that the filter is broken;
@@ -352,7 +353,7 @@ permanently miss an update or withdrawal. The same source record will block
 subsequent daily attempts until the source is corrected.
 
 The CLI writes the latest blocked-record details to
-`data/oai_sync_failure.json`. The API exposes this separately as
+`data/temp/oai_sync_failure.json`. The API exposes this separately as
 `oai_sync_failure` in `GET /ready`; it does not make an otherwise healthy
 search index return `503`. The `watch` service observes this field and sends
 one webhook alert for each distinct unresolved failure when
@@ -365,6 +366,34 @@ For that reason, `--sync` requires the configured `INGEST_JSON_PATH` and
 `CHROMA_DB_PATH` and rejects per-run `--json` or `--db` overrides. This prevents
 a different corpus or Chroma database from inheriting the production watermark.
 Other ingestion commands may still use their normal per-run path overrides. When intentionally configuring another sync target, also give it a separate `TEMP_DIR` so its checkpoint and pending journal cannot collide with this one.
+
+## What `TEMP_DIR` relocates
+
+`TEMP_DIR` (default `data/temp`) is the root for **every file a run writes
+except the index itself**. Moving it isolates a run completely:
+
+- Stage artifacts: `harvested.jsonl`, `normalized.jsonl`,
+  `normalize_manifest.json`, `filtered.jsonl`, `refined.json`.
+- Resume state: `harvest_state.json`, `index_state.json`, `index_vectors.npy`,
+  and the single-writer lock `.ingest.lock`.
+- Sync bookkeeping: `oai_sync_state.json`, `oai_sync_pending.json`.
+- Run bookkeeping: `history.json`, `ingest_in_progress.json`, and
+  `oai_sync_failure.json`.
+
+It does **not** relocate `CHROMA_DB_PATH`, `INGEST_JSON_PATH`, or `BACKUP_DIR`
+(full rebuilds still copy to `data/backups/`). Those are per-command overrides.
+
+Two consequences worth knowing before you point `TEMP_DIR` at a scratch
+directory:
+
+1. `GET /ready` reads `history.json` and `oai_sync_failure.json` from
+   `TEMP_DIR` too (`service/app.py` derives both from `settings.temp_dir`), so
+   a scratch run's `last_ingest` is only visible to an API started with the
+   same `TEMP_DIR`. In Compose both the API and CLI get `TEMP_DIR` from the
+   same `.env` and bind-mount the whole of `../data`, so they agree by default.
+2. `--sync` refuses `--json`/`--db` overrides but not a different `TEMP_DIR`;
+   give a scratch sync its own `TEMP_DIR` for the same reason as above, or its
+   checkpoint and history land in the live one.
 
 ## Rebuilding from scratch
 
@@ -407,8 +436,8 @@ Other ingestion commands may still use their normal per-run path overrides. When
    # status == "ok", documents == number of harvested records, metric == "cosine"
    ```
 
-   Every *successful* run appends one entry to `data/history.json` (append-only
-   JSONL) with the stage, timings, counts, skipped-record count, and
+   Every *successful* run appends one entry to `data/temp/history.json`
+   (append-only JSONL) with the stage, timings, counts, skipped-record count, and
    `resume_from`. `/ready` reports the last entry as `last_ingest`. A failed run
    appends nothing — it produced no data — and is reported by the final
    `INGEST FAILED | stage=…, error="…"` line instead.
@@ -441,7 +470,7 @@ covers harvesting as well as serving.
 |---|---|---|
 | `ModuleNotFoundError: sickle` | Dependencies not installed | `pip install -r requirements.txt` |
 | Harvest logs an exception and stops | OAI endpoint unreachable or rate-limited | Retry later; the run resumes from its cursor. Check the endpoint in a browser |
-| `harvest skipped record` warnings | Records whose fields cannot be parsed | Expected in small numbers; the count is in `data/history.json` as `records_skipped` |
+| `harvest skipped record` warnings | Records whose fields cannot be parsed | Expected in small numbers; the count is in `data/temp/history.json` as `records_skipped` |
 | Harvest saved fewer records than `--target` | The OAI stream ended before the target | Read the log; the count is not a filter problem |
 | `data/temp/harvested.jsonl` missing after an error | The first page never completed | Re-run `python -m ingestion.ingest --harvest`; it resumes from the stored cursor |
 | Chroma rejects an insert batch | Batch over the ~5,461 cap | Keep the 1,000-record batching |
