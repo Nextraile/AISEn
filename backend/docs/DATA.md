@@ -342,6 +342,11 @@ title plus the opening of the abstract — not the whole document.
 | `date` | `dc:date` | `date` | Free text, not parsed as a date |
 | `oai_identifier` | OAI-PMH header | — | Preferred stable source identity |
 | `oai_datestamp` | OAI-PMH header | — | Used to anchor the first `--sync` date window |
+| `dc_type` | `dc:type`, joined with `", "` | — | Raw Dublin Core, always a string |
+| `dc_subject` | `dc:subject`, joined with `", "` | — | Raw Dublin Core, always a string |
+| `dc_language` | `dc:language`, joined with `", "` | — | Raw Dublin Core, always a string |
+| `dc_publisher` | `dc:publisher`, joined with `", "` | — | Raw Dublin Core, always a string |
+| `sets` | OAI-PMH header setSpec, joined with `", "` | — | Raw set membership, always a string |
 | `content_hash` | SHA-256 of embedded text | — | Determines whether a record needs re-embedding |
 | `record_hash` | SHA-256 of embedded text and metadata | — | Detects content and metadata changes |
 

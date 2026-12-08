@@ -1392,6 +1392,74 @@ def _filtered_collection(client, filter_version_value):
     }
 
 
+def test_index_payload_joins_dublin_core_like_creators():
+    # Chroma metadata values must be scalars; the five stage-3 lists are joined
+    # with the same ", " `creators` already uses, never stored as lists.
+    item = _refined(
+        "Judul",
+        "Abstrak",
+        dc_type=["Article"],
+        dc_subject=["Teknik", "Air"],
+        dc_language=["id"],
+        dc_publisher=["Undip"],
+        sets=["undip:article"],
+    )
+    _, metadata = index_module._index_payload(item)
+    assert metadata["dc_type"] == "Article"
+    assert metadata["dc_subject"] == "Teknik, Air"
+    assert metadata["dc_language"] == "id"
+    assert metadata["dc_publisher"] == "Undip"
+    assert metadata["sets"] == "undip:article"
+
+
+def test_index_payload_absent_dublin_core_becomes_empty_strings():
+    _, metadata = index_module._index_payload(_refined("Judul", "Abstrak"))
+    for key in ("dc_type", "dc_subject", "dc_language", "dc_publisher", "sets"):
+        assert metadata[key] == ""
+
+
+def test_dublin_core_metadata_changes_record_hash_not_content_hash():
+    # Metadata-only: the five fields must move `record_hash` (so --upsert
+    # refreshes the row) and leave `content_hash` alone (so nothing re-embeds).
+    bare = _refined("Judul", "Abstrak")
+    enriched = _refined(
+        "Judul",
+        "Abstrak",
+        dc_type=["Article"],
+        dc_subject=["Teknik"],
+        dc_language=["id"],
+        dc_publisher=["Undip"],
+        sets=["undip:article"],
+    )
+    document_a, before = index_module._index_payload(bare)
+    document_b, after = index_module._index_payload(enriched)
+    assert document_a == document_b
+    assert before["content_hash"] == after["content_hash"]
+    assert before["record_hash"] != after["record_hash"]
+
+
+def test_upsert_refreshes_dublin_core_metadata_without_embedding(tmp_path):
+    json_path = _write_json(tmp_path)
+    client = FakeClient()
+    index_module.build_index(
+        json_path=json_path, model=FakeModel(), client=client, backup=False
+    )
+
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    data[0]["dc_type"] = ["Article"]
+    data[0]["sets"] = ["undip:article"]
+    json_path.write_text(json.dumps(data), encoding="utf-8")
+
+    model = RecordingModel()
+    index_module.upsert_index(json_path=json_path, model=model, client=client)
+
+    assert model.seen == []
+    record_id = index_module._record_id(data[0])
+    stored = client.collection.records[record_id]["metadata"]
+    assert stored["dc_type"] == "Article"
+    assert stored["sets"] == "undip:article"
+
+
 def test_index_payload_embeds_the_normalized_pair(tmp_path):
     # The separator is the one production already used for
     # `"{title}. {description}"` -- ". " -- and the normalized pair replaces the

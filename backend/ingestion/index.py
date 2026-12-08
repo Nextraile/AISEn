@@ -207,6 +207,13 @@ def _index_payload(item: dict) -> tuple[str, dict]:
         "date": _first(item.get("date"), UNKNOWN_DATE),
         "oai_identifier": str(item.get("oai_identifier") or ""),
         "oai_datestamp": str(item.get("oai_datestamp") or ""),
+        # Raw Dublin Core from stage 3, joined with the same ", " as `creators`
+        # because Chroma metadata values must be scalars, never lists.
+        "dc_type": ", ".join(_as_list(item.get("dc_type"))),
+        "dc_subject": ", ".join(_as_list(item.get("dc_subject"))),
+        "dc_language": ", ".join(_as_list(item.get("dc_language"))),
+        "dc_publisher": ", ".join(_as_list(item.get("dc_publisher"))),
+        "sets": ", ".join(_as_list(item.get("sets"))),
     }
     metadata["content_hash"] = hashlib.sha256(
         document.encode("utf-8")

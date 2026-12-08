@@ -402,6 +402,14 @@ def _normalize_record(record: dict, version: str) -> dict:
         "date": _first(dc.get("date")),
         "oai_identifier": str(record.get("oai_identifier") or ""),
         "oai_datestamp": str(record.get("oai_datestamp") or ""),
+        # Raw Dublin Core carried through verbatim (plan §3): stage 3 writes
+        # them into `refined.json` and stage 4 copies them into metadata.
+        # Always lists, never None, so no `refined.json` element carries null.
+        "dc_type": _as_list(dc.get("type")),
+        "dc_subject": _as_list(dc.get("subject")),
+        "dc_language": _as_list(dc.get("language")),
+        "dc_publisher": _as_list(dc.get("publisher")),
+        "sets": _as_list(record.get("sets")),
         # Stage 3 rule 2 reads this; dropping it here made every tombstone
         # keepable, so stage 3 could never reject a deleted record.
         "deleted": bool(record.get("deleted")),

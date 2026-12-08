@@ -29,7 +29,8 @@ RECORD_FIELDS = {
     "title", "description", "creators", "title_normalized", "description_normalized",
     "url", "date", "oai_identifier", "oai_datestamp", "deleted", "abstract_state",
     "abstract_word_count", "japanese_detected", "normalization_log",
-    "filter_version", "receipt_index",
+    "filter_version", "receipt_index", "dc_type", "dc_subject", "dc_language",
+    "dc_publisher", "sets",
 }
 LOG_FIELDS = {
     "steps_fired", "iterations", "converged", "word_delta",
@@ -41,6 +42,7 @@ LOG_FIELDS = {
 def harvested_line(
     *, identifier="oai:1", title="Judul", description="", creators=None,
     date=None, urls=None, relations=None, receipt_index=0, datestamp="2026-11-28",
+    dc_type=None, dc_subject=None, dc_language=None, dc_publisher=None, sets=None,
 ):
     """One `harvested.jsonl` line, the shape stage 1 writes (plan §3)."""
     dc = {
@@ -50,12 +52,16 @@ def harvested_line(
         "date": [date] if date is not None else [],
         "identifier": list(urls if urls is not None else ["https://example.org/1.pdf"]),
         "relation": list(relations or []),
+        "type": list(dc_type or []),
+        "subject": list(dc_subject or []),
+        "language": list(dc_language or []),
+        "publisher": list(dc_publisher or []),
     }
     return {
         "oai_identifier": identifier,
         "oai_datestamp": datestamp,
         "deleted": False,
-        "sets": [],
+        "sets": list(sets or []),
         "receipt_index": receipt_index,
         "page_sha256": "",
         "dc_sha256": "",
@@ -137,6 +143,32 @@ def test_url_and_date_rules(tmp_path):
     entry = one(tmp_path, urls=["bare-string"], relations=["https://rel/1"])
     assert entry["url"] == "https://rel/1"
     assert entry["date"] == ""  # UNKNOWN_DATE is stage 3's job
+
+
+def test_normalize_carries_the_raw_dublin_core_fields(tmp_path):
+    # Plan §3: stage 2 carries these verbatim so stage 3 can write them into
+    # `refined.json`; before this they were read by stage 3 but never emitted.
+    entry = one(
+        tmp_path,
+        dc_type=["Article"],
+        dc_subject=["Teknik", "Air"],
+        dc_language=["id"],
+        dc_publisher=["Undip"],
+        sets=["undip:article"],
+    )
+    assert entry["dc_type"] == ["Article"]
+    assert entry["dc_subject"] == ["Teknik", "Air"]
+    assert entry["dc_language"] == ["id"]
+    assert entry["dc_publisher"] == ["Undip"]
+    assert entry["sets"] == ["undip:article"]
+
+
+def test_absent_dublin_core_fields_become_empty_lists_never_none(tmp_path):
+    entry = one(tmp_path)
+    for key in ("dc_type", "dc_subject", "dc_language", "dc_publisher", "sets"):
+        assert key in entry
+        assert entry[key] == []
+        assert entry[key] is not None
 
 
 # ---------- the fixed-point loop --------------------------------------------
@@ -466,6 +498,7 @@ def normalized_record(
     *, identifier="oai:1", url="https://example.test/1", receipt_index=0,
     title="Judul", description="Abstrak yang cukup panjang untuk dipertahankan.",
     abstract_state="present", abstract_word_count=None, deleted=False,
+    dc_type=None, dc_subject=None, dc_language=None, dc_publisher=None, sets=None,
 ):
     """One `normalized.jsonl` line, the shape stage 2 writes (plan §3)."""
     return {
@@ -489,11 +522,11 @@ def normalized_record(
         "normalization_log": {},
         "filter_version": FILTER_VERSION,
         "receipt_index": receipt_index,
-        "dc_type": ["Article"],
-        "dc_subject": ["Teknik"],
-        "dc_language": ["id"],
-        "dc_publisher": ["Undip"],
-        "sets": ["undip:article"],
+        "dc_type": list(dc_type or []),
+        "dc_subject": list(dc_subject or []),
+        "dc_language": list(dc_language or []),
+        "dc_publisher": list(dc_publisher or []),
+        "sets": list(sets or []),
         "normalization_version": NORMALIZATION_VERSION,
     }
 
@@ -828,6 +861,61 @@ def test_refined_json_is_an_array_of_kept_records_in_order(
     assert refined[0]["title_normalized"] == "Satu"
     # `date` falls back to UNKNOWN_DATE when the source had none.
     assert refined[0]["date"] == "Tanggal tidak diketahui"
+
+
+def test_refined_element_carries_dublin_core_from_harvested_through_filter(
+    tmp_path, ingest_settings
+):
+    # End to end: the harvested `dc` keys and header sets must reach the
+    # `refined.json` element, not come back as `[]`. This is the §0 defect.
+    ingest_settings(temp_dir=str(tmp_path))
+    write_harvested(
+        tmp_path,
+        [
+            harvested_line(
+                identifier="oai:1",
+                description="Abstrak yang cukup panjang untuk dipertahankan.",
+                dc_type=["Article"],
+                dc_subject=["Teknik", "Air"],
+                dc_language=["id"],
+                dc_publisher=["Undip"],
+                sets=["undip:article"],
+            )
+        ],
+    )
+    run_normalize(tmp_path)
+    run_filter(tmp_path)
+
+    element = read_refined(tmp_path)[0]
+    assert element["dc_type"] == ["Article"]
+    assert element["dc_subject"] == ["Teknik", "Air"]
+    assert element["dc_language"] == ["id"]
+    assert element["dc_publisher"] == ["Undip"]
+    assert element["sets"] == ["undip:article"]
+
+
+def test_refined_element_dublin_core_is_empty_lists_never_null(
+    tmp_path, ingest_settings
+):
+    # A record with none of the five must still carry the keys as `[]`, never
+    # `None` and never missing.
+    ingest_settings(temp_dir=str(tmp_path))
+    write_harvested(
+        tmp_path,
+        [
+            harvested_line(
+                identifier="oai:1",
+                description="Abstrak yang cukup panjang untuk dipertahankan.",
+            )
+        ],
+    )
+    run_normalize(tmp_path)
+    run_filter(tmp_path)
+
+    element = read_refined(tmp_path)[0]
+    for key in ("dc_type", "dc_subject", "dc_language", "dc_publisher", "sets"):
+        assert key in element
+        assert element[key] == []
 
 
 def test_stage_3_is_byte_identical_on_rerun(tmp_path, ingest_settings):
