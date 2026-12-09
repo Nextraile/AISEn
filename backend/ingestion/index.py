@@ -47,7 +47,7 @@ log = logging.getLogger("aisen.ingest")
 INDEX_ID_SCHEME = "oai-sha256-v1"
 
 # `--upsert` refuses to delete more than this share of the collection in one
-# run unless `--allow-mass-delete` is passed (plan §5).
+# run unless `--allow-mass-delete` is passed.
 MASS_DELETE_LIMIT = 0.10
 
 # Free space a full build needs beyond the backup copy: the in-progress Chroma
@@ -405,7 +405,7 @@ def _backup_before_build(db_path: str | Path) -> Path | None:
 
     Returns the backup directory, or `None` when there was nothing to copy (a
     first build). The swap itself is deliberately not automated -- see the
-    operator procedure in `docs/DATA.md` (plan §7a).
+    operator procedure in `docs/DATA.md`.
     """
     db = Path(db_path)
     if not db.is_dir() or not any(db.iterdir()):
@@ -602,7 +602,7 @@ def build_index(
     can record whether an encode took three minutes or forty.
 
     Before the existing collection is touched, `data/vector_db` is copied to
-    `data/backups/<utc>/` and the copy is verified (plan §5, §7a). `backup=False`
+    `data/backups/<utc>/` and the copy is verified. `backup=False`
     skips that, which is what the tests use: they never write a real database.
     """
     s = settings.get()
@@ -708,7 +708,7 @@ def build_index(
 
     # Something is about to be written to the live database. Copy it aside
     # first, and verify the copy, so a failed build never leaves one copy of
-    # the index (plan §5, §7a). The tests pass `backup=False`: they write no
+    # the index. The tests pass `backup=False`: they write no
     # real database and must not walk into the host's `data/`.
     if backup:
         _backup_before_build(db_path)
@@ -824,7 +824,7 @@ def build_index(
         "id_scheme": INDEX_ID_SCHEME,
         "corpus_hash": fingerprint,
         # The filter's version, so `--upsert` can refuse a collection built
-        # from a different ladder than the `refined.json` it is given (plan §5).
+        # from a different ladder than the `refined.json` it is given.
         "filter_version": filter_version(),
     }
     # Which device created this collection. Only known when this run loaded the
@@ -892,7 +892,7 @@ def upsert_index(
 
     This is not incremental patching: it re-derives the whole corpus decision
     from `refined.json` and processes three kinds of row, keyed on the two
-    hashes from plan §3:
+    hashes:
 
     * **new row** (`record_id` absent) → added and embedded;
     * **changed `content_hash`** → the embedded text changed → re-embedded;
@@ -1214,7 +1214,7 @@ def upsert_index(
 def _refined_filter_version(data: Sequence[dict]) -> str:
     """The `filter_version` `refined.json` was written by, from its first element.
 
-    Every element of one filter run carries the same value (§5), so the first
+    Every element of one filter run carries the same value, so the first
     is the corpus's version. An element without one is refused rather than
     defaulted: a corpus that cannot name its ladder cannot be gated. An empty
     corpus is a legal ladder outcome (the filter kept nothing), so it is named

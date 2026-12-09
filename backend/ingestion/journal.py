@@ -96,7 +96,7 @@ def _read_harvested(
     Records are returned in file order and duplicate identifiers are **kept**:
     a later `--sync` appends a new version of an identifier under the same
     identifier, and version resolution is stage 3's job, decided by
-    `receipt_index` (plan §5a).
+    `receipt_index`.
 
     The summary carries the numbers a resumed stage-1 run needs so that
     `scanned == written + dropped_total` still holds: `scanned`, `kept`,

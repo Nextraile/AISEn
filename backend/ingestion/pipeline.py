@@ -1,6 +1,6 @@
 """Stages 2 and 3 of the four-stage pipeline: normalize, then filter.
 
-**Stage 2 (plan §4, commit 4).** One streaming pass over
+**Stage 2 — normalize.** One streaming pass over
 `TEMP_DIR/harvested.jsonl`, writing `normalized.jsonl` line for line and a
 `normalize_manifest.json` beside it. Nothing is filtered and nothing is dropped:
 every harvested record becomes one normalized line, so the two files reconcile
@@ -11,14 +11,14 @@ The record keeps three deliberate field families. `title`, `description` and
 what a citation shows. `title_normalized` and `description_normalized` are the
 converged texts the embedder and the word counter read, and are never shown.
 There is no `creators_normalized`: contributors are metadata only and are never
-embedded (plan §3), so a converged copy would be dead data.
+embedded, so a converged copy would be dead data.
 
 The keyword rule ships **disabled** (`KEYWORD_STRIP_ENABLED = False`). The
 hypothesis it encodes is unverified against a measured sample, and enabling it
-changes the embedded text of a large share of the corpus (plan §4). The audit
+changes the embedded text of a large share of the corpus. The audit
 below reports the layouts it would act on; it does not act on them.
 
-**Stage 3 (plan §5, commit 5).** Two passes over `normalized.jsonl`, the corpus
+**Stage 3 — filter.** Two passes over `normalized.jsonl`, the corpus
 never held in memory: Pass 0 resolves versions into `latest`, the write pass
 decides each record with the six-rule ladder and writes `filtered.jsonl` (one
 verdict per record) and `refined.json` (the kept records, streamed as a JSON
@@ -46,8 +46,8 @@ from .reporting import ProgressReporter
 
 log = logging.getLogger("aisen.ingest")
 
-# Iterations of the fixed-point loop before the text is kept unconverged
-# (plan §4). Five is enough for the nested-entity case the loop exists for.
+# Iterations of the fixed-point loop before the text is kept unconverged.
+# Five is enough for the nested-entity case the loop exists for.
 NORMALIZE_MAX_ITERATIONS = 5
 
 # The normalization rules' own version, independent of the filter ladder.
@@ -55,13 +55,13 @@ NORMALIZE_MAX_ITERATIONS = 5
 # embedded text and therefore forces a re-embed of every affected record.
 NORMALIZATION_VERSION = "normalize-v1"
 
-# Matched against the converged description, lowercased and trimmed (plan §4).
+# Matched against the converged description, lowercased and trimmed.
 PLACEHOLDER_TEXTS = frozenset({
     "", "-", "—", "none", "nihil", "abstrak", "abstract", "tidak ada",
     "belum ada",
 })
 
-# The keyword rule is shipped disabled (plan §4). No record's text is stripped
+# The keyword rule is shipped disabled. No record's text is stripped
 # while this is False, and the affected count is still reported each run.
 KEYWORD_STRIP_ENABLED = False
 
@@ -70,7 +70,7 @@ KEYWORD_STRIP_ENABLED = False
 KEYWORD_FALLBACK_MIN_WORDS = 20
 
 # A strip wider than this is recorded per record so the largest removals can be
-# audited (plan §4).
+# audited.
 KEYWORD_AUDIT_MAX_WORDS = 40
 
 # The embedding window is the loaded model's `max_seq_length`. Measured on
@@ -108,7 +108,7 @@ def _token_count(text: str) -> int:
     return len(_TOKENIZER(text, add_special_tokens=True)["input_ids"])
 
 
-# Step names, in execution order (plan §4). `steps_fired` records these.
+# Step names, in execution order. `steps_fired` records these.
 _STEP_HTML = "html_unescape"
 _STEP_AVAILABILITY = "availability"
 _STEP_KEYWORD = "keyword"
@@ -132,7 +132,7 @@ def _filter_payload() -> dict:
 def filter_version() -> str:
     """16 hex characters over the sorted payload; no environment feeds it.
 
-    Two machines running the same code produce the same value (plan §5).
+    Two machines running the same code produce the same value.
     """
     payload = json.dumps(
         _filter_payload(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
@@ -172,7 +172,7 @@ def _keyword_span(text: str) -> tuple[int, int, str] | None:
     newline = text.find("\n", match.end())
     period = text.find(".", match.end())
     # Both boundaries are evaluated before whitespace collapse, so CR/LF are
-    # still present and a line boundary is available (plan §4). A `.` that
+    # still present and a line boundary is available. A `.` that
     # belongs to the sentence *before* the marker is not a boundary for it.
     if period != -1 and period < match.start():
         period = -1
@@ -284,7 +284,7 @@ def _normalize_text(raw: str, log_entry: dict, *, title: bool = False) -> str:
     """Run steps 1-6 in order until the text is byte-identical or 5 iterations.
 
     Step 3 precedes step 5 on purpose: the keyword rule needs the line boundary
-    that whitespace collapse removes (plan §4).
+    that whitespace collapse removes.
     """
     text = raw
     for iteration in range(1, NORMALIZE_MAX_ITERATIONS + 1):
@@ -385,7 +385,7 @@ def _new_log_entry() -> dict:
 
 
 def _normalize_record(record: dict, version: str) -> dict:
-    """One `normalized.jsonl` line (plan §3)."""
+    """One `normalized.jsonl` line."""
     dc = record.get("dc") or {}
     title = _first(dc.get("title"))
     description = _first(dc.get("description"))
@@ -439,7 +439,7 @@ def _normalize_record(record: dict, version: str) -> dict:
         "date": _first(dc.get("date")),
         "oai_identifier": str(record.get("oai_identifier") or ""),
         "oai_datestamp": str(record.get("oai_datestamp") or ""),
-        # Raw Dublin Core carried through verbatim (plan §3): stage 3 writes
+        # Raw Dublin Core carried through verbatim: stage 3 writes
         # them into `refined.json` and stage 4 copies them into metadata.
         # Always lists, never None, so no `refined.json` element carries null.
         "dc_type": _as_list(dc.get("type")),
@@ -699,7 +699,7 @@ FILTER_LADDER_VERSION = "ladder-1"
 ADMINISTRATIVE_TITLE_MARKER = "penilaian sejawat"
 ADMINISTRATIVE_URL_MARKER = "peer_review"
 
-# Exactly one reason per record, in ladder order (plan §5). `None` is a kept
+# Exactly one reason per record, in ladder order. `None` is a kept
 # record. The order here is the order the ladder evaluates in.
 FILTER_REASONS = (
     "superseded",
@@ -711,7 +711,7 @@ FILTER_REASONS = (
 )
 
 # The `_index_payload` metadata keys a `refined.json` element must carry, so
-# stage 4 can rebuild the Chroma metadata without re-deriving it (plan §3).
+# stage 4 can rebuild the Chroma metadata without re-deriving it.
 REFINED_METADATA_KEYS = (
     "title", "creators", "url", "description", "date", "oai_identifier",
     "oai_datestamp",
@@ -719,7 +719,7 @@ REFINED_METADATA_KEYS = (
 
 
 def _version_key(record: dict) -> str | None:
-    """The identity a record's versions share (plan §5, Pass 0).
+    """The identity a record's versions share.
 
     `url:<url>` when the identifier is empty, the identifier otherwise. `None`
     when both are empty: such a record has no identity to resolve, is absent
@@ -784,7 +784,7 @@ def _iter_records(path: Path):
 
 
 def _refined_element(record: dict, version: str) -> dict:
-    """The `refined.json` element for a kept record (plan §3).
+    """The `refined.json` element for a kept record.
 
     The seven `_index_payload` metadata keys, kept as the record already holds
     them (`title`/`description` original, `date` falling back to `UNKNOWN_DATE`

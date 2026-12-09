@@ -30,7 +30,7 @@ log = logging.getLogger("aisen.ingest")
 
 # The state file must say which pipeline wrote it. A state from the old
 # filtered-corpus harvest counts kept records and cannot be reconciled with a
-# raw artifact, so it is refused instead of guessed at (plan §7).
+# raw artifact, so it is refused instead of guessed at.
 STATE_SCHEMA = "harvested-v1"
 
 # The repository has no date for this record. Data, not a message, and shown to
@@ -125,7 +125,7 @@ def _strip_illegal_xml_chars(raw: bytes) -> tuple[bytes, list[int]]:
 
 
 def _dc_sha256(dc: dict, deleted: bool) -> str:
-    """Hash the verbatim `dc` payload and the tombstone flag (plan §3).
+    """Hash the verbatim `dc` payload and the tombstone flag.
 
     This is the hidden-edit detector: it is computable from a raw
     `harvested.jsonl` line alone, so a full sync can compare two snapshots
@@ -153,7 +153,7 @@ def _harvested_record(
     page_sha256: str,
     dc: dict,
 ) -> dict:
-    """One `harvested.jsonl` line (plan §3). No derived fields, no mapping."""
+    """One `harvested.jsonl` line. No derived fields, no mapping."""
     return {
         "oai_identifier": oai_identifier,
         "oai_datestamp": oai_datestamp,
@@ -367,7 +367,7 @@ def _page_sha256(stream) -> str:
     """sha256 of the raw bytes of the page the stream is currently yielding.
 
     Empty for an injected iterable or the seed import, neither of which has an
-    HTTP response behind the record (plan §3, §7).
+    HTTP response behind the record.
     """
     client = getattr(stream, "sickle", None)
     return str(getattr(client, "last_page_sha256", "") or "")
@@ -499,7 +499,7 @@ def harvest(
     # `on_disk` holds, per identifier, the position of the newest line already
     # in `harvested.jsonl` — the copy a re-fetched record supersedes — and
     # `seen` the identifiers this run has written, which stay one record per
-    # run. Every line carries the `dc_sha256` of what it captured (§5a).
+    # run. Every line carries the `dc_sha256` of what it captured.
     on_disk: dict[str, int] = {}
     for position, record in enumerate(items):
         disk_identifier = str(record.get("oai_identifier") or "")
@@ -705,8 +705,8 @@ def harvest(
             # is the same fetch seen twice — a crash replay re-lists a page
             # whose records already reached disk — so it is dropped. A changed
             # payload is a new version: it is kept with a new `receipt_index`,
-            # which outranks the copy it supersedes so stage 3 resolves it
-            # (§5a). On resume the copy on disk is the one the fetch supersedes;
+            # which outranks the copy it supersedes so stage 3 resolves it.
+            # On resume the copy on disk is the one the fetch supersedes;
             # within one run an identifier is collapsed however often it
             # repeats, as it always has, because only a cross-run fetch can be
             # the new version.

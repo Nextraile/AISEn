@@ -4,7 +4,7 @@ The sync is a stage-1 operation, not an indexer. It refetches a date window,
 writes every returned record to `TEMP_DIR/harvested.jsonl` as raw Dublin Core,
 and advances the stage-1 watermark. Version resolution, filtering and embedding
 belong to later stages and are not done here: a record that reappears is kept as
-a new line, and `receipt_index` decides which copy is newest (plan §5a).
+a new line, and `receipt_index` decides which copy is newest.
 
 `OAIRecordError` still blocks the checkpoint: a record the sync cannot read must
 not be skipped past, because the watermark would then never ask for it again.
@@ -58,7 +58,7 @@ def _format_oai_datestamp(value: datetime, granularity: str) -> str:
 
 
 def _granularity_unit(granularity: str) -> timedelta:
-    """The one-unit overlap the window uses (`from = last - one unit`, §5a)."""
+    """The one-unit overlap the window uses (`from = last - one unit`)."""
     if granularity == OAI_DAY_GRANULARITY:
         return timedelta(days=1)
     if granularity == OAI_SECOND_GRANULARITY:
@@ -89,7 +89,7 @@ def _latest_datestamp(items: list[dict], granularity: str) -> datetime | None:
 def _hidden_edits(old_items: list[dict], new_items: list[dict]) -> int:
     """Count records whose `dc_sha256` changed while `oai_datestamp` did not.
 
-    This is the datestamp-blind edit detector (§5a): eprints2 can rewrite an
+    This is the datestamp-blind edit detector: eprints2 can rewrite an
     abstract without touching the header. Comparison is against the newest old
     version of each identifier, because that is the copy the snapshot replaces.
     """

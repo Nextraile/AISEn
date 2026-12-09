@@ -1,4 +1,4 @@
-"""Seed `harvested.jsonl` from the saved raw records dump (plan §7).
+"""Seed `harvested.jsonl` from the saved raw records dump.
 
 A one-off migration, not a pipeline stage: it converts
 `.opencode/raw/records.jsonl` into the stage-1 artifact so stages 2-4 can run on
@@ -8,7 +8,7 @@ the real corpus without the network. It is not wired into `--all`; run it as
 The record shape is not reimplemented here. `_harvested_record` and `_dublin_core`
 decide every field, so the seeded file is what stage 1 would write for the same
 input. The one field the seed cannot reproduce is the page identity: the dump
-keeps no page boundary, so `page_sha256` is empty (plan §3, §7).
+keeps no page boundary, so `page_sha256` is empty.
 
 It converts already-parsed JSON, so it exercises none of stage 1's `U+FFFE`
 repair, none of `sickle` and none of `_page_cursor`. A seeded run proves stages
@@ -81,7 +81,7 @@ def _dump_record(line_no: int, entry: dict, receipt_index: int) -> tuple[dict, l
     """One dump line as a `harvested.jsonl` record, plus the extras dropped.
 
     `receipt_index` is assigned by the caller: it is the 0-based record ordinal
-    in dump order, the start of the global counter (plan §3, §7).
+    in dump order, the start of the global counter.
     """
     metadata = entry.get("metadata")
     if not isinstance(metadata, dict):
@@ -101,7 +101,7 @@ def _dump_record(line_no: int, entry: dict, receipt_index: int) -> tuple[dict, l
         deleted=deleted,
         sets=[str(value) for value in (entry.get("set_spec") or [])],
         receipt_index=receipt_index,
-        # No page survived the dump, so there is no page identity (plan §7).
+        # No page survived the dump, so there is no page identity.
         page_sha256="",
         dc=dc,
     )

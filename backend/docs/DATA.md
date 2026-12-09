@@ -45,7 +45,7 @@ breakdown is what has stayed constant. The seeded dump (`.opencode/raw/records.j
 holds 24 fewer records and yields 48,100 of 55,756 with the same breakdown. The
 `superseded` and `missing_identity` reasons are zero on both because a fresh harvest
 holds one version per identifier; both become reachable only after a `--sync` records
-a second version of an identifier or an identity-less record (§5a, §5).
+a second version of an identifier or an identity-less record.
 
 ## Stage 1 — Harvest
 

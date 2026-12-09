@@ -1,6 +1,6 @@
 """Stage 1: the raw `harvested.jsonl` artifact.
 
-Everything here asserts the plan §3 contract: one JSON object per line, raw
+Everything here asserts the contract: one JSON object per line, raw
 Dublin Core, a global `receipt_index`, and a `dc_sha256` computed from the `dc`
 payload alone. The old array/corpus tests are gone because stage 1 no longer
 writes a filtered corpus; it writes `harvested.jsonl` and drops nothing.

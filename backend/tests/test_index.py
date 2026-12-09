@@ -1794,7 +1794,7 @@ def test_upsert_allows_a_mass_deletion_with_the_flag(tmp_path):
 
 
 def test_upsert_deletes_exactly_to_the_corpus_size(tmp_path):
-    # The post-condition from §5: after an upsert, the collection holds exactly
+    # The post-condition: after an upsert, the collection holds exactly
     # one row per record in `refined.json`. 20 rows keeps the one deletion
     # under the mass-delete guard.
     json_path = _write_json(tmp_path, n=20)

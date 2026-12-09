@@ -51,7 +51,7 @@ class FakeSyncClient:
 
 # ---------- stage-1 artifact helpers ----------
 def _seed_record(identifier, datestamp, receipt_index=0, title="Judul", deleted=False):
-    """One `harvested.jsonl` line, the shape stage 1 writes (plan §3)."""
+    """One `harvested.jsonl` line, the shape stage 1 writes."""
     dc = {} if deleted else harvest_module._dublin_core(
         make_metadata(title, "abstract " + "x" * 60)
     )
@@ -118,7 +118,7 @@ def test_incremental_harvest_appends_changes_and_tombstones(tmp_path):
     )
 
     merged = read_harvested(temp_dir)
-    # Stage 1 appends; version resolution belongs to stage 3 (plan §5a). The two
+    # Stage 1 appends; version resolution belongs to stage 3. The two
     # new versions and the deletion tombstone are the receipt_index 2..4 lines.
     assert [item["oai_identifier"] for item in merged] == [
         "oai:test:update",
@@ -622,7 +622,7 @@ def test_incremental_sync_counts_every_drop_reason(tmp_path):
     )
 
     # Stage 1 keeps the tombstone and drops only the in-run duplicate; there is
-    # no suitability filter or deletion drop at this stage (plan §3, §5a).
+    # no suitability filter or deletion drop at this stage.
     assert result["scanned"] == 3
     assert result["records_kept"] == 2
     assert result["dropped"] == {"duplicate": 1}

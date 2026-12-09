@@ -1,4 +1,4 @@
-"""Stages 2 and 3: normalization into `normalized.jsonl`, filtering (plan §4, §5, §9).
+"""Stages 2 and 3: normalization into `normalized.jsonl`, filtering.
 
 The contract under test is the plan's, not the implementation's: the fixed-point
 loop converges on nested entities, every step runs in the specified order, the
@@ -46,7 +46,7 @@ def harvested_line(
     date=None, urls=None, relations=None, receipt_index=0, datestamp="2026-11-28",
     dc_type=None, dc_subject=None, dc_language=None, dc_publisher=None, sets=None,
 ):
-    """One `harvested.jsonl` line, the shape stage 1 writes (plan §3)."""
+    """One `harvested.jsonl` line, the shape stage 1 writes."""
     dc = {
         "title": [title] if title is not None else [],
         "creator": list(creators or []),
@@ -148,7 +148,7 @@ def test_url_and_date_rules(tmp_path):
 
 
 def test_normalize_carries_the_raw_dublin_core_fields(tmp_path):
-    # Plan §3: stage 2 carries these verbatim so stage 3 can write them into
+    # Stage 2 carries these verbatim so stage 3 can write them into
     # `refined.json`; before this they were read by stage 3 but never emitted.
     entry = one(
         tmp_path,
@@ -211,7 +211,7 @@ def test_iterations_are_bounded(tmp_path):
 
 
 def test_normalize_fsyncs_the_directory_after_renaming(tmp_path, monkeypatch):
-    # Plan §2: the rename is made durable by fsyncing the parent directory.
+    # The rename is made durable by fsyncing the parent directory.
     seen = []
     monkeypatch.setattr(
         pipeline_module, "_fsync_directory", lambda directory: seen.append(directory)
@@ -331,7 +331,7 @@ def test_keyword_rule_is_shipped_disabled(tmp_path):
 
 
 def test_embedding_window_is_a_measured_positive_int():
-    # Measured on the loaded model (plan §4), not assumed: `max_seq_length` is
+    # Measured on the loaded model, not assumed: `max_seq_length` is
     # the int 128. A bare `None` here would mean the window is unknown again.
     window = pipeline_module.EMBEDDING_WINDOW_TOKENS
     assert isinstance(window, int) and not isinstance(window, bool)
@@ -363,7 +363,7 @@ def test_title_rule_a_strips_matching_brackets(tmp_path):
 
 
 def test_title_rule_b_strips_a_byline_prefix(tmp_path):
-    # `<segment> - ` where the segment carries a code token (plan §4 (b)).
+    # `<segment> - ` where the segment carries a code token.
     entry = one(tmp_path, title="JS-03: Analisis Kualitas Air Sungai")
     assert entry["title_normalized"] == "Analisis Kualitas Air Sungai"
 
@@ -541,7 +541,7 @@ def normalized_record(
     abstract_state="present", abstract_word_count=None, deleted=False,
     dc_type=None, dc_subject=None, dc_language=None, dc_publisher=None, sets=None,
 ):
-    """One `normalized.jsonl` line, the shape stage 2 writes (plan §3)."""
+    """One `normalized.jsonl` line, the shape stage 2 writes."""
     return {
         "title": title,
         "description": description,
@@ -1009,7 +1009,7 @@ def test_refined_element_carries_dublin_core_from_harvested_through_filter(
     tmp_path, ingest_settings
 ):
     # End to end: the harvested `dc` keys and header sets must reach the
-    # `refined.json` element, not come back as `[]`. This is the §0 defect.
+    # `refined.json` element, not come back as `[]`. This is the defect.
     ingest_settings(temp_dir=str(tmp_path))
     write_harvested(
         tmp_path,

@@ -1,4 +1,4 @@
-"""The raw-dump seed: `.opencode/raw/records.jsonl` -> `harvested.jsonl` (plan §7).
+"""The raw-dump seed: `.opencode/raw/records.jsonl` -> `harvested.jsonl`.
 
 The seed is a migration, not a stage, so these tests assert the three contracts
 that matter: the documented `python -m` command works, the dump maps onto the
@@ -190,7 +190,7 @@ def test_receipt_index_ignores_blank_lines(tmp_path):
     assert [r["receipt_index"] for r in read_harvested(temp)] == [0]
 
 def test_page_sha256_is_empty(tmp_path):
-    """The dump kept no page boundary, so there is no page identity (plan §7)."""
+    """The dump kept no page boundary, so there is no page identity."""
     _, temp, _ = seed_into(tmp_path, [
         dump_entry("oai:test:1", "2020-01-07", title=["Judul"]),
         dump_entry("oai:test:2", "2020-01-08", deleted=True),
@@ -316,7 +316,7 @@ def test_absent_dc_elements_are_empty_lists(tmp_path):
 
 # ---------- watermark -------------------------------------------------------
 def test_watermark_is_written_with_expected_from(tmp_path):
-    """`from` is the newest datestamp minus one granularity unit (plan §5a)."""
+    """`from` is the newest datestamp minus one granularity unit."""
     _, temp, _ = seed_into(tmp_path, [
         dump_entry("oai:test:old", "2020-01-07T01:33:19Z"),
         dump_entry("oai:test:new", "2021-05-02T10:00:00Z"),
@@ -352,4 +352,4 @@ def test_stage_line_accounts_for_every_record(tmp_path, caplog):
 # JSON, so stage 1's repair (`_strip_illegal_xml_chars`), `sickle` and
 # `_page_cursor` never run here. A seeded run proves stages 2-4 and nothing
 # about stage 1; the repair stays unproven until a live harvest is compared
-# against `.opencode/raw/repairs.jsonl` (plan §7).
+# against `.opencode/raw/repairs.jsonl`.
