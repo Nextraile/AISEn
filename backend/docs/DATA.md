@@ -329,13 +329,31 @@ documents until the run finishes.
 The model truncates at 128 tokens, so a stored vector effectively represents the
 title plus the opening of the abstract — not the whole document.
 
-That 128 is measured, not taken from the model card: on 2026-12-08 the loaded
-`SentenceTransformer` reported `max_seq_length == 128` (an int), and encoding a
-632-token text produced the same vector as encoding only its first 128 tokens
-(`max_abs_diff` 0.0) — the tail is discarded. On the seeded full corpus (48,100
-refined records) 46,615 (96.9%) exceed 128 tokens, so for almost every record the
-tail of the abstract is not embedded and only partly searchable; the median
-record is 375 tokens, p90 546, max 2,602.
+That 128 is the effective window: the loaded model's `max_seq_length`, and what
+`encode()` truncates at. It is measured, not taken from the model card: on
+2026-12-08 the loaded `SentenceTransformer` reported `max_seq_length == 128` (an
+int), and encoding a 632-token text produced the same vector as encoding only its
+first 128 tokens (`max_abs_diff` 0.0) — the tail is discarded. On the seeded full
+corpus (48,100 refined records) 46,615 (96.9%) exceed 128 tokens, so for almost
+every record the tail of the abstract is not embedded and only partly searchable;
+the median record is 375 tokens, p90 546, max 2,602.
+
+The encoder's own positional budget is larger: on 2026-12-10
+`model[0].auto_model.config.max_position_embeddings` read 512 on this `BertModel`.
+That 512 is a *position count*, and it includes the special tokens, so it is not
+512 tokens of abstract. The number is easy to misread because it disappears at
+load: a fresh `AutoTokenizer(...).model_max_length` reports 512 before the model
+is loaded, but once `SentenceTransformer` loads, the model's own tokenizer reports
+128; assigning `model.max_seq_length = 512` makes the tokenizer report 512 again,
+and `truncated_len_at_setting` is then 512 including special tokens. The ceiling
+is therefore read from the transformer config, not from a tokenizer and not from
+what the setter accepts — the setter also accepts 4096, so it clamps nothing.
+
+Raising the window is not free. On 2026-12-10 a 482-token text encoded at 128
+versus at 512 produced vectors differing by `max_abs_diff` 0.5177 (norms 2.589
+versus 3.271), so changing the window would change every stored vector and
+require re-embedding the whole corpus. That is recorded here as information, not
+as a recommendation.
 
 ## Metadata contract
 

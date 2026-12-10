@@ -15,6 +15,8 @@ byte-identical.
 import ast
 import hashlib
 import json
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -330,12 +332,44 @@ def test_keyword_rule_is_shipped_disabled(tmp_path):
     assert stats["keyword_affected"] == 1
 
 
-def test_embedding_window_is_a_measured_positive_int():
-    # Measured on the loaded model, not assumed: `max_seq_length` is
-    # the int 128. A bare `None` here would mean the window is unknown again.
-    window = pipeline_module.EMBEDDING_WINDOW_TOKENS
-    assert isinstance(window, int) and not isinstance(window, bool)
-    assert window > 0
+def test_embedding_window_follows_the_model_and_is_read_once(monkeypatch):
+    # The window is read from the model, not hardcoded, and cached: the loader
+    # must run once however many strips ask for it.
+    calls = []
+    monkeypatch.setattr(pipeline_module, "_WINDOW_TOKENS", None)
+    monkeypatch.setattr(
+        pipeline_module, "_load_window_tokens", lambda: calls.append(1) or 128
+    )
+    assert pipeline_module._embedding_window_tokens() == 128
+    assert pipeline_module._embedding_window_tokens() == 128
+    assert len(calls) == 1
+
+
+def test_load_window_tokens_delegates_to_model_windows(monkeypatch):
+    # `_load_window_tokens` reads the effective window through `model_windows`
+    # rather than touching `max_seq_length` itself. The model is stubbed at the
+    # `sentence_transformers` seam so the test runs without torch.
+    class StubTransformer:
+        def __init__(self, name, device=None):
+            self.max_seq_length = 128
+
+    monkeypatch.setattr(pipeline_module, "_WINDOW_TOKENS", None)
+    monkeypatch.setitem(
+        sys.modules,
+        "sentence_transformers",
+        types.SimpleNamespace(SentenceTransformer=StubTransformer),
+    )
+
+    assert pipeline_module._load_window_tokens() == 128
+
+
+def test_embedding_window_refuses_a_value_that_is_not_a_positive_int(monkeypatch):
+    # A missing or nonsensical `max_seq_length` must fail loudly, not silently
+    # place every stripped span outside an unknown window.
+    monkeypatch.setattr(pipeline_module, "_WINDOW_TOKENS", None)
+    monkeypatch.setattr(pipeline_module, "_load_window_tokens", lambda: None)
+    with pytest.raises(RuntimeError, match="max_seq_length"):
+        pipeline_module._embedding_window_tokens()
 
 
 def test_keyword_strip_in_window_is_null_only_because_nothing_stripped(tmp_path):

@@ -1290,6 +1290,46 @@ def test_build_index_records_the_device_that_created_the_collection(
     assert client.created_metadata["build_device"] == "cuda"
 
 
+def test_build_index_logs_the_model_window(tmp_path, monkeypatch, caplog):
+    json_path = _write_json(tmp_path)
+
+    class WindowTransformer:
+        def __init__(self, name, device=None):
+            self.max_seq_length = 128
+
+        class _AutoModel:
+            class _Config:
+                max_position_embeddings = 514
+
+            config = _Config()
+
+        auto_model = _AutoModel()
+
+        def __getitem__(self, index):
+            return self
+
+        def encode(self, documents, batch_size=64, show_progress_bar=False):
+            return FakeEmbeddings([[1.0, 0.0] for _ in documents])
+
+    monkeypatch.setattr(ingest, "resolve_device", lambda *a, **k: "cpu")
+    monkeypatch.setitem(
+        sys.modules,
+        "sentence_transformers",
+        types.SimpleNamespace(SentenceTransformer=WindowTransformer),
+    )
+
+    with caplog.at_level("INFO"):
+        index_module.build_index(
+            json_path=json_path, client=CountingClient(), temp_dir=tmp_path / "temp", backup=False
+        )
+
+    record = next(
+        r for r in caplog.records if r.getMessage() == "embedding device"
+    )
+    assert record.extra_data["max_seq_length"] == 128
+    assert record.extra_data["max_position_embeddings"] == 514
+
+
 def test_build_index_with_a_passed_in_model_omits_build_device(tmp_path):
     # `device` is only bound when the build loads the model, so this path used to
     # be a NameError waiting to happen; it must simply leave the key out.

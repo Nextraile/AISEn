@@ -39,6 +39,8 @@ import os
 import re
 from pathlib import Path
 
+from common.model_window import model_windows
+
 from .harvest import UNKNOWN_DATE, _as_list, _first
 from .journal import _atomic_write, _fsync_directory
 from .paths import pipeline_paths
@@ -73,15 +75,16 @@ KEYWORD_FALLBACK_MIN_WORDS = 20
 # audited.
 KEYWORD_AUDIT_MAX_WORDS = 40
 
-# The embedding window is the loaded model's `max_seq_length`. Measured on
-# 2026-12-08 against sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
-# (sentence-transformers 6.x): `SentenceTransformer(...).max_seq_length` returns
-# the int 128, and encode() truncates a longer text to its first 128 tokens --
-# verified by encoding a 632-token text and its 128-token prefix and getting the
-# same vector (max_abs_diff 0.0). `keyword_strip_in_window` now reads this value
-# instead of assuming it. The rule itself stays disabled (see
+# The embedding window is the loaded model's `max_seq_length`, read once at run
+# time rather than hardcoded, so a model swap moves the window with it. It is
+# NOT the tokenizer's own `model_max_length`: measured 2026-12-10 on
+# sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2,
+# `AutoTokenizer(...).model_max_length` is 512 while the model truncates at 128,
+# and encode() discards everything past that (a 632-token text and its 128-token
+# prefix produce the same vector, max_abs_diff 0.0). `keyword_strip_in_window`
+# reads this value instead of assuming it. The rule itself stays disabled (see
 # KEYWORD_STRIP_ENABLED); enabling it also bumps NORMALIZATION_VERSION.
-EMBEDDING_WINDOW_TOKENS: int = 128
+_WINDOW_TOKENS: int | None = None
 
 _KEYWORD_MARKER = re.compile(r"Kata kunci\s*:|Keywords\s*:", re.IGNORECASE)
 _AVAILABILITY_MARKER = re.compile(r"NO KETERSEDIAAN", re.IGNORECASE)
@@ -91,7 +94,7 @@ _CODE_TOKEN = re.compile(r"^[A-Z]{1,3}\d+$")
 _OPEN_TO_CLOSE = {'"': '"', "\u201c": "\u201d", "(": ")", "[": "]"}
 
 # Lazily-built model tokenizer, used only to place a stripped span against
-# `EMBEDDING_WINDOW_TOKENS`. Kept out of import time and out of the disabled
+# `_embedding_window_tokens()`. Kept out of import time and out of the disabled
 # path so the pipeline stays importable (and the suite runnable) without torch.
 _TOKENIZER = None
 
@@ -106,6 +109,43 @@ def _token_count(text: str) -> int:
 
         _TOKENIZER = AutoTokenizer.from_pretrained(SETTINGS.model_name)
     return len(_TOKENIZER(text, add_special_tokens=True)["input_ids"])
+
+
+def _load_window_tokens() -> int | None:
+    """The effective window of the configured embedding model, or `None`.
+
+    Validation stays in `_embedding_window_tokens()`: this narrow helper returns
+    whatever the model reports, and the encoder's ceiling is deliberately not
+    part of it -- `keyword_strip_in_window` places a span against the effective
+    window alone.
+    """
+    from sentence_transformers import SentenceTransformer  # lazy: only on a strip
+
+    from common.config import SETTINGS
+
+    # The window is device-independent, so read it on the CPU rather than
+    # allocating VRAM briefly just to learn an integer.
+    model = SentenceTransformer(SETTINGS.model_name, device="cpu")
+    effective, _ceiling = model_windows(model)
+    return effective
+
+
+def _embedding_window_tokens() -> int:
+    """The loaded model's own `max_seq_length`, read once and cached.
+
+    Lazy and off the disabled path, like `_TOKENIZER`, so the pipeline stays
+    importable -- and the suite runnable -- without torch.
+    """
+    global _WINDOW_TOKENS
+    if _WINDOW_TOKENS is None:
+        value = _load_window_tokens()
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            raise RuntimeError(
+                f"embedding model reports max_seq_length={value!r}; the keyword "
+                "window cannot be placed against a non-positive integer"
+            )
+        _WINDOW_TOKENS = value
+    return _WINDOW_TOKENS
 
 
 # Step names, in execution order. `steps_fired` records these.
@@ -415,7 +455,7 @@ def _normalize_record(record: dict, version: str) -> dict:
         title_tokens = _token_count(f"{title_normalized}. ")
         strip_in_window = (
             title_tokens + description_entry["keyword_strip_start_tokens"]
-            < EMBEDDING_WINDOW_TOKENS
+            < _embedding_window_tokens()
         )
     else:
         strip_in_window = None

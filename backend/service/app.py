@@ -27,6 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from common.log import configure_logging
 from common.config import SETTINGS
 from common.device import resolve_device
+from common.model_window import model_windows
 from common.bookkeeping import history_path, sync_failure_path
 from service.ranking import SearchResponse, SearchResult, metadata_text, rank_results
 
@@ -207,9 +208,15 @@ def _load_model(target_app: FastAPI) -> None:
     # log, and once so the answer is the same everywhere it is reported.
     device = resolve_device(SETTINGS.embed_device)
     target_app.state.model = SentenceTransformer(SETTINGS.model_name, device=device)
+    target_app.state.model_window = model_windows(target_app.state.model)
     log.info(
         "model ready",
-        extra={"event": "service_model_ready", "extra_data": {"model": SETTINGS.model_name, "device": device}},
+        extra={"event": "service_model_ready", "extra_data": {
+            "model": SETTINGS.model_name,
+            "device": device,
+            "max_seq_length": target_app.state.model_window[0],
+            "max_position_embeddings": target_app.state.model_window[1],
+        }},
     )
     target_app.state.summarize = summarize_with_llm
 
@@ -431,7 +438,10 @@ def ready() -> JSONResponse:
     not cosine, or built with a different model. `last_ingest` is the summary
     the CLI appended to `data/history.json` for the most recent successful run.
     `oai_sync_failure` separately reports a blocked malformed OAI record; it does
-    not make an otherwise usable search index unready.
+    not make an otherwise usable search index unready. `max_seq_length` and
+    `max_position_embeddings` come from `app.state.model_window`, which only
+    `_load_model` sets, so code that assigns `app.state.model` directly reports
+    nulls there.
     """
     problems: list[str] = []
     documents = 0
@@ -468,11 +478,14 @@ def ready() -> JSONResponse:
     last_ingest = _last_ingest()
     oai_sync_failure = _last_oai_sync_failure()
 
+    effective, ceiling = getattr(app.state, "model_window", (None, None))
     payload = {
         "status": "ok" if not problems else "not_ready",
         "documents": documents,
         "metric": metadata.get("hnsw:space"),
         "model": SETTINGS.model_name,
+        "max_seq_length": effective,
+        "max_position_embeddings": ceiling,
         "version": APP_VERSION,
         "uptime_s": _uptime_seconds(app),
         "llm_configured": bool(

@@ -765,3 +765,66 @@ def test_load_model_passes_the_resolved_device(monkeypatch):
 
     assert recorded["device"] == "cuda"
     assert isinstance(target.state.model, RecordingTransformer)
+
+
+def test_load_model_logs_the_model_window(monkeypatch, caplog):
+    # The operator needs both numbers where the model is loaded: the window
+    # `encode()` truncates at, and the encoder's positional budget.
+    import sys
+    from types import SimpleNamespace
+
+    class WindowTransformer:
+        def __init__(self, name, device=None):
+            self.max_seq_length = 128
+
+        class _AutoModel:
+            class _Config:
+                max_position_embeddings = 514
+
+            config = _Config()
+
+        auto_model = _AutoModel()
+
+        def __getitem__(self, index):
+            return self
+
+    monkeypatch.setitem(
+        sys.modules,
+        "sentence_transformers",
+        SimpleNamespace(SentenceTransformer=WindowTransformer),
+    )
+    monkeypatch.setattr(app, "resolve_device", lambda requested: "cpu")
+
+    target = SimpleNamespace(state=SimpleNamespace())
+    with caplog.at_level("INFO"):
+        app._load_model(target)
+
+    record = next(
+        r for r in caplog.records if r.getMessage() == "model ready"
+    )
+    assert record.extra_data["max_seq_length"] == 128
+    assert record.extra_data["max_position_embeddings"] == 514
+
+
+def test_ready_reports_the_model_window(monkeypatch):
+    # The pair is set once at load; /ready only reads it back.
+    client = make_client([0.1])
+    monkeypatch.setattr(app.app.state, "model_window", (128, 514), raising=False)
+
+    body = client.get("/ready").json()
+
+    assert body["max_seq_length"] == 128
+    assert body["max_position_embeddings"] == 514
+
+
+def test_ready_reports_null_model_window_when_not_set(monkeypatch):
+    # Code that assigns `app.state.model` directly never sets the pair; both
+    # keys must still be present, null, and must not make readiness fail.
+    client = make_client([0.1])
+    monkeypatch.delattr(app.app.state, "model_window", raising=False)
+
+    body = client.get("/ready").json()
+
+    assert body["max_seq_length"] is None
+    assert body["max_position_embeddings"] is None
+    assert body["problems"] == []

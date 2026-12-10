@@ -353,6 +353,8 @@ the live collection, so this is the endpoint to load before a demo.
 | `documents` | integer | Number of vectors in the collection |
 | `metric` | string \| null | `hnsw:space`; must be `"cosine"` |
 | `model` | string | Current `EMBEDDING_MODEL` |
+| `max_seq_length` | integer \| null | The window `encode()` truncates at |
+| `max_position_embeddings` | integer \| null | The encoder's positional budget, from the model config |
 | `version` | string | Application version |
 | `uptime_s` | number \| null | Seconds since startup |
 | `llm_configured` | boolean | Whether both Gemini env vars are set (does **not** validate the key or model name) |
@@ -366,6 +368,8 @@ the live collection, so this is the endpoint to load before a demo.
   "documents": 47993,
   "metric": "cosine",
   "model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+  "max_seq_length": 128,
+  "max_position_embeddings": 512,
   "version": "0.3.0",
   "uptime_s": 142.7,
   "llm_configured": true,
@@ -387,6 +391,10 @@ the live collection, so this is the endpoint to load before a demo.
 collection, next to `documents_indexed`, which is the resulting collection size.
 It is `null` for `harvest` and `query`, which insert none, so an incremental
 append is distinguishable from a rebuild that lands on the same total.
+
+`max_seq_length` and `max_position_embeddings` are informational only. Both are
+`null` when the loaded model does not expose them, and neither affects the
+status code.
 
 The `503` cases, all reported in `problems`:
 

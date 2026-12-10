@@ -34,6 +34,7 @@ from typing import Sequence
 
 import numpy as np
 
+from common.model_window import model_windows
 from service.ranking import rank_results
 from . import settings
 from .harvest import UNKNOWN_DATE, _as_list, _first
@@ -772,14 +773,19 @@ def build_index(
         device = _ingest_module().resolve_device(s.embed_device)
         if stats is not None:
             stats["device"] = device
+        model = SentenceTransformer(model_name, device=device)
+        # Both window numbers are only knowable once the model is loaded, which
+        # is why this line sits below construction rather than above it.
+        effective, ceiling = model_windows(model)
         log.info(
             "embedding device",
             extra={"event": "embedding_device_resolved", "extra_data": {
                 "requested": s.embed_device,
                 "device": device,
+                "max_seq_length": effective,
+                "max_position_embeddings": ceiling,
             }},
         )
-        model = SentenceTransformer(model_name, device=device)
 
     # Phase 1: produce the vectors that are still missing.
     #
@@ -1117,14 +1123,17 @@ def upsert_index(
             device = _ingest_module().resolve_device(s.embed_device)
             if stats is not None:
                 stats["device"] = device
+            model = SentenceTransformer(model_name, device=device)
+            effective, ceiling = model_windows(model)
             log.info(
                 "embedding device",
                 extra={"event": "embedding_device_resolved", "extra_data": {
                     "requested": s.embed_device,
                     "device": device,
+                    "max_seq_length": effective,
+                    "max_position_embeddings": ceiling,
                 }},
             )
-            model = SentenceTransformer(model_name, device=device)
 
         vectors = _encode_in_chunks(
             model,
@@ -1253,14 +1262,17 @@ def query_demo(
         from sentence_transformers import SentenceTransformer
 
         device = _ingest_module().resolve_device(s.embed_device)
+        model = SentenceTransformer(s.model_name, device=device)
+        effective, ceiling = model_windows(model)
         log.info(
             "embedding device",
             extra={"event": "embedding_device_resolved", "extra_data": {
                 "requested": s.embed_device,
                 "device": device,
+                "max_seq_length": effective,
+                "max_position_embeddings": ceiling,
             }},
         )
-        model = SentenceTransformer(s.model_name, device=device)
 
     if collection is None:
         chromadb = _ingest_module().chromadb
