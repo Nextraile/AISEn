@@ -1217,8 +1217,8 @@ def test_stage_3_refuses_outputs_that_disagree_on_line_count(
 
 
 def test_filter_version_hashes_the_ladder_version_that_is_actually_in_effect():
-    assert pipeline_module._filter_payload()["ladder_version"] == "ladder-1"
-    assert pipeline_module.FILTER_LADDER_VERSION == "ladder-1"
+    assert pipeline_module._filter_payload()["ladder_version"] == "ladder-v1"
+    assert pipeline_module.FILTER_LADDER_VERSION == "ladder-v1"
 
 
 def test_pipeline_defines_each_ladder_constant_once():

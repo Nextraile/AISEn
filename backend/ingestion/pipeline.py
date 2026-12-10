@@ -693,7 +693,9 @@ def audit_keyword_layouts(
 # The ladder's version, part of `filter_version()`'s digest. Bump it when the
 # rules change: `filter_version()` hashes it, so a rule change without a bump
 # would let a stale `filtered.jsonl` and `refined.json` pair pass reconciliation.
-FILTER_LADDER_VERSION = "ladder-1"
+# Every version tag in the ingestion code is `<stem>-v<major>`: `normalize-v1`,
+# `ladder-v1`, `harvested-v1`, `oai-sha256-v1`.
+FILTER_LADDER_VERSION = "ladder-v1"
 
 # The administrative predicates (rule 4). Lowercased comparison on both sides.
 ADMINISTRATIVE_TITLE_MARKER = "penilaian sejawat"
