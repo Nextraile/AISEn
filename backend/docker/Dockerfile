@@ -25,9 +25,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Torch first, in its own layer: it is ~2.5 GB and takes ~28 minutes to fetch
+# on a cold cache, and must not be invalidated by an unrelated dependency edit.
+# Keyed only on CUDA_TAG, which appears in the index URL.
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/${CUDA_TAG}
+
+# Everything else. requirements.txt does not name torch -- it arrives through
+# sentence-transformers -- so constrain it to the version just installed, which
+# stops this step pulling the default-index CPU wheel over the CUDA one.
 COPY requirements.txt .
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/${CUDA_TAG} \
-    && pip install --no-cache-dir -r requirements.txt
+RUN pip freeze | grep -i '^torch==' > /tmp/torch-constraint.txt \
+    && pip install --no-cache-dir -r requirements.txt --constraint /tmp/torch-constraint.txt \
+    && rm /tmp/torch-constraint.txt
 
 COPY common/ ./common/
 COPY service/ ./service/
