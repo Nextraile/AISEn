@@ -1,7 +1,7 @@
 """Structured logging shared by the API and ingestion pipeline.
 
-Provides UTC timestamps, registered event names, and matching text and JSON
-formatters for structured log records.
+Provides local timestamps with an explicit UTC offset, registered event names,
+and matching text and JSON formatters for structured log records.
 """
 from __future__ import annotations
 import json
@@ -11,7 +11,7 @@ import uuid
 import warnings
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from common.config import SETTINGS
@@ -144,7 +144,24 @@ def _event_name(record: logging.LogRecord) -> str:
     return event
 
 def _timestamp(record: logging.LogRecord) -> str:
-    return datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="milliseconds")
+    """Render the record's epoch in the machine's zone, keeping its offset.
+
+    `record.created` is zone-independent, so the same instant becomes WIB when
+    `TZ=Asia/Jakarta` and UTC on a UTC host. The explicit `+07:00` suffix lets a
+    reader in another zone convert without guessing which clock was used.
+    """
+    return datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="milliseconds")
+
+def _text_timestamp(record: logging.LogRecord) -> str:
+    """Human-facing variant of `_timestamp`: `YYYY-MM-DD HH:MM:SS.mmm +07:00`.
+
+    The ISO `T` and the packed offset read as one dense token; a space and a
+    detached offset keep the same instant while scanning faster. JSON keeps the
+    strict ISO form so collectors never see two shapes.
+    """
+    stamp = datetime.fromtimestamp(record.created).astimezone()
+    offset = stamp.strftime("%z")
+    return f"{stamp:%Y-%m-%d %H:%M:%S}.{stamp.microsecond // 1000:03d} {offset[:3]}:{offset[3:]}"
 
 def _record_data(record: logging.LogRecord) -> dict[str, Any]:
     data = dict(getattr(record, "extra_data", None) or {})
@@ -182,7 +199,7 @@ def _text_value(value: Any) -> str:
 class TextFormatter(logging.Formatter):
     """Compact terminal frame with structured data matching JsonFormatter."""
     def format(self, record: logging.LogRecord) -> str:
-        head = f"[{_timestamp(record)}] [{record.levelname}] [{_service_name(record.name)}]: "
+        head = f"[{_text_timestamp(record)}] [{record.levelname}] [{_service_name(record.name)}]: "
         phrase = record.getMessage().replace("\n", " ")
         pairs = [("event", _event_name(record))]
         pairs.extend(_flatten(_record_data(record)))

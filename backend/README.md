@@ -294,9 +294,9 @@ need. `.env.example` is the full inventory with the reasoning for each value.
 | `LLM_TIMEOUT_SECONDS` | `15` | Gemini budget before falling back to `list_only` |
 | `CORS_ALLOW_ORIGINS` | `*` | Comma-separated allowed origins |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
-| `LOG_FORMAT` | `text` | `text` for `[time] [logger] [LEVEL] message key=value`; `json` for one JSON object per line when a collector reads it |
+| `LOG_FORMAT` | `text` | `text` for `[timestamp] [LEVEL] [logger]: message` followed by `event=...` and flattened `key=value` data; `json` for one JSON object per line when a collector reads it |
 | `LOG_FILE` | — | Also append logs to this file, e.g. `logs/aisen.log` |
-| `TZ` | — (Compose: `Asia/Jakarta`) | Local-time zone for processes that use the machine clock (such as `watch.py`). Application text/JSON logs from `common.log` always use UTC. Empty leaves the host's local zone unchanged |
+| `TZ` | — (Compose: `Asia/Jakarta`) | IANA zone for the local clock. It sets the zone of application log timestamps and of the Ofelia cron schedule. Empty leaves the host's local zone unchanged |
 | `OAI_ENDPOINT` | `https://eprints2.undip.ac.id/cgi/oai2` | Harvest source |
 | `INGEST_TARGET` | `1000` | Valid records to harvest |
 | `INGEST_JSON_PATH` | `data/documents.json` | Legacy pre-filter corpus path. The index now reads the filter's `TEMP_DIR/refined.json`; this setting still locates `history.json` and the sync failure marker |
@@ -477,11 +477,17 @@ hang:
   dropped reasons, including the record that blocked the checkpoint, without
   advancing that checkpoint.
 - **Log shape.** Both formatters use the same structured event. Timestamps
-  are UTC ISO-8601 with millisecond precision. Text output keeps a compact
+  are local wall-clock time with millisecond precision and an explicit UTC
+  offset, so `TZ=Asia/Jakarta` reads directly as WIB without manual
+  conversion, and the offset keeps the instant unambiguous elsewhere. The text
+  frame separates the date, time, and offset for scanning
+  (`YYYY-MM-DD HH:MM:SS.mmm +07:00`); JSON keeps strict ISO-8601 so collectors
+  parse one shape. `data/history.json` stays UTC on purpose: it is a machine
+  record, not a display. Text output keeps a compact
   frame, phrase, and key/value data; nested values are flattened with
   dot-separated names:
   ```
-  [2026-12-03T05:04:07.123+00:00] [INFO] [ingest]: harvest progress | event="harvest_progress", stage="harvest", done=25000, total=47993, percent=52.1, rate_per_s=19.3, eta_s=1190
+  [2026-12-03 12:04:07.123 +07:00] [INFO] [ingest]: harvest progress | event="harvest_progress", stage="harvest", done=25000, total=47993, percent=52.1, rate_per_s=19.3, eta_s=1190
   ```
   JSON output has a stable envelope with `timestamp`, `severity`, `logger`,
   `event`, and a typed `data` object. Text quotes string values using JSON

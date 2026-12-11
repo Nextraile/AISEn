@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import PurePosixPath, PureWindowsPath
 
 import pytest
@@ -33,12 +33,15 @@ def make_record(
     return record
 
 
-def test_json_has_stable_envelope_and_utc_millisecond_timestamp():
+def test_json_has_stable_envelope_and_local_millisecond_timestamp():
     payload = json.loads(JsonFormatter().format(make_record()))
 
     assert set(payload) == {"timestamp", "severity", "logger", "event", "data"}
     stamp = datetime.fromisoformat(payload["timestamp"])
-    assert stamp.tzinfo == timezone.utc
+    # Local wall-clock time, not a fixed zone: the instant round-trips and the
+    # stamp names its offset instead of assuming `Z`.
+    assert stamp.utcoffset() is not None
+    assert stamp.timestamp() == pytest.approx(1_796_284_800.123, abs=0.001)
     assert stamp.microsecond == 123_000
     assert payload["severity"] == "INFO"
     assert payload["logger"] == "aisen.ingest"
@@ -108,6 +111,10 @@ def test_text_uses_same_frame_and_flattens_nested_data():
     )
 
     assert line.startswith("[2026-")
+    wall, offset = line[1:line.index("]")].rsplit(" ", 1)
+    stamp = datetime.fromisoformat(f"{wall}{offset}")
+    assert stamp.utcoffset() is not None
+    assert stamp.timestamp() == pytest.approx(1_796_284_800.123, abs=0.001)
     assert "] [INFO] [ingest]: Harvest progress | " in line
     assert 'event="ingest_progress"' in line
     assert 'stage="harvest"' in line

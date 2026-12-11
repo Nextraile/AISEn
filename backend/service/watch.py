@@ -47,13 +47,16 @@ UNKNOWN = object()
 def _log(message: str) -> None:
     """Same bracketed shape as `common.log`, so `docker logs` reads alike.
 
+    Local wall-clock time with an explicit UTC offset, matching the text
+    formatter: underneath the default `TZ=Asia/Jakarta` this reads as WIB
+    (`+07:00`) in the same `docker compose logs` stream as the API.
+
     `watch.py` deliberately imports nothing from the package: it is a liveness
     sidecar and must not pull in chromadb or the embedding model to run.
     """
-    now = datetime.now()
-    stamp = now.strftime("%d-%m-%Y|%H:%M:%S") + ".{:03d}".format(
-        now.microsecond // 1000
-    )
+    now = datetime.now().astimezone()
+    offset = now.strftime("%z")
+    stamp = f"{now:%Y-%m-%d %H:%M:%S}.{now.microsecond // 1000:03d} {offset[:3]}:{offset[3:]}"
     print(f"[{stamp}] [INFO] [watch]: {message}", flush=True)
 
 

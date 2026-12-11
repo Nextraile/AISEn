@@ -128,8 +128,8 @@ services:
     env_file: ../.env
     environment:
       WATCH_URL: http://aisen-api:8000/ready
-      # `watch.py` stamps with `datetime.now()`, and `common.log` uses
-      # `time.localtime`; both read this, so its lines match the api's.
+      # Both the api and watch.py stamp the local clock; TZ makes the whole
+      # stack log WIB instead of whatever zone the image defaults to.
       TZ: ${TZ:-Asia/Jakarta}
     # `python -m service.watch` instead of uvicorn; interval/timeout come from .env
     entrypoint: ["python", "-m", "service.watch"]

@@ -109,7 +109,7 @@ def test_invalid_number_names_the_variable(env):
         {"PROGRESS_INTERVAL_SECONDS": "0"},
         {"OAI_REQUEST_TIMEOUT_SECONDS": "0"},
         {"EMBED_DEVICE": "gpu"},  # not auto/cpu/cuda
-        {"TZ": "Asia/Jakrta"},  # typo: would silently log in UTC
+        {"TZ": "Asia/Jakrta"},  # typo: would silently log in the wrong zone
         {"TZ": "WIB"},  # an abbreviation is not an IANA zone
     ],
 )

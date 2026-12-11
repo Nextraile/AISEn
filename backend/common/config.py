@@ -29,9 +29,9 @@ DEFAULT_SUMMARY_TOP_K = 5
 DEFAULT_LLM_TIMEOUT_SECONDS = 15.0
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_LOG_FORMAT = "text"
-# TZ supplies the local clock for consumers such as service/watch.py. The
-# common.log formatter deliberately emits UTC timestamps regardless of TZ.
-# Empty leaves the host's local zone unchanged; Compose supplies Asia/Jakarta.
+# TZ is the IANA zone for the local clock: it sets the offset on common.log and
+# service/watch.py timestamps and drives the Ofelia cron schedule. Empty leaves
+# the host's local zone unchanged; Compose supplies Asia/Jakarta (WIB).
 DEFAULT_TIMEZONE = ""
 DEFAULT_LOG_FILE = ""
 DEFAULT_THRESHOLD_MIN = 0.1
@@ -193,8 +193,8 @@ class Settings:
         if not self.temp_dir.strip():
             problems.append("TEMP_DIR cannot be empty.")
         # Empty is allowed and means "use the machine's zone". A non-empty value
-        # has to name a zone: a typo would otherwise silently log in UTC, which
-        # is exactly the confusion this setting exists to remove.
+        # has to name a zone: a typo must fail loudly rather than silently logging
+        # the wrong offset.
         if self.timezone:
             try:
                 ZoneInfo(self.timezone)
