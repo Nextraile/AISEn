@@ -299,7 +299,6 @@ def _write_run_summary(
         "stage": stage,
         "started_at": started_at,
         "finished_at": _utc_now(),
-        "duration_s": round(duration_s, 1),  # Backward-compatible run-duration alias.
         "run_duration_s": round(duration_s, 1),
         "stage_durations_s": counts.get("stage_durations_s", {}),
         "records_harvested": counts.get("records"),
