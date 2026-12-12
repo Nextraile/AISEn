@@ -421,7 +421,7 @@ except the index itself**. Moving it isolates a run completely:
   `normalize_manifest.json`, `filtered.jsonl`, `refined.json`.
 - Resume state: `harvest_state.json`, `index_state.json`, `index_vectors.npy`,
   and the single-writer lock `.ingest.lock`.
-- Sync bookkeeping: `oai_sync_state.json`, `oai_sync_pending.json`.
+- Sync bookkeeping: `oai_sync_pending.json`.
 - Run bookkeeping: `history.json`, `ingest_in_progress.json`, and
   `oai_sync_failure.json`. Their filenames live in `common/bookkeeping.py`,
   imported by both `ingestion/paths.py` and `service/app.py`, so the CLI and

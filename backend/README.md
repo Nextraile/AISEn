@@ -195,10 +195,10 @@ two-day overlap to cover changes near the end of the baseline harvest (clamped
 to the endpoint's `earliestDatestamp`). If the baseline has no usable
 datestamps, it safely falls back to `earliestDatestamp`. Later runs use the
 saved checkpoint with the same two-day overlap. Sync appends changes to
-`data/temp/harvested.jsonl`, upserts changed records, removes returned tombstones
-from Chroma, and only then saves the checkpoint in
-`data/temp/oai_sync_state.json`. A pending change journal in
-`data/temp/oai_sync_pending.json` makes interrupted updates replayable.
+`data/temp/harvested.jsonl`, advances the checkpoint in
+`data/temp/harvest_state.json` (the harvest watermark), then upserts changed
+records and removes returned tombstones from Chroma. A pending change journal
+in `data/temp/oai_sync_pending.json` makes interrupted updates replayable.
 
 Deletion detection depends on the repository's `deletedRecord` policy. A policy
 of `no` means OAI-PMH cannot report withdrawals; `transient` tombstones are
@@ -401,10 +401,6 @@ built without the overlay encodes on the CPU, because `tools` still says `cpu`.
 Full contract — every field, every status, every error, and the
 distance-vs-similarity rule that trips everyone up — is in
 [docs/API.md](docs/API.md).
-
-The frontend still sends the older field name `max_threshold`. It is accepted as
-an alias for `threshold` (same **minimum similarity** scale) and mirrored in the
-response, so both names always agree.
 
 ## Why the default is 0.60
 
