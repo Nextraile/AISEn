@@ -74,8 +74,6 @@ def _no_history(monkeypatch, tmp_path):
         {"query": "   "},
         {"query": "kemiskinan", "threshold": app.THRESHOLD_MAX + 0.01},
         {"query": "kemiskinan", "threshold": app.THRESHOLD_MIN - 0.01},
-        {"query": "kemiskinan", "max_threshold": app.THRESHOLD_MAX + 0.01},
-        {"query": "kemiskinan", "max_threshold": app.THRESHOLD_MIN - 0.01},
         {},
     ],
 )
@@ -205,24 +203,6 @@ def test_default_threshold_rejects_score_below_it():
     body = make_client([0.45]).post("/search", json={"query": "x"}).json()
     assert body["threshold"] == app.THRESHOLD_DEFAULT
     assert body["status"] == "no_results"
-
-
-def test_max_threshold_accepted_as_similarity_alias():
-    # The AISEn frontend still sends `max_threshold` (0.4/0.5/0.6).
-    # The value is a minimum similarity, exactly like `threshold`.
-    body = (
-        make_client([0.1, 0.5])
-        .post("/search", json={"query": "x", "max_threshold": 0.6})
-        .json()
-    )
-    assert body["threshold"] == 0.6
-    assert body["count"] == 1  # 0.9 passes, 0.5 does not
-
-
-def test_response_carries_old_and_new_name():
-    body = make_client([0.1]).post("/search", json={"query": "x"}).json()
-    assert body["threshold"] == app.THRESHOLD_DEFAULT
-    assert body["max_threshold"] == body["threshold"]  # legacy alias, always in sync
 
 
 def test_no_results_report_best_score():

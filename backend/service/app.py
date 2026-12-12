@@ -21,7 +21,7 @@ import chromadb
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from common.log import configure_logging
@@ -321,12 +321,10 @@ class SearchRequest(BaseModel):
     )
     threshold: float = Field(
         default=THRESHOLD_DEFAULT,
-        validation_alias=AliasChoices("threshold", "max_threshold"),
         ge=THRESHOLD_MIN,
         le=THRESHOLD_MAX,
         description=(
-            "Minimum similarity (1 - cosine distance). Higher = stricter. "
-            "`max_threshold` is accepted as a deprecated alias."
+            "Minimum similarity (1 - cosine distance). Higher = stricter."
         ),
     )
 
