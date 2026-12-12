@@ -8,7 +8,7 @@ importing the FastAPI application (lifespan, request models, LLM configuration).
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field
 
 
 class SearchResult(BaseModel):
@@ -36,14 +36,6 @@ class SearchResponse(BaseModel):
     # "threshold is very strict" from "the database is empty".
     skor_tertinggi: float | None = None
     arahan: list[str] = Field(default_factory=list)
-
-    # `type: ignore` below is the known mypy/Pydantic ordering quirk around
-    # `@computed_field` on a property, not a suppressed bug.
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def max_threshold(self) -> float:
-        """Legacy alias for `threshold` used by the frontend. Always equal to it."""
-        return self.threshold
 
 
 def metadata_text(metadata: dict | None, key: str) -> str:
