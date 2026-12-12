@@ -123,11 +123,6 @@ def test_validate_returns_self_when_valid():
     assert Settings().validate() == Settings()
 
 
-def test_legacy_progress_every_is_rejected_with_migration_message():
-    with pytest.raises(ValueError, match="PROGRESS_EVERY is no longer supported"):
-        Settings.from_env({"PROGRESS_EVERY": "250"})
-
-
 # ---------- timezone ----------
 def test_timezone_accepts_an_iana_zone():
     assert Settings.from_env({"TZ": "Asia/Jakarta"}).timezone == "Asia/Jakarta"

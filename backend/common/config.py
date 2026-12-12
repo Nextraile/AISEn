@@ -211,13 +211,6 @@ class Settings:
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
         """Build settings from a mapping (defaults to `os.environ`)."""
         source = os.environ if env is None else env
-        legacy_progress_value = source.get("PROGRESS_EVERY")
-        if legacy_progress_value is not None and legacy_progress_value.strip():
-            raise ValueError(
-                "PROGRESS_EVERY is no longer supported because it used to count "
-                "records, while progress timing is now measured in seconds. "
-                "Remove it and set PROGRESS_INTERVAL_SECONDS=<seconds>."
-            )
         return cls(
             model_name=_text(source, "EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
             embed_device=_text(source, "EMBED_DEVICE", DEFAULT_EMBED_DEVICE).lower(),
