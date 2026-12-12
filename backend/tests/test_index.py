@@ -32,12 +32,6 @@ def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch, ingest_settings
         temp_dir=settings.temp_dir, backup=False
     )
 
-    sync_state = {
-        "endpoint": settings.oai_endpoint,
-        "granularity": "YYYY-MM-DD",
-        "last_until": "2026-11-29",
-    }
-
     def fake_incremental_harvest(**kwargs):
         # Stage 1 appends raw records to `harvested.jsonl` and no longer rewrites
         # the corpus file; simulate the downstream reindex by editing the corpus
@@ -46,7 +40,6 @@ def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch, ingest_settings
         items[0]["date"] = "2025"
         json_path.write_text(json.dumps(items), encoding="utf-8")
         return {
-            "state": sync_state,
             "deleted_identifiers": [],
             "records_seen": 1,
             "records_added": 0,
@@ -64,7 +57,6 @@ def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch, ingest_settings
     monkeypatch.setattr(
         ingest.chromadb, "PersistentClient", lambda path: client
     )
-    monkeypatch.setattr(ingest, "save_incremental_sync_state", lambda *a, **k: None)
     monkeypatch.setattr(ingest, "_clear_sync_failure", lambda: None)
     run_summary = {}
     monkeypatch.setattr(

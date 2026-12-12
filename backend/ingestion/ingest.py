@@ -52,7 +52,7 @@ from .reporting import (
 from .sync import incremental_harvest
 from .sync_state import (
     _validate_sync_paths, _write_sync_failure, _clear_sync_failure,
-    save_incremental_sync_state, reset_incremental_sync_state,
+    reset_incremental_sync_state,
 )
 
 log = logging.getLogger("aisen.ingest")
@@ -504,9 +504,9 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                     db_path=args.db,
                 )
 
-                # Advance the cursor last: a failure in harvest, upsert, or
-                # deletion leaves the old window in place for a safe retry.
-                save_incremental_sync_state(sync_result["state"])
+                # The harvest watermark is already advanced inside
+                # `incremental_harvest`; this point is post-upsert/post-delete
+                # only, so a failure there leaves the harvest state in place.
                 _clear_sync_failure()
 
                 counts["records_seen"] = int(sync_result["records_seen"])

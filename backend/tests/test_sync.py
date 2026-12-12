@@ -8,7 +8,6 @@ from fakes import make_metadata, write_documents
 from ingestion import harvest as harvest_module
 from ingestion import (
     ingest, paths, settings as ingestion_settings, sync as sync_module,
-    sync_state,
 )
 
 # ---------- incremental sync ----------
@@ -574,23 +573,6 @@ def test_incremental_sync_bounds_the_oai_request_with_a_timeout(
         recorded["kwargs"]["timeout"]
         == harvest_module.settings.get().oai_request_timeout_seconds
     )
-
-
-def test_incremental_sync_state_is_saved_only_on_explicit_commit(tmp_path):
-    path = paths.sync_state_path(tmp_path)
-    pending = paths.sync_pending_path(tmp_path)
-    assert not path.exists()
-
-    state = {
-        "endpoint": ingestion_settings.SETTINGS.oai_endpoint,
-        "granularity": "YYYY-MM-DD",
-        "last_until": "2026-11-29",
-    }
-    pending.write_text(json.dumps({"pending": True}), encoding="utf-8")
-    sync_state.save_incremental_sync_state(state, temp_dir=tmp_path)
-
-    assert json.loads(path.read_text(encoding="utf-8")) == state
-    assert not pending.exists()
 
 
 # ---------- observability and drop accounting ----------

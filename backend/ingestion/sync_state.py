@@ -58,16 +58,6 @@ def _clear_sync_failure() -> None:
     sync_failure_path().unlink(missing_ok=True)
 
 
-def save_incremental_sync_state(
-    state: dict,
-    temp_dir: str | Path | None = None,
-) -> None:
-    """Commit the OAI checkpoint after the JSON and Chroma stores both succeed."""
-    path = sync_state_path(temp_dir)
-    _write(path, json.dumps(state, ensure_ascii=False, indent=2) + "\n")
-    sync_pending_path(temp_dir).unlink(missing_ok=True)
-
-
 def reset_incremental_sync_state(
     temp_dir: str | Path | None = None,
 ) -> None:

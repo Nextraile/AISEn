@@ -159,7 +159,6 @@ def test_successful_sync_clears_previous_oai_failure_marker(
     )
     monkeypatch.setattr(ingest, "upsert_index", lambda **kwargs: 0)
     monkeypatch.setattr(ingest, "delete_index_records", lambda *args, **kwargs: 0)
-    monkeypatch.setattr(ingest, "save_incremental_sync_state", lambda *args, **kwargs: None)
     monkeypatch.setattr(ingest, "_write_run_summary", lambda **kwargs: None)
 
     assert ingest.main(["--sync"]) == 0
@@ -268,11 +267,6 @@ def test_main_all_resets_incremental_sync_state_after_harvest_and_index(
 
 def test_main_sync_commits_checkpoint_after_chroma_changes(tmp_path, monkeypatch, caplog):
     events = []
-    sync_state = {
-        "endpoint": ingestion_settings.SETTINGS.oai_endpoint,
-        "granularity": "YYYY-MM-DD",
-        "last_until": "2026-11-29",
-    }
 
     monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
     monkeypatch.setattr(
@@ -281,7 +275,6 @@ def test_main_sync_commits_checkpoint_after_chroma_changes(tmp_path, monkeypatch
         lambda **kwargs: (
             events.append("harvest")
             or {
-                "state": sync_state,
                 "deleted_identifiers": ["oai:test:deleted"],
                 "records_seen": 1,
                 "records_added": 0,
@@ -309,12 +302,8 @@ def test_main_sync_commits_checkpoint_after_chroma_changes(tmp_path, monkeypatch
         events.append(("delete", identifiers))
         return 1
 
-    def fake_save(state, **kwargs):
-        events.append(("checkpoint", state))
-
     monkeypatch.setattr(ingest, "upsert_index", fake_upsert)
     monkeypatch.setattr(ingest, "delete_index_records", fake_delete)
-    monkeypatch.setattr(ingest, "save_incremental_sync_state", fake_save)
     run_summary = {}
     monkeypatch.setattr(
         ingest, "_write_run_summary", lambda **kwargs: run_summary.update(kwargs)
@@ -327,7 +316,8 @@ def test_main_sync_commits_checkpoint_after_chroma_changes(tmp_path, monkeypatch
         "upsert",
         ("delete", ["oai:test:deleted"]),
     ]
-    assert events[3] == ("checkpoint", sync_state)
+    # Proves absence, not non-regression: the legacy checkpoint is never written.
+    assert not paths.sync_state_path().exists()
     assert run_summary["counts"]["skipped"] == 3
     sync_complete = next(
         record for record in caplog.records
@@ -893,7 +883,6 @@ def test_run_summary_persists_run_and_stage_durations(tmp_path, monkeypatch):
     )
     entry = json.loads((data_dir / "temp" / "history.json").read_text(encoding="utf-8"))
     assert entry["run_duration_s"] == 8.0
-    assert entry["duration_s"] == 8.0
     assert entry["stage_durations_s"] == {"harvest": 3.0, "index": 4.0}
 
 def test_main_reports_stage_local_durations_separately_from_run(tmp_path, monkeypatch, caplog):

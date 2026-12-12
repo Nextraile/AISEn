@@ -443,13 +443,6 @@ def incremental_harvest(
 
     dropped_final = {reason: count for reason, count in dropped.items() if count}
     records_kept = len(delta)
-    legacy_state = {
-        "endpoint": endpoint,
-        "granularity": granularity,
-        "last_until": until or str((state or {}).get("last_until") or ""),
-        "deleted_record_policy": deleted_policy,
-        "updated_at": _utc_now(),
-    }
     result = {
         "deleted_identifiers": sorted(deleted_identifiers),
         "records_seen": records_seen,
@@ -470,7 +463,6 @@ def incremental_harvest(
         "documents": len(merged),
         "full": full,
         "hidden_edits": hidden_edits,
-        "state": legacy_state,
     }
     if stats is not None:
         stats.update(result)
