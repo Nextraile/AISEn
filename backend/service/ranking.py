@@ -12,11 +12,11 @@ from pydantic import BaseModel, Field
 
 
 class SearchResult(BaseModel):
-    peringkat: int  # 1-based position after threshold filtering
-    skor: float  # similarity, higher = close
-    judul: str
-    penulis: str
-    deskripsi: str
+    rank: int  # 1-based position after threshold filtering
+    score: float  # similarity, higher = close
+    title: str
+    authors: str
+    abstract: str
     url: str
     date: str
 
@@ -27,15 +27,15 @@ class SearchResponse(BaseModel):
     count: int
     results: list[SearchResult]
     # full       : AI summary + journal list
-    # list_only  : LLM failed, journal list only (reason in `ringkasan_error`)
-    # no_results : nothing passed the threshold, see `arahan`
+    # list_only  : LLM failed, journal list only (reason in `summary_error`)
+    # no_results : nothing passed the threshold, see `guidance`
     status: Literal["full", "list_only", "no_results"]
-    ringkasan: str | None = None  # citations are [n], n = `peringkat`
-    ringkasan_error: str | None = None  # message for the user; they retry manually
+    summary: str | None = None  # citations are [n], n = `rank`
+    summary_error: str | None = None  # message for the user; they retry manually
     # Best similarity found even though it missed the threshold. It tells apart
     # "threshold is very strict" from "the database is empty".
-    skor_tertinggi: float | None = None
-    arahan: list[str] = Field(default_factory=list)
+    best_score: float | None = None
+    guidance: list[str] = Field(default_factory=list)
 
 
 def metadata_text(metadata: dict | None, key: str) -> str:
@@ -65,11 +65,11 @@ def rank_results(
             continue
         results.append(
             SearchResult(
-                peringkat=len(results) + 1,
-                skor=similarity,
-                judul=metadata_text(metadata, "title"),
-                penulis=metadata_text(metadata, "creators"),
-                deskripsi=metadata_text(metadata, "description"),
+                rank=len(results) + 1,
+                score=similarity,
+                title=metadata_text(metadata, "title"),
+                authors=metadata_text(metadata, "creators"),
+                abstract=metadata_text(metadata, "description"),
                 url=metadata_text(metadata, "url"),
                 date=metadata_text(metadata, "date"),
             )

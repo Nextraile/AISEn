@@ -171,7 +171,7 @@ def test_higher_threshold_returns_fewer_results():
     strict = c.post("/search", json={"query": "x", "threshold": 0.7}).json()
     assert loose["count"] == 4
     assert strict["count"] == 2
-    assert [r["skor"] for r in strict["results"]] == [0.9, 0.7]
+    assert [r["score"] for r in strict["results"]] == [0.9, 0.7]
 
 
 def test_similarity_equal_to_threshold_still_passes():
@@ -187,7 +187,7 @@ def test_no_result_includes_guidance():
     assert r.status_code == 200
     assert body["status"] == "no_results"
     assert body["count"] == 0 and body["results"] == []
-    assert body["arahan"] and body["ringkasan"] is None
+    assert body["guidance"] and body["summary"] is None
 
 
 def test_default_threshold_filters_at_measured_boundary():
@@ -210,11 +210,11 @@ def test_no_results_report_best_score():
     body = (
         make_client([0.9]).post("/search", json={"query": "x", "threshold": 0.5}).json()
     )
-    assert body["skor_tertinggi"] == 0.1
-    assert "ambang kemiripan 0.50" in body["arahan"][0]
-    assert "0.10" in body["arahan"][1]
+    assert body["best_score"] == 0.1
+    assert "ambang kemiripan 0.50" in body["guidance"][0]
+    assert "0.10" in body["guidance"][1]
     # Relevance is not negotiable: never suggest lowering the threshold.
-    assert not any("turunkan threshold" in a.lower() for a in body["arahan"])
+    assert not any("turunkan threshold" in a.lower() for a in body["guidance"])
 
 
 def test_cors_allows_frontend_from_other_origin():
@@ -233,8 +233,8 @@ def test_cors_allows_frontend_from_other_origin():
 def test_empty_db_does_not_suggest_lowering_threshold():
     body = make_client([]).post("/search", json={"query": "x"}).json()
     assert body["status"] == "no_results"
-    assert body["skor_tertinggi"] is None
-    assert "Belum ada dokumen" in body["arahan"][0]
+    assert body["best_score"] is None
+    assert "Belum ada dokumen" in body["guidance"][0]
 
 
 def test_incomplete_metadata_does_not_error():
@@ -246,8 +246,8 @@ def test_incomplete_metadata_does_not_error():
     )
     assert body["status"] != "no_results"
     first = body["results"][0]
-    assert first["judul"] == "Hanya judul"
-    assert first["penulis"] == "" and first["url"] == "" and first["date"] == ""
+    assert first["title"] == "Hanya judul"
+    assert first["authors"] == "" and first["url"] == "" and first["date"] == ""
 
 
 def test_none_metadata_does_not_error():
@@ -257,11 +257,11 @@ def test_none_metadata_does_not_error():
     )
     assert body["status"] != "no_results"
     assert body["results"][0] == {
-        "peringkat": 1,
-        "skor": 0.9,
-        "judul": "",
-        "penulis": "",
-        "deskripsi": "",
+        "rank": 1,
+        "score": 0.9,
+        "title": "",
+        "authors": "",
+        "abstract": "",
         "url": "",
         "date": "",
     }
@@ -269,7 +269,7 @@ def test_none_metadata_does_not_error():
 
 def test_full_result_leaves_best_score_empty():
     body = make_client([0.1]).post("/search", json={"query": "x"}).json()
-    assert body["skor_tertinggi"] is None
+    assert body["best_score"] is None
 
 
 def test_full_result_with_summary():
@@ -279,9 +279,9 @@ def test_full_result_with_summary():
     body = r.json()
     assert body["status"] == "full"
     assert body["count"] == 2
-    assert body["ringkasan"] == "Ringkasan [1]"
-    assert body["ringkasan_error"] is None
-    assert [x["peringkat"] for x in body["results"]] == [1, 2]
+    assert body["summary"] == "Ringkasan [1]"
+    assert body["summary_error"] is None
+    assert [x["rank"] for x in body["results"]] == [1, 2]
 
 
 def test_llm_failure_falls_back_with_error_message():
@@ -294,8 +294,8 @@ def test_llm_failure_falls_back_with_error_message():
         .json()
     )
     assert body["status"] == "list_only"
-    assert body["ringkasan"] is None
-    assert body["ringkasan_error"] == "Kuota habis."
+    assert body["summary"] is None
+    assert body["summary_error"] == "Kuota habis."
     assert body["count"] == 2
 
 
@@ -307,7 +307,7 @@ def test_unexpected_error_does_not_leak_details():
         make_client([0.1], summarize=boom).post("/search", json={"query": "x"}).json()
     )
     assert body["status"] == "list_only"
-    assert "rahasia" not in body["ringkasan_error"]
+    assert "rahasia" not in body["summary_error"]
 
 
 def test_llm_timeout(monkeypatch):
@@ -335,7 +335,7 @@ def test_llm_timeout(monkeypatch):
             .json()
         )
         assert body["status"] == "list_only"
-        assert "tepat waktu" in body["ringkasan_error"]
+        assert "tepat waktu" in body["summary_error"]
     finally:
         monkeypatch.delenv("LLM_TIMEOUT_SECONDS", raising=False)
         importlib.reload(settings)
@@ -387,11 +387,11 @@ def _patch_client(monkeypatch, behavior):
 def _results(n):
     return [
         app.SearchResult(
-            peringkat=i,
-            skor=0.9,
-            judul=f"J{i}",
-            penulis="A",
-            deskripsi="d",
+            rank=i,
+            score=0.9,
+            title=f"J{i}",
+            authors="A",
+            abstract="d",
             url="u",
             date="2021",
         )

@@ -591,7 +591,7 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                     args.query, db_path=args.db, min_similarity=args.min_similarity
                 )
                 for item in results:
-                    print(f"[{item['peringkat']}] {item['skor']:.4f}  {item['judul']}")
+                    print(f"[{item['rank']}] {item['score']:.4f}  {item['title']}")
                 if not results:
                     print(
                         f"No document reached similarity >= {args.min_similarity:.2f}.",

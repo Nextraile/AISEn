@@ -999,8 +999,8 @@ def test_query_demo_uses_similarity_and_dense_rank():
         collection=FakeQueryCollection(),
     )
 
-    assert [item["peringkat"] for item in results] == [1, 2]
-    assert [item["skor"] for item in results] == [0.9, 0.8]
+    assert [item["rank"] for item in results] == [1, 2]
+    assert [item["score"] for item in results] == [0.9, 0.8]
 
 
 def test_query_demo_can_be_empty():

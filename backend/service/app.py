@@ -2,9 +2,9 @@
 
 Conventions in this file:
 
-- Wire format is Indonesian (`peringkat`, `skor`, `judul`, ...) because the
-  frontend reads those exact keys; internal names stay English.
-- Anything a student can read (summary, `arahan`, `ringkasan_error`) is written
+- Wire format keys are English (`rank`, `score`, `title`, ...); values stay
+  Indonesian. Internal names stay English too.
+- Anything a student can read (summary, `guidance`, `summary_error`) is written
   in Indonesian. Everything a developer reads (logs, comments) is English.
 """
 
@@ -334,7 +334,7 @@ class LLMError(Exception):
 
 
 class SummaryError(Exception):
-    """Internal signal: the summary step failed, mapped to `ringkasan_error`."""
+    """Internal signal: the summary step failed, mapped to `summary_error`."""
 
 
 PROMPT_TEMPLATE = (
@@ -353,7 +353,7 @@ PROMPT_TEMPLATE = (
 
 
 def build_prompt(query: str, results: list[SearchResult]) -> str:
-    sources = "\n\n".join(f"[{r.peringkat}] {r.judul}\n{r.deskripsi}" for r in results)
+    sources = "\n\n".join(f"[{r.rank}] {r.title}\n{r.abstract}" for r in results)
     return PROMPT_TEMPLATE.format(query=query, sources=sources)
 
 
@@ -410,7 +410,7 @@ def summarize_with_llm(query: str, results: list[SearchResult]) -> str:
     text = (resp.text or "").strip()
     if not text:
         raise LLMError("LLM tidak menghasilkan ringkasan. Coba lagi.")
-    return sanitize_citations(text, {r.peringkat for r in results})
+    return sanitize_citations(text, {r.rank for r in results})
 
 
 @app.get("/health")
@@ -549,21 +549,21 @@ async def search(payload: SearchRequest, request: Request) -> SearchResponse:
     distances = raw["distances"][0] if raw["distances"] else []
     results = rank_results(metadatas, distances, payload.threshold)
 
-    ringkasan = None
-    ringkasan_error = None
-    skor_tertinggi = None
-    arahan: list[str] = []
+    summary = None
+    summary_error = None
+    best_score = None
+    guidance: list[str] = []
 
     if not results:
         status = "no_results"
-        skor_tertinggi, arahan = _no_results_hints(payload.threshold, distances)
+        best_score, guidance = _no_results_hints(payload.threshold, distances)
     else:
         try:
-            ringkasan = await _summarize(payload.query, results)
+            summary = await _summarize(payload.query, results)
             status = "full"
         except SummaryError as exc:
             status = "list_only"
-            ringkasan_error = str(exc)
+            summary_error = str(exc)
 
     log.info(
         "search",
@@ -582,8 +582,8 @@ async def search(payload: SearchRequest, request: Request) -> SearchResponse:
         count=len(results),
         results=results,
         status=status,
-        ringkasan=ringkasan,
-        ringkasan_error=ringkasan_error,
-        skor_tertinggi=skor_tertinggi,
-        arahan=arahan,
+        summary=summary,
+        summary_error=summary_error,
+        best_score=best_score,
+        guidance=guidance,
     )
