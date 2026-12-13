@@ -361,10 +361,10 @@ as a recommendation.
 
 | Chroma metadata key | Source | Returned as | Notes |
 |---|---|---|---|
-| `title` | `dc:title` | `judul` | Missing → `""` |
-| `creators` | `dc:creator`, joined with `", "` | `penulis` | Always a string, never a list |
+| `title` | `dc:title` | `title` | Missing → `""` |
+| `creators` | `dc:creator`, joined with `", "` | `authors` | Always a string, never a list |
 | `url` | first `http` identifier | `url` | May be `""`; also the fallback stable identity |
-| `description` | `dc:description` | `deskripsi` | Also part of the embedded text |
+| `description` | `dc:description` | `abstract` | Also part of the embedded text |
 | `date` | `dc:date` | `date` | Free text, not parsed as a date |
 | `oai_identifier` | OAI-PMH header | — | Preferred stable source identity |
 | `oai_datestamp` | OAI-PMH header | — | Used to anchor the first `--sync` date window |
@@ -385,7 +385,7 @@ and metric.
 
 The service tolerates missing display keys (they become `""`) but not a changed
 distance metric: if the collection was not created with `hnsw:space=cosine`,
-`skor` is not a similarity. `/ready` reports the metric so this is checkable.
+`score` is not a similarity. `/ready` reports the metric so this is checkable.
 
 ## Blocked incremental syncs
 

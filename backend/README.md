@@ -27,14 +27,14 @@ sequenceDiagram
     D-->>A: metadatas + cosine distances
     A->>A: similarity = 1 - distance, keep >= threshold
     alt nothing passes the threshold
-        A-->>C: status=no_results + arahan
+        A-->>C: status=no_results + guidance
     else at least one paper
         A->>G: prompt(query, top 5 papers)
         alt summary ok
             G-->>A: text with [n] citations
             A-->>C: status=full
         else error or 15 s timeout
-            A-->>C: status=list_only + ringkasan_error
+            A-->>C: status=list_only + summary_error
         end
     end
 ```
@@ -712,7 +712,7 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
 | `status=list_only`, message "tidak merespons tepat waktu" | Gemini was slower than 15 s | Retry; if it happens often, check quota and network |
 | `status=no_results` on a one-word query | Short queries score much lower than phrases (one word `stunting` 0.53 vs 0.74–0.84 for phrases) | Ask in a phrase with more context; do not lower the threshold just to fill the list |
 | `status=no_results` every time | Threshold too strict, or the corpus genuinely has no match | Score a phrase with `python -m ingestion.ingest --query "<phrase>"`; if nothing is close, the retrieval is the problem, not the threshold |
-| `status=no_results`, `arahan` says "Belum ada dokumen" | Collection is empty | Run `python -m ingestion.ingest --all` |
+| `status=no_results`, `guidance` says "Belum ada dokumen" | Collection is empty | Run `python -m ingestion.ingest --all` |
 | `docker compose -f docker/docker-compose.yml --env-file .env logs -f` shows an old traceback after a successful restart | `-f` replays the whole history, including the previous failed attempt | Use `docker compose -f docker/docker-compose.yml --env-file .env logs --tail 40 aisen-api`, and confirm with `docker inspect aisen-api --format '{{.State.Health.Status}}'` |
 | `422 Unprocessable Content` | Empty/whitespace `query`, or `threshold` outside 0.1–0.9 | Fix the request body |
 | Browser CORS error | Should not happen (`allow_origins=["*"]`) | Confirm the response carries `access-control-allow-origin: *` |

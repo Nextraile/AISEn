@@ -68,7 +68,7 @@ when something does not cooperate. Written for the prototype as it exists today.
   (If you changed it in `.env`, remember it must stay between `THRESHOLD_MIN`
   and `THRESHOLD_MAX`, otherwise the service refuses to start.)
 - [ ] Run one full query end to end. A response with
-  `"status": "full"` and a non-empty `ringkasan` is the only proof that the LLM
+  `"status": "full"` and a non-empty `summary` is the only proof that the LLM
   path works.
 - [ ] Take a screenshot of a successful `full` response.
 - [ ] Decide what the audience sees: Swagger UI at `/docs` (zero setup, shows the
@@ -102,7 +102,7 @@ when something does not cooperate. Written for the prototype as it exists today.
 |---|---|---|
 | Main demo (Indonesian) | `analisis kualitas air sungai` | `full`, ~13 papers, summary with `[1]` citations |
 | Cross-language (English) | `coral reef ecosystem` | `full`, ~5 papers — shows the model is multilingual |
-| Deliberate `no_results` | `faktor risiko stunting` with `"threshold": 0.85` | `no_results`, `skor_tertinggi` ~0.47, `arahan` states the threshold and best score without telling you to lower it |
+| Deliberate `no_results` | `faktor risiko stunting` with `"threshold": 0.85` | `no_results`, `best_score` ~0.47, `guidance` states the threshold and best score without telling you to lower it |
 
 All three were verified against the 47,993-record corpus. Avoid long, very
 specific English phrases such as `machine learning for sentiment analysis`:
@@ -145,7 +145,7 @@ Answers that are honest and short. Do not overclaim.
 - **Why did "stunting" return nothing?** One word is too vague: it scores 0.53,
   under the bar. Ask for `faktor risiko stunting pada balita` (0.74). An
   empty result is the intended behaviour when the corpus has nothing clear —
-  lower the slider only if you accept noisier matches. The `arahan` field
+  lower the slider only if you accept noisier matches. The `guidance` field
   reports both the threshold and the best score found.
 - **Why did the default change from 0.53?** It was measured on a 1,000-record
   sample. On the full corpus that number let food-adjacent noise through — a
@@ -153,7 +153,7 @@ Answers that are honest and short. Do not overclaim.
   one-word query sat just below it. Both bands rise with corpus size; the
   constant had to follow.
 - **What if Gemini fails?** The response degrades to `list_only` with a reason in
-  `ringkasan_error`; searching never depends on the LLM. There is no automatic
+  `summary_error`; searching never depends on the LLM. There is no automatic
   retry — the user retries.
 - **Can the summary invent sources?** Every claim is supposed to carry `[n]`
   matching the retrieved paper's rank, and citations pointing outside the

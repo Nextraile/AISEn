@@ -23,14 +23,14 @@ status, and error below matches `service/app.py` (app version `0.3.0`).
 ChromaDB returns a **cosine distance**. The API exposes a **similarity**:
 
 ```
-skor = round(1 - cosine_distance, 6)
+score = round(1 - cosine_distance, 6)
 ```
 
-Higher `skor` means closer. `threshold` is a **minimum** similarity — the opposite
+Higher `score` means closer. `threshold` is a **minimum** similarity — the opposite
 of the distance semantics used in the first version of this API (and in the
 retired ingestion notebook).
 
-| distance | skor | passes `threshold: 0.5`? |
+| distance | score | passes `threshold: 0.5`? |
 |---|---|---|
 | 0.10 | 0.90 | yes — very close match |
 | 0.50 | 0.50 | yes — exactly on the boundary |
@@ -39,20 +39,20 @@ retired ingestion notebook).
 The comparison uses the rounded value, so a distance of `0.5` passes at
 `threshold: 0.5` rather than failing on floating-point noise.
 
-**Field names are Indonesian**, matching the product language. They are quoted
-verbatim throughout this document:
+**Field names are English**, matching the wire contract. Values stay Indonesian,
+matching the product language. They are quoted verbatim throughout this document:
 
 | Key | Meaning |
 |---|---|
-| `peringkat` | rank (dense, 1-based, after threshold filtering) |
-| `skor` | similarity score |
-| `judul` | title |
-| `penulis` | authors |
-| `deskripsi` | abstract / description |
-| `ringkasan` | AI summary |
-| `ringkasan_error` | reason the summary is missing |
-| `arahan` | guidance for the user |
-| `skor_tertinggi` | highest similarity found (even if below threshold) |
+| `rank` | rank (dense, 1-based, after threshold filtering) |
+| `score` | similarity score |
+| `title` | title |
+| `authors` | authors |
+| `abstract` | abstract / description |
+| `summary` | AI summary |
+| `summary_error` | reason the summary is missing |
+| `guidance` | guidance for the user |
+| `best_score` | highest similarity found (even if below threshold) |
 
 ---
 
@@ -84,10 +84,10 @@ Always `200 OK` for a valid request — LLM failures do not produce error status
 | `count` | integer | `len(results)`, always |
 | `results` | array | Matching papers, best first; may be empty |
 | `status` | enum | `full`, `list_only`, or `no_results` |
-| `ringkasan` | string \| null | AI summary with `[n]` citations; `null` unless `status` is `full` |
-| `ringkasan_error` | string \| null | User-facing reason the summary is missing; `null` unless `status` is `list_only` |
-| `skor_tertinggi` | number \| null | Best similarity found when nothing passed the threshold; `null` otherwise (and `null` when the collection is empty) |
-| `arahan` | array of string | For `no_results`: the threshold applied, the best similarity found, and generic suggestions. It never tells the user to lower the threshold. |
+| `summary` | string \| null | AI summary with `[n]` citations; `null` unless `status` is `full` |
+| `summary_error` | string \| null | User-facing reason the summary is missing; `null` unless `status` is `list_only` |
+| `best_score` | number \| null | Best similarity found when nothing passed the threshold; `null` otherwise (and `null` when the collection is empty) |
+| `guidance` | array of string | For `no_results`: the threshold applied, the best similarity found, and generic suggestions. It never tells the user to lower the threshold. |
 
 Every key is always present. `null` and `[]` are meaningful — see the status
 matrix.
@@ -96,11 +96,11 @@ matrix.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `peringkat` | integer | Dense rank after filtering: `1..n`, no gaps. **Citation numbers in `ringkasan` refer to this value.** |
-| `skor` | number | Similarity, rounded to 6 decimals. Descending across the array. |
-| `judul` | string | Paper title |
-| `penulis` | string | Authors, comma-separated as stored during ingestion |
-| `deskripsi` | string | Abstract |
+| `rank` | integer | Dense rank after filtering: `1..n`, no gaps. **Citation numbers in `summary` refer to this value.** |
+| `score` | number | Similarity, rounded to 6 decimals. Descending across the array. |
+| `title` | string | Paper title |
+| `authors` | string | Authors, comma-separated as stored during ingestion |
+| `abstract` | string | Abstract |
 | `url` | string | Paper URL; may be `""` if metadata lacked one |
 | `date` | string | Publication date as stored (free text, e.g. `2023-06-01`) |
 
@@ -108,7 +108,7 @@ Missing metadata never raises an error: absent fields are returned as `""`.
 
 ### Status matrix
 
-| `status` | `results` | `ringkasan` | `ringkasan_error` | `skor_tertinggi` | `arahan` |
+| `status` | `results` | `summary` | `summary_error` | `best_score` | `guidance` |
 |---|---|---|---|---|---|
 | `full` | ≥ 1 | summary text | `null` | `null` | `[]` |
 | `list_only` | ≥ 1 | `null` | error reason | `null` | `[]` |
@@ -131,33 +131,33 @@ summary did not.
   "count": 2,
   "results": [
     {
-      "peringkat": 1,
-      "skor": 0.82,
-      "judul": "Analisis Faktor Risiko Stunting pada Balita di Kabupaten Semarang",
-      "penulis": "Rina Kusuma, Bambang Setiawan",
-      "deskripsi": "Stunting masih menjadi masalah gizi utama di Indonesia. Penelitian ini menganalisis faktor risiko kejadian stunting pada balita usia 24-59 bulan.",
+      "rank": 1,
+      "score": 0.82,
+      "title": "Analisis Faktor Risiko Stunting pada Balita di Kabupaten Semarang",
+      "authors": "Rina Kusuma, Bambang Setiawan",
+      "abstract": "Stunting masih menjadi masalah gizi utama di Indonesia. Penelitian ini menganalisis faktor risiko kejadian stunting pada balita usia 24-59 bulan.",
       "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12345",
       "date": "2023-06-01"
     },
     {
-      "peringkat": 2,
-      "skor": 0.69,
-      "judul": "Hubungan Tingkat Pengetahuan Ibu dengan Status Gizi Balita",
-      "penulis": "Dewi Lestari",
-      "deskripsi": "Pengetahuan ibu berperan penting dalam pemenuhan gizi balita. Studi cross-sectional ini melibatkan 120 responden di Puskesmas Tembalang.",
+      "rank": 2,
+      "score": 0.69,
+      "title": "Hubungan Tingkat Pengetahuan Ibu dengan Status Gizi Balita",
+      "authors": "Dewi Lestari",
+      "abstract": "Pengetahuan ibu berperan penting dalam pemenuhan gizi balita. Studi cross-sectional ini melibatkan 120 responden di Puskesmas Tembalang.",
       "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12346",
       "date": "2022-11-15"
     }
   ],
   "status": "full",
-  "ringkasan": "Stunting dipengaruhi oleh pengetahuan ibu dan asupan gizi [1]. Studi lain menyebut peran posyandu [2].",
-  "ringkasan_error": null,
-  "skor_tertinggi": null,
-  "arahan": []
+  "summary": "Stunting dipengaruhi oleh pengetahuan ibu dan asupan gizi [1]. Studi lain menyebut peran posyandu [2].",
+  "summary_error": null,
+  "best_score": null,
+  "guidance": []
 }
 ```
 
-`[1]` and `[2]` refer to `peringkat` 1 and 2. Only the top `SUMMARY_TOP_K = 5`
+`[1]` and `[2]` refer to `rank` 1 and 2. Only the top `SUMMARY_TOP_K = 5`
 results are sent to the LLM, so valid citation numbers are always `1..min(count, 5)`.
 Any `[n]` outside that range is stripped from the summary before it is returned.
 
@@ -170,33 +170,33 @@ Any `[n]` outside that range is stripped from the summary before it is returned.
   "count": 2,
   "results": [
     {
-      "peringkat": 1,
-      "skor": 0.82,
-      "judul": "Analisis Faktor Risiko Stunting pada Balita di Kabupaten Semarang",
-      "penulis": "Rina Kusuma, Bambang Setiawan",
-      "deskripsi": "Stunting masih menjadi masalah gizi utama di Indonesia. Penelitian ini menganalisis faktor risiko kejadian stunting pada balita usia 24-59 bulan.",
+      "rank": 1,
+      "score": 0.82,
+      "title": "Analisis Faktor Risiko Stunting pada Balita di Kabupaten Semarang",
+      "authors": "Rina Kusuma, Bambang Setiawan",
+      "abstract": "Stunting masih menjadi masalah gizi utama di Indonesia. Penelitian ini menganalisis faktor risiko kejadian stunting pada balita usia 24-59 bulan.",
       "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12345",
       "date": "2023-06-01"
     },
     {
-      "peringkat": 2,
-      "skor": 0.69,
-      "judul": "Hubungan Tingkat Pengetahuan Ibu dengan Status Gizi Balita",
-      "penulis": "Dewi Lestari",
-      "deskripsi": "Pengetahuan ibu berperan penting dalam pemenuhan gizi balita. Studi cross-sectional ini melibatkan 120 responden di Puskesmas Tembalang.",
+      "rank": 2,
+      "score": 0.69,
+      "title": "Hubungan Tingkat Pengetahuan Ibu dengan Status Gizi Balita",
+      "authors": "Dewi Lestari",
+      "abstract": "Pengetahuan ibu berperan penting dalam pemenuhan gizi balita. Studi cross-sectional ini melibatkan 120 responden di Puskesmas Tembalang.",
       "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12346",
       "date": "2022-11-15"
     }
   ],
   "status": "list_only",
-  "ringkasan": null,
-  "ringkasan_error": "Kuota atau batas permintaan LLM tercapai. Coba lagi sebentar lagi.",
-  "skor_tertinggi": null,
-  "arahan": []
+  "summary": null,
+  "summary_error": "Kuota atau batas permintaan LLM tercapai. Coba lagi sebentar lagi.",
+  "best_score": null,
+  "guidance": []
 }
 ```
 
-Possible `ringkasan_error` values (user-facing, Indonesian):
+Possible `summary_error` values (user-facing, Indonesian):
 
 | Message | Cause |
 |---|---|
@@ -219,10 +219,10 @@ There is no automatic retry. The client decides whether to retry.
   "count": 0,
   "results": [],
   "status": "no_results",
-  "ringkasan": null,
-  "ringkasan_error": null,
-  "skor_tertinggi": 0.4716,
-  "arahan": [
+  "summary": null,
+  "summary_error": null,
+  "best_score": 0.4716,
+  "guidance": [
     "Tidak ada jurnal yang mencapai ambang kemiripan 0.60.",
     "Kemiripan tertinggi yang ditemukan: 0.47.",
     "Coba kata kunci yang lebih spesifik.",
@@ -231,7 +231,7 @@ There is no automatic retry. The client decides whether to retry.
 }
 ```
 
-`skor_tertinggi` lets a UI explain the miss without a second request. The
+`best_score` lets a UI explain the miss without a second request. The
 guidance is diagnostic: it reports why the list is empty and how far the best
 candidate was. It deliberately does not tell the user to lower the threshold,
 because the threshold is the relevance guarantee — an empty answer is correct
@@ -246,10 +246,10 @@ when the corpus has nothing relevant.
   "count": 0,
   "results": [],
   "status": "no_results",
-  "ringkasan": null,
-  "ringkasan_error": null,
-  "skor_tertinggi": null,
-  "arahan": [
+  "summary": null,
+  "summary_error": null,
+  "best_score": null,
+  "guidance": [
     "Belum ada dokumen terindeks di basis data."
   ]
 }
@@ -301,10 +301,10 @@ paper metadata and every LLM failure are handled and do **not** produce a 500.
 ### Behaviour notes
 
 - **Candidate pool.** The service always asks Chroma for `N_RESULTS = 100`
-  nearest neighbours, then filters in Python by `skor >= threshold`. There is no
+  nearest neighbours, then filters in Python by `score >= threshold`. There is no
   pagination and no way to request more than the top 100.
 - **Ordering.** Chroma returns ascending distance; the service preserves that
-  order, so `results` are descending by `skor`. Ties keep Chroma's order.
+  order, so `results` are descending by `score`. Ties keep Chroma's order.
 - **LLM input.** Query text plus title and abstract of the top 5 results. The
   prompt instructs the model to answer only from those sources and to cite each
   claim as `[n]`.
@@ -394,7 +394,7 @@ The `503` cases, all reported in `problems`:
 
 - `documents: 0` → ingestion never ran; every search will be `no_results`.
 - `metric` not `"cosine"` → stored vectors were built with a different distance
-  function; `skor` is not a similarity and the 0.1–0.9 threshold is meaningless.
+  function; `score` is not a similarity and the 0.1–0.9 threshold is meaningless.
 - collection model differs from `EMBEDDING_MODEL` → re-run `python -m ingestion.ingest --index`.
 
 A failed ingest does **not** by itself fail search readiness: `data/history.json`
