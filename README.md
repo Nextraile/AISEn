@@ -176,11 +176,13 @@ or use the Docker path above.
 
 ## How the two halves meet
 
-`POST /search` is the only endpoint the UI uses. The frontend sends
-`max_threshold` (its slider values are `0.4` / `0.5` / `0.6`) and the API treats
-it as a **minimum similarity** — higher is stricter — accepting it as a
-deprecated alias for `threshold`. Every response carries both field names, so
-the UI keeps working while new clients use `threshold`.
+`POST /search` is the only endpoint the UI uses. The frontend still sends
+`max_threshold` (its slider values are `0.4` / `0.5` / `0.6`); the backend has no
+such field and ignores it, falling back to `THRESHOLD_DEFAULT`, so the slider has
+no effect until the frontend is updated. Send `threshold` instead, a **minimum
+similarity** where higher is stricter. The response echoes `threshold` and carries
+`summary`, `summary_error`, `best_score` and `guidance`, plus per-result
+`rank, score, title, authors, abstract, url, date`.
 
 An empty result is a valid answer: when nothing clears the threshold the API
 returns `status: "no_results"` plus the best score it found, and the UI shows
