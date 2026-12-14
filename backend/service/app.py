@@ -345,7 +345,7 @@ class JournalParams(BaseModel):
     model_config = ConfigDict(populate_by_name=True, str_strip_whitespace=True)
 
     q: str = Field(
-        ..., alias="filter[q]", min_length=1,
+        ..., alias="filter[q]", min_length=1, max_length=512,
         description="Free-text search query (Indonesian or English).",
     )
     threshold: float = Field(

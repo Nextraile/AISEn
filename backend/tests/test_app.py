@@ -82,6 +82,17 @@ def test_invalid_input_rejected(params):
     assert make_client([0.1]).get("/api/v1/journals", params=params).status_code == 422
 
 
+def test_query_longer_than_512_rejected():
+    response = make_client([0.1]).get("/api/v1/journals", params={"filter[q]": "a" * 513})
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["source"]["pointer"] == "/filter/q"
+
+
+def test_query_of_exactly_512_accepted():
+    response = make_client([0.1]).get("/api/v1/journals", params={"filter[q]": "a" * 512})
+    assert response.status_code == 200
+
+
 # ---------- configuration through the environment ----------
 def test_threshold_bounds_from_environment_are_used(monkeypatch):
     # The threshold bounds are now a deployment setting, not a dead constant.
