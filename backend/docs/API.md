@@ -4,13 +4,13 @@ Complete contract for the Undip Research Semantic Search API. Every field,
 status, and error below matches `service/app.py` (app version `0.3.0`).
 
 - Base URL (local): `http://localhost:8000`
-- Content type: `application/json` for requests and responses
+- Media type: `application/vnd.api+json` for search responses (JSON:API 1.1); `application/json` for `/health` and `/ready`
 - Interactive docs: `/docs` · schema: `/openapi.json`
 
 ## Contents
 
 - [Scoring: similarity, not distance](#scoring-similarity-not-distance)
-- [`POST /search`](#post-search)
+- [`GET /api/v1/journals`](#get-apiv1journals)
 - [`GET /health`](#get-health)
 - [`GET /ready`](#get-ready)
 - [Errors](#errors)
@@ -56,59 +56,86 @@ matching the product language. They are quoted verbatim throughout this document
 
 ---
 
-## `POST /search`
+## `GET /api/v1/journals`
 
-### Request body
+A JSON:API 1.1 collection endpoint. The response `Content-Type` is always
+`application/vnd.api+json`. The query travels in `filter[q]`, the threshold in
+`filter[threshold]`, and pagination in `page[size]` / `page[number]`.
 
-| Field | Type | Required | Constraints | Notes |
+### Query parameters
+
+| Parameter | Type | Required | Constraints | Notes |
 |---|---|---|---|---|
-| `query` | string | yes | at least 1 character **after** trimming | Leading/trailing whitespace is stripped, so `"   "` is rejected. No maximum length. Indonesian and English both work. |
-| `threshold` | number | no | `0.1 ≤ threshold ≤ 0.9` by default | Default `0.60`. Minimum similarity; higher is stricter. The accepted range and default are deployment settings: `THRESHOLD_MIN` / `THRESHOLD_MAX` / `THRESHOLD_DEFAULT` (see [Configuration](../README.md#configuration)). The default is measured on the shipped corpus; see [Why the default is 0.60](../README.md#why-the-default-is-060). |
+| `filter[q]` | string | yes | at least 1 character **after** trimming | Leading/trailing whitespace is stripped, so `"   "` is rejected. No maximum length. Indonesian and English both work. |
+| `filter[threshold]` | number | no | `0.1 ≤ threshold ≤ 0.9` by default | Default `0.60`. Minimum similarity; higher is stricter. The accepted range and default are deployment settings: `THRESHOLD_MIN` / `THRESHOLD_MAX` / `THRESHOLD_DEFAULT` (see [Configuration](../README.md#configuration)). The default is measured on the shipped corpus; see [Why the default is 0.60](../README.md#why-the-default-is-060). |
+| `page[size]` | integer | no | `1 ≤ size ≤ 100`, default `10` | Upper bound is `SEARCH_N_RESULTS` (100). |
+| `page[number]` | integer | no | `≥ 1`, default `1` | 1-based page index into the filtered set. |
 
-There is no `offset`, `page`, or `limit` parameter.
+A missing or whitespace-only `filter[q]` is a `422`. The default page size is 10.
 
 ```bash
-curl -X POST http://localhost:8000/search \
-  -H "Content-Type: application/json" \
-  -d '{"query": "faktor risiko stunting balita", "threshold": 0.60}'
+curl -G http://localhost:8000/api/v1/journals \
+  -H "Accept: application/vnd.api+json" \
+  --data-urlencode "filter[q]=faktor risiko stunting balita" \
+  --data-urlencode "filter[threshold]=0.60" \
+  --data-urlencode "page[size]=10" \
+  --data-urlencode "page[number]=1"
 ```
 
-### Response body
+### Response document
 
-Always `200 OK` for a valid request — LLM failures do not produce error statuses.
+Always `200 OK` for a valid request — LLM failures do not produce error
+statuses. `data` and `errors` never coexist in the same document.
 
-| Field | Type | Meaning |
+| Member | Type | Meaning |
 |---|---|---|
-| `query` | string | Echo of the trimmed request query |
-| `threshold` | number | Echo of the applied threshold |
-| `count` | integer | `len(results)`, always |
-| `results` | array | Matching papers, best first; may be empty |
-| `status` | enum | `full`, `list_only`, or `no_results` |
-| `summary` | string \| null | AI summary with `[n]` citations; `null` unless `status` is `full` |
-| `summary_error` | string \| null | User-facing reason the summary is missing; `null` unless `status` is `list_only` |
-| `best_score` | number \| null | Best similarity found when nothing passed the threshold; `null` otherwise (and `null` when the collection is empty) |
-| `guidance` | array of string | For `no_results`: the threshold applied, the best similarity found, and generic suggestions. It never tells the user to lower the threshold. |
+| `jsonapi` | object | `{"version": "1.1"}` |
+| `links` | object | `self`, `first`, `last`, `prev`, `next`. `prev`/`next` are `null` at the boundaries. |
+| `meta.query` | string | Echo of the trimmed request query |
+| `meta.threshold` | number | Echo of the applied threshold |
+| `meta.status` | enum | `full`, `list_only`, or `no_results` |
+| `meta.summary` | string \| null | AI summary with `[n]` citations; `null` unless `status` is `full`. Built once over the whole filtered set, so identical on every page. |
+| `meta.summary_error` | string \| null | User-facing reason the summary is missing; `null` unless `status` is `list_only` |
+| `meta.best_score` | number \| null | Best similarity found when nothing passed the threshold; `null` otherwise (and `null` when the collection is empty) |
+| `meta.guidance` | array of string | For `no_results`: the threshold applied, the best similarity found, and generic suggestions. It never tells the user to lower the threshold. |
+| `meta.page` | object | `{size, number, total}` |
+| `data` | array | The page's resources, best first; may be empty |
 
-Every key is always present. `null` and `[]` are meaningful — see the status
+Every member is always present. `null` and `[]` are meaningful — see the status
 matrix.
 
-### `results[]` item
+### Pagination and `meta.page.total`
 
-| Field | Type | Meaning |
+`meta.page.total` is the size of the **filtered fetched set**, capped at
+`SEARCH_N_RESULTS` (100). The service always asks Chroma for the top 100 nearest
+neighbours, so a query with more than 100 matches reports `total: 100`, not the
+true corpus-wide count. `links.last` is derived from that same capped total, so
+`total` and `last` always agree. Both are deliberately capped: there is no way
+to page past the 100th match.
+
+### `data[]` resource
+
+| Member | Type | Meaning |
 |---|---|---|
-| `rank` | integer | Dense rank after filtering: `1..n`, no gaps. **Citation numbers in `summary` refer to this value.** |
-| `score` | number | Similarity, rounded to 6 decimals. Descending across the array. |
-| `title` | string | Paper title |
-| `authors` | string | Authors, comma-separated as stored during ingestion |
-| `abstract` | string | Abstract |
-| `url` | string | Paper URL; may be `""` if metadata lacked one |
-| `date` | string | Publication date as stored (free text, e.g. `2023-06-01`) |
+| `type` | string | Always `"journals"` |
+| `id` | string | Identity, resolved in order: `oai:eprints2.undip.ac.id:<digits>` → the digits; otherwise a non-empty `oai_identifier` unchanged; otherwise a non-empty `url` |
+| `attributes.title` | string | Paper title |
+| `attributes.authors` | string | Authors, comma-separated as stored during ingestion |
+| `attributes.abstract` | string | Abstract |
+| `attributes.url` | string | Paper URL; may be `""` if metadata lacked one |
+| `attributes.date` | string | Publication date as stored (free text, e.g. `2023-06-01`) |
+| `meta.rank` | integer | Dense rank in the **whole filtered set**: `1..total`, no gaps, continuing across pages. **Citation numbers in `meta.summary` refer to this value.** |
+| `meta.score` | number | Similarity, rounded to 6 decimals. Descending across the set. |
+| `links.self` | string | Link to the single resource |
 
-Missing metadata never raises an error: absent fields are returned as `""`.
+A row with no `oai_identifier` and no `url` has no identity; the response is a
+`500` with code `missing_identity` (see [Errors](#errors)) rather than skipping
+the row. Missing metadata otherwise never raises an error: absent attribute
+fields are returned as `""`.
 
 ### Status matrix
 
-| `status` | `results` | `summary` | `summary_error` | `best_score` | `guidance` |
+| `meta.status` | `data` | `meta.summary` | `meta.summary_error` | `meta.best_score` | `meta.guidance` |
 |---|---|---|---|---|---|
 | `full` | ≥ 1 | summary text | `null` | `null` | `[]` |
 | `list_only` | ≥ 1 | `null` | error reason | `null` | `[]` |
@@ -126,77 +153,90 @@ summary did not.
 
 ```json
 {
-  "query": "faktor risiko stunting balita",
-  "threshold": 0.60,
-  "count": 2,
-  "results": [
+  "jsonapi": {"version": "1.1"},
+  "links": {
+    "self": "http://localhost:8000/api/v1/journals?filter[q]=faktor+risiko+stunting+balita&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "first": "http://localhost:8000/api/v1/journals?filter[q]=faktor+risiko+stunting+balita&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "last": "http://localhost:8000/api/v1/journals?filter[q]=faktor+risiko+stunting+balita&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "prev": null,
+    "next": null
+  },
+  "meta": {
+    "query": "faktor risiko stunting balita",
+    "threshold": 0.6,
+    "status": "full",
+    "summary": "Stunting dipengaruhi oleh pengetahuan ibu dan asupan gizi [1]. Studi lain menyebut peran posyandu [2].",
+    "summary_error": null,
+    "best_score": null,
+    "guidance": [],
+    "page": {"size": 10, "number": 1, "total": 2}
+  },
+  "data": [
     {
-      "rank": 1,
-      "score": 0.82,
-      "title": "Analisis Faktor Risiko Stunting pada Balita di Kabupaten Semarang",
-      "authors": "Rina Kusuma, Bambang Setiawan",
-      "abstract": "Stunting masih menjadi masalah gizi utama di Indonesia. Penelitian ini menganalisis faktor risiko kejadian stunting pada balita usia 24-59 bulan.",
-      "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12345",
-      "date": "2023-06-01"
+      "type": "journals",
+      "id": "12345",
+      "attributes": {
+        "title": "Analisis Faktor Risiko Stunting pada Balita di Kabupaten Semarang",
+        "authors": "Rina Kusuma, Bambang Setiawan",
+        "abstract": "Stunting masih menjadi masalah gizi utama di Indonesia. Penelitian ini menganalisis faktor risiko kejadian stunting pada balita usia 24-59 bulan.",
+        "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12345",
+        "date": "2023-06-01"
+      },
+      "meta": {"rank": 1, "score": 0.82},
+      "links": {"self": "http://localhost:8000/api/v1/journals/journals/12345"}
     },
     {
-      "rank": 2,
-      "score": 0.69,
-      "title": "Hubungan Tingkat Pengetahuan Ibu dengan Status Gizi Balita",
-      "authors": "Dewi Lestari",
-      "abstract": "Pengetahuan ibu berperan penting dalam pemenuhan gizi balita. Studi cross-sectional ini melibatkan 120 responden di Puskesmas Tembalang.",
-      "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12346",
-      "date": "2022-11-15"
+      "type": "journals",
+      "id": "12346",
+      "attributes": {
+        "title": "Hubungan Tingkat Pengetahuan Ibu dengan Status Gizi Balita",
+        "authors": "Dewi Lestari",
+        "abstract": "Pengetahuan ibu berperan penting dalam pemenuhan gizi balita. Studi cross-sectional ini melibatkan 120 responden di Puskesmas Tembalang.",
+        "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12346",
+        "date": "2022-11-15"
+      },
+      "meta": {"rank": 2, "score": 0.69},
+      "links": {"self": "http://localhost:8000/api/v1/journals/journals/12346"}
     }
-  ],
-  "status": "full",
-  "summary": "Stunting dipengaruhi oleh pengetahuan ibu dan asupan gizi [1]. Studi lain menyebut peran posyandu [2].",
-  "summary_error": null,
-  "best_score": null,
-  "guidance": []
+  ]
 }
 ```
 
-`[1]` and `[2]` refer to `rank` 1 and 2. Only the top `SUMMARY_TOP_K = 5`
-results are sent to the LLM, so valid citation numbers are always `1..min(count, 5)`.
-Any `[n]` outside that range is stripped from the summary before it is returned.
+`[1]` and `[2]` refer to `meta.rank` 1 and 2. Only the top `SUMMARY_TOP_K = 5`
+results are sent to the LLM, so valid citation numbers are always
+`1..min(total, 5)`. Any `[n]` outside that range is stripped from the summary
+before it is returned.
 
 ### Example: `list_only` (LLM failed)
 
 ```json
 {
-  "query": "stunting",
-  "threshold": 0.60,
-  "count": 2,
-  "results": [
-    {
-      "rank": 1,
-      "score": 0.82,
-      "title": "Analisis Faktor Risiko Stunting pada Balita di Kabupaten Semarang",
-      "authors": "Rina Kusuma, Bambang Setiawan",
-      "abstract": "Stunting masih menjadi masalah gizi utama di Indonesia. Penelitian ini menganalisis faktor risiko kejadian stunting pada balita usia 24-59 bulan.",
-      "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12345",
-      "date": "2023-06-01"
-    },
-    {
-      "rank": 2,
-      "score": 0.69,
-      "title": "Hubungan Tingkat Pengetahuan Ibu dengan Status Gizi Balita",
-      "authors": "Dewi Lestari",
-      "abstract": "Pengetahuan ibu berperan penting dalam pemenuhan gizi balita. Studi cross-sectional ini melibatkan 120 responden di Puskesmas Tembalang.",
-      "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12346",
-      "date": "2022-11-15"
-    }
-  ],
-  "status": "list_only",
-  "summary": null,
-  "summary_error": "Kuota atau batas permintaan LLM tercapai. Coba lagi sebentar lagi.",
-  "best_score": null,
-  "guidance": []
+  "jsonapi": {"version": "1.1"},
+  "links": {
+    "self": "http://localhost:8000/api/v1/journals?filter[q]=stunting&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "first": "http://localhost:8000/api/v1/journals?filter[q]=stunting&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "last": "http://localhost:8000/api/v1/journals?filter[q]=stunting&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "prev": null,
+    "next": null
+  },
+  "meta": {
+    "query": "stunting",
+    "threshold": 0.6,
+    "status": "list_only",
+    "summary": null,
+    "summary_error": "Kuota atau batas permintaan LLM tercapai. Coba lagi sebentar lagi.",
+    "best_score": null,
+    "guidance": [],
+    "page": {"size": 10, "number": 1, "total": 2}
+  },
+  "data": [
+    {"type": "journals", "id": "12345", "attributes": {"title": "Analisis Faktor Risiko Stunting pada Balita di Kabupaten Semarang", "authors": "Rina Kusuma, Bambang Setiawan", "abstract": "Stunting masih menjadi masalah gizi utama di Indonesia. Penelitian ini menganalisis faktor risiko kejadian stunting pada balita usia 24-59 bulan.", "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12345", "date": "2023-06-01"}, "meta": {"rank": 1, "score": 0.82}, "links": {"self": "http://localhost:8000/api/v1/journals/journals/12345"}},
+    {"type": "journals", "id": "12346", "attributes": {"title": "Hubungan Tingkat Pengetahuan Ibu dengan Status Gizi Balita", "authors": "Dewi Lestari", "abstract": "Pengetahuan ibu berperan penting dalam pemenuhan gizi balita. Studi cross-sectional ini melibatkan 120 responden di Puskesmas Tembalang.", "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12346", "date": "2022-11-15"}, "meta": {"rank": 2, "score": 0.69}, "links": {"self": "http://localhost:8000/api/v1/journals/journals/12346"}}
+  ]
 }
 ```
 
-Possible `summary_error` values (user-facing, Indonesian):
+Possible `meta.summary_error` values (user-facing, Indonesian):
 
 | Message | Cause |
 |---|---|
@@ -214,24 +254,34 @@ There is no automatic retry. The client decides whether to retry.
 
 ```json
 {
-  "query": "stunting",
-  "threshold": 0.60,
-  "count": 0,
-  "results": [],
-  "status": "no_results",
-  "summary": null,
-  "summary_error": null,
-  "best_score": 0.4716,
-  "guidance": [
-    "Tidak ada jurnal yang mencapai ambang kemiripan 0.60.",
-    "Kemiripan tertinggi yang ditemukan: 0.47.",
-    "Coba kata kunci yang lebih spesifik.",
-    "Perluas topik pencarian."
-  ]
+  "jsonapi": {"version": "1.1"},
+  "links": {
+    "self": "http://localhost:8000/api/v1/journals?filter[q]=stunting&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "first": "http://localhost:8000/api/v1/journals?filter[q]=stunting&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "last": "http://localhost:8000/api/v1/journals?filter[q]=stunting&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "prev": null,
+    "next": null
+  },
+  "meta": {
+    "query": "stunting",
+    "threshold": 0.6,
+    "status": "no_results",
+    "summary": null,
+    "summary_error": null,
+    "best_score": 0.4716,
+    "guidance": [
+      "Tidak ada jurnal yang mencapai ambang kemiripan 0.60.",
+      "Kemiripan tertinggi yang ditemukan: 0.47.",
+      "Coba kata kunci yang lebih spesifik.",
+      "Perluas topik pencarian."
+    ],
+    "page": {"size": 10, "number": 1, "total": 0}
+  },
+  "data": []
 }
 ```
 
-`best_score` lets a UI explain the miss without a second request. The
+`meta.best_score` lets a UI explain the miss without a second request. The
 guidance is diagnostic: it reports why the list is empty and how far the best
 candidate was. It deliberately does not tell the user to lower the threshold,
 because the threshold is the relevance guarantee — an empty answer is correct
@@ -241,70 +291,73 @@ when the corpus has nothing relevant.
 
 ```json
 {
-  "query": "stunting",
-  "threshold": 0.60,
-  "count": 0,
-  "results": [],
-  "status": "no_results",
-  "summary": null,
-  "summary_error": null,
-  "best_score": null,
-  "guidance": [
-    "Belum ada dokumen terindeks di basis data."
-  ]
+  "jsonapi": {"version": "1.1"},
+  "links": {
+    "self": "http://localhost:8000/api/v1/journals?filter[q]=stunting&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "first": "http://localhost:8000/api/v1/journals?filter[q]=stunting&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "last": "http://localhost:8000/api/v1/journals?filter[q]=stunting&filter[threshold]=0.6&page[size]=10&page[number]=1",
+    "prev": null,
+    "next": null
+  },
+  "meta": {
+    "query": "stunting",
+    "threshold": 0.6,
+    "status": "no_results",
+    "summary": null,
+    "summary_error": null,
+    "best_score": null,
+    "guidance": [
+      "Belum ada dokumen terindeks di basis data."
+    ],
+    "page": {"size": 10, "number": 1, "total": 0}
+  },
+  "data": []
 }
 ```
 
-### Error responses
+### Errors
 
-`422 Unprocessable Content` — validation failure, returned before any embedding,
-search, or LLM call.
-
-Whitespace-only query:
+Errors use the JSON:API error document, also with
+`Content-Type: application/vnd.api+json`. `data` and `errors` never coexist.
 
 ```json
 {
-  "detail": [
+  "jsonapi": {"version": "1.1"},
+  "errors": [
     {
-      "type": "string_too_short",
-      "loc": ["body", "query"],
-      "msg": "String should have at least 1 character",
-      "input": "   ",
-      "ctx": {"min_length": 1}
+      "status": "422",
+      "code": "invalid_query_parameter",
+      "title": "Unprocessable Entity",
+      "detail": "String should have at least 1 character",
+      "source": {"pointer": "/filter/q"},
+      "meta": {"request_id": "..."}
     }
   ]
 }
 ```
 
-Threshold out of bounds:
+| Status | `code` | Cause |
+|---|---|---|
+| `415` | `unsupported_media_type` | Request `Content-Type` is `application/vnd.api+json` but carries a parameter other than `ext` or `profile` |
+| `406` | `not_acceptable` | No usable media type in `Accept` (`application/vnd.api+json`, `application/json`, `*/*` are all usable) |
+| `422` | `invalid_query_parameter` | A query parameter failed validation (missing/blank `filter[q]`, threshold or page out of bounds) |
+| `500` | `missing_identity` | A matching row had neither an `oai_identifier` nor a `url` to form an id |
 
-```json
-{
-  "detail": [
-    {
-      "type": "less_than_equal",
-      "loc": ["body", "threshold"],
-      "msg": "Input should be less than or equal to 0.9",
-      "input": 0.95,
-      "ctx": {"le": 0.9}
-    }
-  ]
-}
-```
+`422` is returned before any embedding, search, or LLM call. `missing_identity`
+is the only 500 raised by the route; other infrastructure faults (the ChromaDB
+collection disappearing after startup) also return `500`. Missing metadata and
+every LLM failure are handled and do **not** produce a 500.
 
-A missing `query` field produces `"type": "missing"` with the same envelope.
-
-`500 Internal Server Error` — only for infrastructure faults: the ChromaDB
-collection disappearing or the store becoming unreadable after startup. Missing
-paper metadata and every LLM failure are handled and do **not** produce a 500.
+`application/json`, `*/*` and an absent `Accept` are all accepted (`200`).
 
 ### Behaviour notes
 
 - **Candidate pool.** The service always asks Chroma for `N_RESULTS = 100`
-  nearest neighbours, then filters in Python by `score >= threshold`. There is no
-  pagination and no way to request more than the top 100.
+  nearest neighbours, then filters in Python by `score >= threshold`.
+  Pagination walks only that filtered set, so `meta.page.total` and `links.last`
+  never exceed the top 100.
 - **Ordering.** Chroma returns ascending distance; the service preserves that
-  order, so `results` are descending by `score`. Ties keep Chroma's order.
+  order, so `data` is descending by `meta.score`. Ties keep Chroma's order.
 - **LLM input.** Query text plus title and abstract of the top 5 results. The
   prompt instructs the model to answer only from those sources and to cite each
   claim as `[n]`.
@@ -406,17 +459,28 @@ that marker without taking a healthy search API out of readiness. A later
 successful sync clears the marker.
 
 `llm_configured: false` does not fail readiness: searches work, summaries never
-appear. Use `/search` to prove the LLM actually responds.
+appear. Use `GET /api/v1/journals` to prove the LLM actually responds.
 
 ---
 
 ## Errors
 
-An unexpected server error returns `500` with a JSON body that carries the
-request id, so a user can quote one string that matches the logs:
+An unexpected server error returns `500` with the JSON:API error envelope,
+carrying the request id, so a user can quote one string that matches the logs:
 
 ```json
-{ "detail": "Terjadi kesalahan internal. Coba lagi.", "request_id": "9f2c…" }
+{
+  "jsonapi": {"version": "1.1"},
+  "errors": [
+    {
+      "status": "500",
+      "code": "internal_error",
+      "title": "Internal Server Error",
+      "detail": "Terjadi kesalahan internal. Coba lagi.",
+      "meta": {"request_id": "9f2c…"}
+    }
+  ]
+}
 ```
 
 The same value is in the `X-Request-ID` response header.
@@ -444,11 +508,12 @@ frontend may run on any port. Before publishing the service, set
 | Limit | Value | Source |
 |---|---|---|
 | Candidates fetched per query | 100 | `SEARCH_N_RESULTS` |
-| Results returned | up to 100 | no pagination |
+| `meta.page.total` cap | 100 | `SEARCH_N_RESULTS` |
+| `page[size]` range | 1 - 100, default 10 | `JournalParams` |
 | Results sent to the LLM | 5 | `SUMMARY_TOP_K` |
 | LLM wait before fallback | 15 s | `LLM_TIMEOUT_SECONDS` |
-| `query` minimum length | 1 character after trim | `SearchRequest` |
-| `threshold` range | 0.1 - 0.9, default 0.60 | `THRESHOLD_MIN/MAX/DEFAULT` |
+| `filter[q]` minimum length | 1 character after trim | `JournalParams` |
+| `filter[threshold]` range | 0.1 - 0.9, default 0.60 | `THRESHOLD_MIN/MAX/DEFAULT` |
 | Cold start (first boot) | minutes | embedding-model download |
 | Warm start | seconds | model + DB load |
 | Typical search latency | dominated by the LLM; retrieval is tens of ms | — |
@@ -461,6 +526,12 @@ Useful for frontend clients written against an earlier build.
 
 | Change | Before | After |
 |---|---|---|
+| Search endpoint | a `POST` search with a JSON body | `GET /api/v1/journals` with `filter[q]` / `filter[threshold]` / `page[size]` / `page[number]` |
+| Search response | flat `{query, threshold, count, results, status, summary, …}` | JSON:API 1.1 document `{jsonapi, links, meta, data}` |
+| Search response media type | `application/json` | `application/vnd.api+json` |
+| Search errors | FastAPI `{"detail": [...]}` | JSON:API `{"jsonapi", "errors": [...]}`; `415`/`406` for media types |
+| Pagination | none | `page[size]` (1-100, default 10), `page[number]`, `links` |
+| Result keys | flat `rank`, `score`, `title`, … | `type`/`id`/`attributes`/`meta`/`links`; rank and score under `meta` |
 | Score semantics | `skor` = distance, lower = better | `skor` = similarity, higher = better |
 | AI summary | none | optional, `status` reflects whether it was produced |
 | Summary prompt | terse; no length or structure limit | capped at 3 paragraphs / 180 words, forbids invented facts and repeated titles |

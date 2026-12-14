@@ -176,17 +176,27 @@ or use the Docker path above.
 
 ## How the two halves meet
 
-`POST /search` is the only endpoint the UI uses. The frontend still sends
-`max_threshold` (its slider values are `0.4` / `0.5` / `0.6`); the backend has no
-such field and ignores it, falling back to `THRESHOLD_DEFAULT`, so the slider has
-no effect until the frontend is updated. Send `threshold` instead, a **minimum
-similarity** where higher is stricter. The response echoes `threshold` and carries
-`summary`, `summary_error`, `best_score` and `guidance`, plus per-result
-`rank, score, title, authors, abstract, url, date`.
+`GET /api/v1/journals` is the only search endpoint. It is a JSON:API 1.1
+collection: the query travels in `filter[q]`, the threshold in
+`filter[threshold]`, and paging in `page[size]` / `page[number]`. The response
+media type is `application/vnd.api+json` and carries `meta` (query, threshold,
+status, summary, summary_error, best_score, guidance, page) and `data` (one
+`journals` resource per match with `attributes` and `meta.rank` / `meta.score`).
 
-An empty result is a valid answer: when nothing clears the threshold the API
-returns `status: "no_results"` plus the best score it found, and the UI shows
-guidance instead of a list.
+The frontend is not yet updated: it still posts to the old `/search` and sends
+`max_threshold` (its slider values are `0.4` / `0.5` / `0.6`). Drive the API
+directly with a request such as:
+
+```bash
+curl -G http://localhost:8000/api/v1/journals \
+  --data-urlencode "filter[q]=analisis kualitas air sungai" \
+  --data-urlencode "filter[threshold]=0.60"
+```
+
+`filter[threshold]` is a **minimum similarity** where higher is stricter. An
+empty result is a valid answer: when nothing clears the threshold the document
+returns `meta.status: "no_results"` plus the best score it found, and the UI
+shows guidance instead of a list.
 
 ## Documentation
 

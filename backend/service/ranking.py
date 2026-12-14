@@ -56,7 +56,7 @@ def rank_results(
     """Filter by similarity and build the ranked result list.
 
     Shared with `index.query_demo()`, so `--query` reports exactly what
-    POST /search would return.
+    GET /api/v1/journals would return.
     """
     results: list[SearchResult] = []
     for metadata, distance in zip(metadatas, distances):

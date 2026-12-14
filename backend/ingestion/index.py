@@ -1253,7 +1253,7 @@ def query_demo(
     model=None,
     collection=None,
 ) -> list[dict]:
-    """Sanity-check the index with the same ranking code as POST /search."""
+    """Sanity-check the index with the same ranking code as GET /api/v1/journals."""
     s = settings.get()
     db_path = db_path if db_path is not None else s.db_path
     min_similarity = min_similarity if min_similarity is not None else s.threshold_default

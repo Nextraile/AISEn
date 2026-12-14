@@ -20,27 +20,27 @@ sequenceDiagram
     participant D as ChromaDB
     participant G as Gemini
 
-    C->>A: POST /search {query, threshold}
+    C->>A: GET /api/v1/journals?filter[q]=…&filter[threshold]=…
     A->>E: encode(query)
     E-->>A: 384-dim vector
     A->>D: query(vector, n_results=100)
     D-->>A: metadatas + cosine distances
     A->>A: similarity = 1 - distance, keep >= threshold
     alt nothing passes the threshold
-        A-->>C: status=no_results + guidance
+        A-->>C: meta.status=no_results + guidance
     else at least one paper
         A->>G: prompt(query, top 5 papers)
         alt summary ok
             G-->>A: text with [n] citations
-            A-->>C: status=full
+            A-->>C: meta.status=full
         else error or 15 s timeout
-            A-->>C: status=list_only + summary_error
+            A-->>C: meta.status=list_only + summary_error
         end
     end
 ```
 
 The service never fails a search because the LLM failed: the worst case is
-`status=list_only`, which still returns the ranked papers.
+`meta.status=list_only`, which still returns the ranked papers.
 
 ## Quick start (local)
 
@@ -73,9 +73,9 @@ curl http://localhost:8000/health
 # {"status":"ok","documents":1000,"llm_configured":true,"metric":"cosine"}
 # documents = however many records your harvest produced
 
-curl -X POST http://localhost:8000/search \
-  -H "Content-Type: application/json" \
-  -d '{"query": "faktor risiko stunting balita", "threshold": 0.60}'
+curl -G http://localhost:8000/api/v1/journals \
+  --data-urlencode "filter[q]=faktor risiko stunting balita" \
+  --data-urlencode "filter[threshold]=0.60"
 ```
 
 Interactive docs are served at `http://localhost:8000/docs`; the machine-readable
@@ -150,7 +150,7 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
 `--profile tools` is needed because the service is hidden by default, so a plain
 `docker compose -f docker/docker-compose.yml --env-file .env up` still starts only the API. This
 is the Docker-only path: no `pip install`, and `--query` uses the same
-`rank_results()` as `POST /search`, so its scores match the API exactly.
+`rank_results()` as `GET /api/v1/journals`, so its scores match the API exactly.
 
 
 For the one-time migration from an older positional-ID collection, run a full
@@ -281,7 +281,7 @@ need. `.env.example` is the full inventory with the reasoning for each value.
 | Variable | Default | Meaning |
 |---|---|---|
 | `GEMINI_API_KEY` | — | Google Gemini API key. Without it summaries are disabled |
-| `GEMINI_MODEL` | — | Model name, e.g. `gemini-2.5-flash`. A wrong name does not break startup — `/search` returns `list_only` pointing at this variable |
+| `GEMINI_MODEL` | — | Model name, e.g. `gemini-2.5-flash`. A wrong name does not break startup — `GET /api/v1/journals` returns `list_only` pointing at this variable |
 | `EMBEDDING_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | Must match the model the collection was built with. A mismatch is logged at startup |
 | `EMBED_DEVICE` | `auto` | `auto`, `cpu` or `cuda`. `auto` uses CUDA when torch can see a GPU; `cuda` fails at load time on a CPU-only build instead of falling back. Host runs only — the Compose files pin it for Docker |
 | `CUDA_TAG` | `cpu` | Torch wheel for the `tools` image: `cpu` or `cu126` for GPU ingestion. Read by Docker Compose, ignored by host runs. Changing it needs `build tools` |
@@ -394,7 +394,7 @@ built without the overlay encodes on the CPU, because `tools` still says `cpu`.
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /search` | Semantic search over the indexed papers, with optional AI summary |
+| `GET /api/v1/journals` | JSON:API semantic search over the indexed papers, with optional AI summary |
 | `GET /health` | Liveness only: process is up, version and uptime. No database work |
 | `GET /ready` | Readiness: collection open, non-empty, cosine, model matched; `503` with `problems` otherwise |
 
@@ -649,8 +649,9 @@ common/
   device.py                resolves EMBED_DEVICE into the concrete torch device
   log.py                   text/json/file logging shared by the API and the ingester
 service/
-  app.py                   the service: lifespan, schemas, /search, /health, /ready, Gemini
+  app.py                   the service: lifespan, schemas, /api/v1/journals, /health, /ready
   ranking.py               rank_results and the similarity filter shared by callers
+  summaries.py             Gemini summary, citations, no-results guidance
   watch.py                 /ready poller that logs state changes and optionally alerts
 ingestion/
   harvest.py               OAI-PMH harvesting and resumable record checkpoints

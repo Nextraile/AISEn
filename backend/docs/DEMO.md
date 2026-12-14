@@ -38,12 +38,13 @@ when something does not cooperate. Written for the prototype as it exists today.
   and confirm the nginx proxy reaches the API:
   ```bash
   cd ../frontend && docker compose up -d --build --wait   # http://localhost:3000
-  curl -X POST http://localhost:3000/api/search \
-    -H "Content-Type: application/json" \
-    -d '{"query":"analisis kualitas air sungai"}'
+  curl -G http://localhost:8000/api/v1/journals \
+    --data-urlencode "filter[q]=analisis kualitas air sungai"
   ```
   The UI needs no CORS setup: the browser calls `/api` on its own origin and
   nginx proxies it to `aisen-api:8000` on the shared `aisen_default` network.
+  (The frontend bundle still posts to the old `/search`; drive the API directly
+  with the curl above until the frontend is updated.)
 - [ ] Sanity-check the relevance gate (there is no separate calibration script):
   ```bash
   python -m ingestion.ingest --query "analisis kualitas air sungai"
@@ -90,9 +91,8 @@ when something does not cooperate. Written for the prototype as it exists today.
 - [ ] Warm up with one request before anyone is watching (first request loads
   nothing new, but it shakes out any environment surprise):
   ```bash
-  curl -X POST http://localhost:8000/search \
-    -H "Content-Type: application/json" \
-    -d '{"query":"analisis kualitas air sungai"}'
+  curl -G http://localhost:8000/api/v1/journals \
+    --data-urlencode "filter[q]=analisis kualitas air sungai"
   ```
 - [ ] Keep a terminal with the expected curls ready; do not type JSON live.
 
@@ -100,9 +100,9 @@ when something does not cooperate. Written for the prototype as it exists today.
 
 | Purpose | Query | Expected |
 |---|---|---|
-| Main demo (Indonesian) | `analisis kualitas air sungai` | `full`, ~13 papers, summary with `[1]` citations |
-| Cross-language (English) | `coral reef ecosystem` | `full`, ~5 papers — shows the model is multilingual |
-| Deliberate `no_results` | `faktor risiko stunting` with `"threshold": 0.85` | `no_results`, `best_score` ~0.47, `guidance` states the threshold and best score without telling you to lower it |
+| Main demo (Indonesian) | `filter[q]=analisis kualitas air sungai` | `full`, ~13 papers, summary with `[1]` citations |
+| Cross-language (English) | `filter[q]=coral reef ecosystem` | `full`, ~5 papers — shows the model is multilingual |
+| Deliberate `no_results` | `filter[q]=faktor risiko stunting` with `filter[threshold]=0.85` | `no_results`, `best_score` ~0.47, `guidance` states the threshold and best score without telling you to lower it |
 
 All three were verified against the 47,993-record corpus. Avoid long, very
 specific English phrases such as `machine learning for sentiment analysis`:
