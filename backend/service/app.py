@@ -15,6 +15,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 import chromadb
 from fastapi import FastAPI, Request
@@ -679,7 +680,7 @@ async def journals(request: Request):
                         "date": result.date,
                     },
                     "meta": {"rank": result.rank, "score": result.score},
-                    "links": {"self": f"{base}/journals/{resource_id}"},
+                    "links": {"self": f"{base}/{quote(resource_id, safe='')}"},
                 }
             )
     except ValueError:

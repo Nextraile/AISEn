@@ -179,11 +179,11 @@ summary did not.
         "title": "Analisis Faktor Risiko Stunting pada Balita di Kabupaten Semarang",
         "authors": "Rina Kusuma, Bambang Setiawan",
         "abstract": "Stunting masih menjadi masalah gizi utama di Indonesia. Penelitian ini menganalisis faktor risiko kejadian stunting pada balita usia 24-59 bulan.",
-        "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12345",
+        "url": "https://eprints2.undip.ac.id/id/eprint/12345/",
         "date": "2023-06-01"
       },
       "meta": {"rank": 1, "score": 0.82},
-      "links": {"self": "http://localhost:8000/api/v1/journals/journals/12345"}
+      "links": {"self": "http://localhost:8000/api/v1/journals/12345"}
     },
     {
       "type": "journals",
@@ -192,11 +192,11 @@ summary did not.
         "title": "Hubungan Tingkat Pengetahuan Ibu dengan Status Gizi Balita",
         "authors": "Dewi Lestari",
         "abstract": "Pengetahuan ibu berperan penting dalam pemenuhan gizi balita. Studi cross-sectional ini melibatkan 120 responden di Puskesmas Tembalang.",
-        "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12346",
+        "url": "https://eprints2.undip.ac.id/id/eprint/12346/",
         "date": "2022-11-15"
       },
       "meta": {"rank": 2, "score": 0.69},
-      "links": {"self": "http://localhost:8000/api/v1/journals/journals/12346"}
+      "links": {"self": "http://localhost:8000/api/v1/journals/12346"}
     }
   ]
 }
@@ -230,8 +230,8 @@ before it is returned.
     "page": {"size": 10, "number": 1, "total": 2}
   },
   "data": [
-    {"type": "journals", "id": "12345", "attributes": {"title": "Analisis Faktor Risiko Stunting pada Balita di Kabupaten Semarang", "authors": "Rina Kusuma, Bambang Setiawan", "abstract": "Stunting masih menjadi masalah gizi utama di Indonesia. Penelitian ini menganalisis faktor risiko kejadian stunting pada balita usia 24-59 bulan.", "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12345", "date": "2023-06-01"}, "meta": {"rank": 1, "score": 0.82}, "links": {"self": "http://localhost:8000/api/v1/journals/journals/12345"}},
-    {"type": "journals", "id": "12346", "attributes": {"title": "Hubungan Tingkat Pengetahuan Ibu dengan Status Gizi Balita", "authors": "Dewi Lestari", "abstract": "Pengetahuan ibu berperan penting dalam pemenuhan gizi balita. Studi cross-sectional ini melibatkan 120 responden di Puskesmas Tembalang.", "url": "https://ejournal.undip.ac.id/index.php/gizi/article/view/12346", "date": "2022-11-15"}, "meta": {"rank": 2, "score": 0.69}, "links": {"self": "http://localhost:8000/api/v1/journals/journals/12346"}}
+    {"type": "journals", "id": "12345", "attributes": {"title": "Analisis Faktor Risiko Stunting pada Balita di Kabupaten Semarang", "authors": "Rina Kusuma, Bambang Setiawan", "abstract": "Stunting masih menjadi masalah gizi utama di Indonesia. Penelitian ini menganalisis faktor risiko kejadian stunting pada balita usia 24-59 bulan.", "url": "https://eprints2.undip.ac.id/id/eprint/12345/", "date": "2023-06-01"}, "meta": {"rank": 1, "score": 0.82}, "links": {"self": "http://localhost:8000/api/v1/journals/12345"}},
+    {"type": "journals", "id": "12346", "attributes": {"title": "Hubungan Tingkat Pengetahuan Ibu dengan Status Gizi Balita", "authors": "Dewi Lestari", "abstract": "Pengetahuan ibu berperan penting dalam pemenuhan gizi balita. Studi cross-sectional ini melibatkan 120 responden di Puskesmas Tembalang.", "url": "https://eprints2.undip.ac.id/id/eprint/12346/", "date": "2022-11-15"}, "meta": {"rank": 2, "score": 0.69}, "links": {"self": "http://localhost:8000/api/v1/journals/12346"}}
   ]
 }
 ```

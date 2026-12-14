@@ -1,6 +1,7 @@
 import json
 import time
 from pathlib import Path
+from urllib.parse import unquote
 
 import numpy as np
 import pytest
@@ -984,3 +985,59 @@ def test_journals_data_and_errors_never_coexist():
     for response in responses:
         body = response.json()
         assert not ("data" in body and "errors" in body), response.status_code
+
+
+def _resource_segment(self_link):
+    """The single path segment after the collection prefix of a self link."""
+    marker = "/api/v1/journals/"
+    assert marker in self_link, self_link
+    return self_link.split(marker, 1)[1]
+
+
+def test_journals_links_have_the_right_shape():
+    metadatas = [
+        {"title": f"Judul {i}", "oai_identifier": f"oai:eprints2.undip.ac.id:{i}"}
+        for i in range(5)
+    ]
+    client = make_client([0.01 * i for i in range(5)], metadatas=metadatas)
+    params = {"filter[q]": "x", "page[size]": 2}
+
+    first = client.get("/api/v1/journals", params=params).json()
+    last = client.get(
+        "/api/v1/journals", params={**params, "page[number]": 3}
+    ).json()
+
+    links = first["links"]
+    # The collection self link addresses the route, never the resource route.
+    assert "/api/v1/journals/journals/" not in links["self"]
+    assert links["self"].endswith("/api/v1/journals") or (
+        "/api/v1/journals?" in links["self"]
+    )
+    assert "filter[q]" in links["self"]
+    for key in ("first", "last", "prev", "next"):
+        assert key in links
+    assert links["prev"] is None
+    assert links["next"] is not None
+    assert last["links"]["next"] is None
+    assert last["links"]["prev"] is not None
+
+    for page in (first, last):
+        for resource in page["data"]:
+            self_link = resource["links"]["self"]
+            assert "journals/journals" not in self_link
+            segment = _resource_segment(self_link)
+            # The id is percent-encoded, so a URL id never splits the path.
+            assert "/" not in segment
+            assert unquote(segment) == resource["id"]
+
+    # A URL identity (the identity chain's last resort) stays raw in `id` but is
+    # percent-encoded in the self link, so the resource stays addressable.
+    url_metadata = [{"title": "Url", "url": "http://x/0.pdf"}]
+    url_body = make_client([0.1], metadatas=url_metadata).get(
+        "/api/v1/journals", params={"filter[q]": "x"}
+    ).json()
+    url_resource = url_body["data"][0]
+    url_segment = _resource_segment(url_resource["links"]["self"])
+    assert url_resource["id"] == "http://x/0.pdf"
+    assert "/" not in url_segment
+    assert unquote(url_segment) == "http://x/0.pdf"
