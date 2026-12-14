@@ -1030,14 +1030,51 @@ def test_journals_links_have_the_right_shape():
             assert "/" not in segment
             assert unquote(segment) == resource["id"]
 
-    # A URL identity (the identity chain's last resort) stays raw in `id` but is
-    # percent-encoded in the self link, so the resource stays addressable.
+    # A URL identity (the identity chain's last resort) is the url's last path
+    # segment with its extension stripped, so it stays raw in `id` and is
+    # percent-encoded in the self link, keeping the resource addressable.
     url_metadata = [{"title": "Url", "url": "http://x/0.pdf"}]
     url_body = make_client([0.1], metadatas=url_metadata).get(
         "/api/v1/journals", params={"filter[q]": "x"}
     ).json()
     url_resource = url_body["data"][0]
     url_segment = _resource_segment(url_resource["links"]["self"])
-    assert url_resource["id"] == "http://x/0.pdf"
+    assert url_resource["id"] == "0"
     assert "/" not in url_segment
-    assert unquote(url_segment) == "http://x/0.pdf"
+    assert unquote(url_segment) == "0"
+
+
+def test_journals_url_identity_uses_last_segment():
+    metadatas = [
+        {"title": "Trailing", "url": "https://eprints2.undip.ac.id/id/eprint/12345/"},
+        {"title": "Pdf", "url": "http://what.ever.it.is/file.pdf"},
+        {"title": "Deep", "url": "https://example.org/a/b/c"},
+    ]
+    body = make_client([0.1, 0.2, 0.3], metadatas=metadatas).get(
+        "/api/v1/journals", params={"filter[q]": "x"}
+    ).json()
+    assert [resource["id"] for resource in body["data"]] == ["12345", "file", "c"]
+
+
+def test_journals_url_identity_without_path_is_a_500():
+    r = make_client([0.1], metadatas=[{"title": "Bare", "url": "https://example.org"}]).get(
+        "/api/v1/journals", params={"filter[q]": "x"}
+    )
+    assert r.status_code == 500
+    assert r.headers["content-type"] == "application/vnd.api+json"
+    body = r.json()
+    assert body["errors"][0]["code"] == "missing_identity"
+    assert "data" not in body
+
+
+def test_journals_url_identity_distinct_last_segments_are_distinct_ids():
+    metadatas = [
+        {"title": "One", "url": "https://example.org/a/first"},
+        {"title": "Two", "url": "https://example.org/a/second"},
+    ]
+    body = make_client([0.1, 0.2], metadatas=metadatas).get(
+        "/api/v1/journals", params={"filter[q]": "x"}
+    ).json()
+    ids = [resource["id"] for resource in body["data"]]
+    assert ids == ["first", "second"]
+    assert len(set(ids)) == 2

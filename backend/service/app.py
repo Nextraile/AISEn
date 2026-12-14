@@ -10,12 +10,13 @@ Conventions in this file:
 
 import json
 import os
+import posixpath
 import re
 import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import chromadb
 from fastapi import FastAPI, Request
@@ -588,7 +589,9 @@ def _journal_id(metadata: dict) -> str:
         return oai
     url = metadata_text(metadata, "url")
     if url:
-        return url
+        segments = [segment for segment in urlparse(url).path.split("/") if segment]
+        if segments:
+            return posixpath.splitext(segments[-1])[0]
     raise ValueError("missing_identity")
 
 
