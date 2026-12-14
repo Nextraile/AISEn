@@ -21,6 +21,7 @@ from urllib.parse import quote, urlparse
 import chromadb
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -29,6 +30,7 @@ from common.config import SETTINGS
 from common.device import resolve_device
 from common.model_window import model_windows
 from common.bookkeeping import history_path, sync_failure_path
+from service import schemas
 from service.ranking import SearchResult, metadata_text, rank_results
 from service.summaries import (
     GUIDANCE, LLMError, SummaryError, build_prompt, log,
@@ -728,4 +730,94 @@ async def journals(request: Request):
         "data": data,
     }
     return JSONResponse(content=document, media_type=JSONAPI_MEDIA_TYPE)
+
+
+def _custom_openapi() -> dict:
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+    )
+    components = schema.setdefault("components", {}).setdefault("schemas", {})
+    for name, model in vars(schemas).items():
+        if not isinstance(model, type) or not hasattr(model, "model_fields"):
+            continue
+        if model.__module__ != schemas.__name__:
+            continue
+        model_schema = model.model_json_schema(
+            ref_template="#/components/schemas/{model}"
+        )
+        for def_name, def_schema in model_schema.pop("$defs", {}).items():
+            components.setdefault(def_name, def_schema)
+        components[name] = model_schema
+
+    journal_get = schema["paths"]["/api/v1/journals"]["get"]
+    bounds = {
+        "q": {"type": "string", "minLength": 1},
+        "threshold": {
+            "type": "number",
+            "minimum": THRESHOLD_MIN,
+            "maximum": THRESHOLD_MAX,
+        },
+        "size": {"type": "integer", "minimum": 1, "maximum": SETTINGS.n_results},
+        "number": {"type": "integer", "minimum": 1},
+    }
+    parameters = []
+    for field_name, field in JournalParams.model_fields.items():
+        param_schema = dict(bounds[field_name])
+        if not field.is_required():
+            param_schema["default"] = field.default
+        parameters.append(
+            {
+                "name": field.alias,
+                "in": "query",
+                "required": field.is_required(),
+                "description": field.description,
+                "schema": param_schema,
+            }
+        )
+    journal_get["parameters"] = parameters
+
+    vendor = "application/vnd.api+json"
+    journal_get["responses"]["200"]["content"] = {
+        vendor: {"schema": {"$ref": "#/components/schemas/JournalsDocument"}}
+    }
+    error_descriptions = {
+        "406": "not_acceptable",
+        "415": "unsupported_media_type",
+        "422": "invalid_query_parameter",
+        "500": "internal_error",
+    }
+    for status, code in error_descriptions.items():
+        journal_get["responses"][status] = {
+            "description": f"{code} error",
+            "content": {
+                vendor: {
+                    "schema": {"$ref": "#/components/schemas/JSONAPIErrorResponse"}
+                }
+            },
+        }
+
+    ready_get = schema["paths"]["/ready"]["get"]
+    ready_get["responses"]["200"]["content"] = {
+        "application/json": {"schema": {"$ref": "#/components/schemas/ReadyResponse"}}
+    }
+    ready_get["responses"].setdefault("503", {"description": "Service not ready"})
+    ready_get["responses"]["503"]["content"] = {
+        "application/json": {"schema": {"$ref": "#/components/schemas/ReadyResponse"}}
+    }
+
+    health_get = schema["paths"]["/health"]["get"]
+    health_get["responses"]["200"]["content"] = {
+        "application/json": {"schema": {"$ref": "#/components/schemas/HealthResponse"}}
+    }
+
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = _custom_openapi
 
