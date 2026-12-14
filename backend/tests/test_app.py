@@ -68,17 +68,17 @@ def _no_history(monkeypatch, tmp_path):
 
 # ---------- input validation ----------
 @pytest.mark.parametrize(
-    "body",
+    "params",
     [
-        {"query": ""},
-        {"query": "   "},
-        {"query": "kemiskinan", "threshold": app.THRESHOLD_MAX + 0.01},
-        {"query": "kemiskinan", "threshold": app.THRESHOLD_MIN - 0.01},
+        {"filter[q]": ""},
+        {"filter[q]": "   "},
+        {"filter[q]": "kemiskinan", "filter[threshold]": app.THRESHOLD_MAX + 0.01},
+        {"filter[q]": "kemiskinan", "filter[threshold]": app.THRESHOLD_MIN - 0.01},
         {},
     ],
 )
-def test_invalid_input_rejected(body):
-    assert make_client([0.1]).post("/search", json=body).status_code == 422
+def test_invalid_input_rejected(params):
+    assert make_client([0.1]).get("/api/v1/journals", params=params).status_code == 422
 
 
 # ---------- configuration through the environment ----------
@@ -90,6 +90,7 @@ def test_threshold_bounds_from_environment_are_used(monkeypatch):
     import importlib
 
     from common import config as settings
+    from service import summaries
 
     monkeypatch.setenv("THRESHOLD_MIN", "0.4")
     monkeypatch.setenv("THRESHOLD_MAX", "0.5")
@@ -97,16 +98,25 @@ def test_threshold_bounds_from_environment_are_used(monkeypatch):
     try:
         importlib.reload(settings)
         reloaded = importlib.reload(app)
+        # `_summarize` reads `SETTINGS.summary_top_k` from `service.summaries`,
+        # so that module must reload too or it keeps the stale object.
+        importlib.reload(summaries)
         reloaded.app.state.model = FakeModel()
         reloaded.app.state.collection = FakeCollection([0.1])
         reloaded.app.state.summarize = lambda q, r: "Ringkasan [1]"
         client = TestClient(reloaded.app)
         assert (
-            client.post("/search", json={"query": "x", "threshold": 0.45}).status_code
+            client.get(
+                "/api/v1/journals",
+                params={"filter[q]": "x", "filter[threshold]": 0.45},
+            ).status_code
             == 200
         )
         assert (
-            client.post("/search", json={"query": "x", "threshold": 0.7}).status_code
+            client.get(
+                "/api/v1/journals",
+                params={"filter[q]": "x", "filter[threshold]": 0.7},
+            ).status_code
             == 422
         )
     finally:
@@ -114,6 +124,7 @@ def test_threshold_bounds_from_environment_are_used(monkeypatch):
             monkeypatch.delenv(name, raising=False)
         importlib.reload(settings)
         importlib.reload(app)  # restore the module to its default state
+        importlib.reload(summaries)
 
 
 def test_n_results_from_environment_is_used(monkeypatch):
@@ -139,7 +150,9 @@ def test_n_results_from_environment_is_used(monkeypatch):
         reloaded.app.state.model = FakeModel()
         reloaded.app.state.collection = RecordingCollection([0.9])
         reloaded.app.state.summarize = lambda q, r: "Ringkasan [1]"
-        TestClient(reloaded.app).post("/search", json={"query": "x"})
+        TestClient(reloaded.app).get(
+            "/api/v1/journals", params={"filter[q]": "x"}
+        )
 
         assert reloaded.SETTINGS.n_results == 7
         assert seen["n_results"] == 7
@@ -161,69 +174,87 @@ def test_cors_list_follows_environment():
 def test_threshold_at_bounds_accepted():
     c = make_client([0.1])
     for t in (app.THRESHOLD_MIN, app.THRESHOLD_MAX):
-        assert c.post("/search", json={"query": "x", "threshold": t}).status_code == 200
+        assert (
+            c.get(
+                "/api/v1/journals",
+                params={"filter[q]": "x", "filter[threshold]": t},
+            ).status_code
+            == 200
+        )
 
 
 # ---------- threshold: higher means stricter ----------
 def test_higher_threshold_returns_fewer_results():
     c = make_client([0.1, 0.3, 0.5, 0.7])  # similarity 0.9, 0.7, 0.5, 0.3
-    loose = c.post("/search", json={"query": "x", "threshold": 0.3}).json()
-    strict = c.post("/search", json={"query": "x", "threshold": 0.7}).json()
-    assert loose["count"] == 4
-    assert strict["count"] == 2
-    assert [r["score"] for r in strict["results"]] == [0.9, 0.7]
+    loose = c.get(
+        "/api/v1/journals", params={"filter[q]": "x", "filter[threshold]": 0.3}
+    ).json()
+    strict = c.get(
+        "/api/v1/journals", params={"filter[q]": "x", "filter[threshold]": 0.7}
+    ).json()
+    assert loose["meta"]["page"]["total"] == 4
+    assert strict["meta"]["page"]["total"] == 2
+    assert [r["meta"]["score"] for r in strict["data"]] == [0.9, 0.7]
 
 
 def test_similarity_equal_to_threshold_still_passes():
     # distance 0.3 -> similarity 0.7; the float 1-0.3 must still pass at 0.7
-    r = make_client([0.3]).post("/search", json={"query": "x", "threshold": 0.7})
-    assert r.json()["count"] == 1
+    r = make_client([0.3]).get(
+        "/api/v1/journals", params={"filter[q]": "x", "filter[threshold]": 0.7}
+    )
+    assert r.json()["meta"]["page"]["total"] == 1
 
 
 # ---------- the three response paths ----------
 def test_no_result_includes_guidance():
-    r = make_client([0.9, 0.8]).post("/search", json={"query": "x", "threshold": 0.5})
+    r = make_client([0.9, 0.8]).get(
+        "/api/v1/journals", params={"filter[q]": "x", "filter[threshold]": 0.5}
+    )
     body = r.json()
     assert r.status_code == 200
-    assert body["status"] == "no_results"
-    assert body["count"] == 0 and body["results"] == []
-    assert body["guidance"] and body["summary"] is None
+    assert body["meta"]["status"] == "no_results"
+    assert body["meta"]["page"]["total"] == 0 and body["data"] == []
+    assert body["meta"]["guidance"] and body["meta"]["summary"] is None
 
 
 def test_default_threshold_filters_at_measured_boundary():
     # distance 0.35 -> similarity 0.65: passes the calibrated default (0.60).
-    body = make_client([0.35]).post("/search", json={"query": "x"}).json()
-    assert body["threshold"] == app.THRESHOLD_DEFAULT
-    assert body["count"] == 1
+    body = make_client([0.35]).get(
+        "/api/v1/journals", params={"filter[q]": "x"}
+    ).json()
+    assert body["meta"]["threshold"] == app.THRESHOLD_DEFAULT
+    assert body["meta"]["page"]["total"] == 1
 
 
 def test_default_threshold_rejects_score_below_it():
     # distance 0.45 -> similarity 0.55: below the 0.60 default, so the result is
     # empty. This is the measured boundary: off-topic noise tops out at 0.559.
-    body = make_client([0.45]).post("/search", json={"query": "x"}).json()
-    assert body["threshold"] == app.THRESHOLD_DEFAULT
-    assert body["status"] == "no_results"
+    body = make_client([0.45]).get(
+        "/api/v1/journals", params={"filter[q]": "x"}
+    ).json()
+    assert body["meta"]["threshold"] == app.THRESHOLD_DEFAULT
+    assert body["meta"]["status"] == "no_results"
 
 
 def test_no_results_report_best_score():
     # distance 0.9 -> similarity 0.099...; threshold 0.5 passes nothing.
-    body = (
-        make_client([0.9]).post("/search", json={"query": "x", "threshold": 0.5}).json()
-    )
-    assert body["best_score"] == 0.1
-    assert "ambang kemiripan 0.50" in body["guidance"][0]
-    assert "0.10" in body["guidance"][1]
+    body = make_client([0.9]).get(
+        "/api/v1/journals", params={"filter[q]": "x", "filter[threshold]": 0.5}
+    ).json()
+    assert body["meta"]["best_score"] == 0.1
+    assert "ambang kemiripan 0.50" in body["meta"]["guidance"][0]
+    assert "0.10" in body["meta"]["guidance"][1]
     # Relevance is not negotiable: never suggest lowering the threshold.
-    assert not any("turunkan threshold" in a.lower() for a in body["guidance"])
+    assert not any("turunkan threshold" in a.lower() for a in body["meta"]["guidance"])
 
 
 def test_cors_allows_frontend_from_other_origin():
     # The demo can be served from any port/host; the preflight must not block.
     r = make_client([0.1]).options(
-        "/search",
+        "/api/v1/journals",
         headers={
             "Origin": "http://localhost:3000",
-            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Method": "GET",
         },
     )
     assert r.status_code == 200
@@ -231,57 +262,55 @@ def test_cors_allows_frontend_from_other_origin():
 
 
 def test_empty_db_does_not_suggest_lowering_threshold():
-    body = make_client([]).post("/search", json={"query": "x"}).json()
-    assert body["status"] == "no_results"
-    assert body["best_score"] is None
-    assert "Belum ada dokumen" in body["guidance"][0]
+    body = make_client([]).get(
+        "/api/v1/journals", params={"filter[q]": "x"}
+    ).json()
+    assert body["meta"]["status"] == "no_results"
+    assert body["meta"]["best_score"] is None
+    assert "Belum ada dokumen" in body["meta"]["guidance"][0]
 
 
-def test_incomplete_metadata_does_not_error():
-    # Metadata `index._index_payload` can be missing key; response must stay 200.
-    body = (
-        make_client([0.1], metadatas=[{"title": "Hanya judul"}])
-        .post("/search", json={"query": "x"})
-        .json()
+def test_metadata_without_identity_is_a_500():
+    # A row with neither oai_identifier nor url is a server-side fault, not a skip.
+    r = make_client([0.1], metadatas=[{"title": "Hanya judul"}]).get(
+        "/api/v1/journals", params={"filter[q]": "x"}
     )
-    assert body["status"] != "no_results"
-    first = body["results"][0]
-    assert first["title"] == "Hanya judul"
-    assert first["authors"] == "" and first["url"] == "" and first["date"] == ""
+    assert r.status_code == 500
+    assert r.headers["content-type"] == "application/vnd.api+json"
+    body = r.json()
+    assert body["errors"][0]["code"] == "missing_identity"
+    assert "data" not in body
 
 
-def test_none_metadata_does_not_error():
+def test_none_metadata_is_a_500():
     # Chroma returns metadata=None for a document with no metadata at all.
-    body = (
-        make_client([0.1], metadatas=[None]).post("/search", json={"query": "x"}).json()
+    r = make_client([0.1], metadatas=[None]).get(
+        "/api/v1/journals", params={"filter[q]": "x"}
     )
-    assert body["status"] != "no_results"
-    assert body["results"][0] == {
-        "rank": 1,
-        "score": 0.9,
-        "title": "",
-        "authors": "",
-        "abstract": "",
-        "url": "",
-        "date": "",
-    }
+    assert r.status_code == 500
+    assert r.headers["content-type"] == "application/vnd.api+json"
+    body = r.json()
+    assert body["errors"][0]["code"] == "missing_identity"
+    assert "data" not in body
 
 
 def test_full_result_leaves_best_score_empty():
-    body = make_client([0.1]).post("/search", json={"query": "x"}).json()
-    assert body["best_score"] is None
+    body = make_client([0.1]).get(
+        "/api/v1/journals", params={"filter[q]": "x"}
+    ).json()
+    assert body["meta"]["best_score"] is None
 
 
 def test_full_result_with_summary():
-    r = make_client([0.1, 0.2, 0.9]).post(
-        "/search", json={"query": "x", "threshold": 0.5}
+    r = make_client([0.1, 0.2, 0.9]).get(
+        "/api/v1/journals", params={"filter[q]": "x", "filter[threshold]": 0.5}
     )
     body = r.json()
-    assert body["status"] == "full"
-    assert body["count"] == 2
-    assert body["summary"] == "Ringkasan [1]"
-    assert body["summary_error"] is None
-    assert [x["rank"] for x in body["results"]] == [1, 2]
+    assert body["meta"]["status"] == "full"
+    assert body["meta"]["page"]["total"] == 2
+    assert body["meta"]["summary"] == "Ringkasan [1]"
+    assert body["meta"]["summary_error"] is None
+    assert [x["meta"]["rank"] for x in body["data"]] == [1, 2]
 
 
 def test_llm_failure_falls_back_with_error_message():
@@ -290,13 +319,13 @@ def test_llm_failure_falls_back_with_error_message():
 
     body = (
         make_client([0.1, 0.2], summarize=broken)
-        .post("/search", json={"query": "x"})
+        .get("/api/v1/journals", params={"filter[q]": "x"})
         .json()
     )
-    assert body["status"] == "list_only"
-    assert body["summary"] is None
-    assert body["summary_error"] == "Kuota habis."
-    assert body["count"] == 2
+    assert body["meta"]["status"] == "list_only"
+    assert body["meta"]["summary"] is None
+    assert body["meta"]["summary_error"] == "Kuota habis."
+    assert body["meta"]["page"]["total"] == 2
 
 
 def test_unexpected_error_does_not_leak_details():
@@ -304,10 +333,12 @@ def test_unexpected_error_does_not_leak_details():
         raise ValueError("rahasia internal")
 
     body = (
-        make_client([0.1], summarize=boom).post("/search", json={"query": "x"}).json()
+        make_client([0.1], summarize=boom)
+        .get("/api/v1/journals", params={"filter[q]": "x"})
+        .json()
     )
-    assert body["status"] == "list_only"
-    assert "rahasia" not in body["summary_error"]
+    assert body["meta"]["status"] == "list_only"
+    assert "rahasia" not in body["meta"]["summary_error"]
 
 
 def test_llm_timeout(monkeypatch):
@@ -331,11 +362,11 @@ def test_llm_timeout(monkeypatch):
         reloaded.app.state.summarize = slow
         body = (
             TestClient(reloaded.app)
-            .post("/search", json={"query": "x"})
+            .get("/api/v1/journals", params={"filter[q]": "x"})
             .json()
         )
-        assert body["status"] == "list_only"
-        assert "tepat waktu" in body["summary_error"]
+        assert body["meta"]["status"] == "list_only"
+        assert "tepat waktu" in body["meta"]["summary_error"]
     finally:
         monkeypatch.delenv("LLM_TIMEOUT_SECONDS", raising=False)
         importlib.reload(settings)
@@ -349,8 +380,8 @@ def test_llm_receives_top_k_only():
         received["n"] = len(results)
         return "ok"
 
-    make_client([0.01 * i for i in range(20)], summarize=spy).post(
-        "/search", json={"query": "x", "threshold": 0.5}
+    make_client([0.01 * i for i in range(20)], summarize=spy).get(
+        "/api/v1/journals", params={"filter[q]": "x", "filter[threshold]": 0.5}
     )
     assert received["n"] == app.SETTINGS.summary_top_k
 
@@ -689,16 +720,18 @@ def test_request_id_is_echoed():
 
 def test_unhandled_error_returns_request_id():
     client = make_client([0.1], raise_server_exceptions=False)
-    app.app.state.collection = None  # makes /search raise AttributeErro
+    app.app.state.collection = None  # makes /api/v1/journals raise AttributeError
 
     response = client.get("/health")  # sanity: unrelated route still fine
     assert response.status_code == 200
 
-    response = client.post(
-        "/search", json={"query": "x"}, headers={"X-Request-ID": "boom1"}
+    response = client.get(
+        "/api/v1/journals",
+        params={"filter[q]": "x"},
+        headers={"X-Request-ID": "boom1"},
     )
     assert response.status_code == 500
-    assert response.json()["request_id"] == "boom1"
+    assert response.json()["errors"][0]["meta"]["request_id"] == "boom1"
 
 
 def test_startup_fails_clearly_when_collection_missing(tmp_path, monkeypatch):
@@ -808,3 +841,146 @@ def test_ready_reports_null_model_window_when_not_set(monkeypatch):
     assert body["max_seq_length"] is None
     assert body["max_position_embeddings"] is None
     assert body["problems"] == []
+
+
+# ---------- JSON:API contract ----------
+def test_journals_success_media_type():
+    client = make_client([0.1], raise_server_exceptions=False)
+    ok = client.get("/api/v1/journals", params={"filter[q]": "x"})
+    assert ok.status_code == 200
+    assert ok.headers["content-type"].startswith("application/vnd.api+json")
+
+    bad = client.get("/api/v1/journals", params={"filter[q]": ""})
+    assert bad.status_code == 422
+    assert bad.headers["content-type"].startswith("application/vnd.api+json")
+
+
+def test_journals_page_size_default_and_cap():
+    client = make_client(
+        [0.01 * i for i in range(5)], raise_server_exceptions=False
+    )
+    cap = app.SETTINGS.n_results
+
+    zero = client.get(
+        "/api/v1/journals", params={"filter[q]": "x", "page[size]": 0}
+    )
+    assert zero.status_code == 422
+
+    over = client.get(
+        "/api/v1/journals", params={"filter[q]": "x", "page[size]": cap + 1}
+    )
+    assert over.status_code == 422
+
+    one = client.get(
+        "/api/v1/journals", params={"filter[q]": "x", "page[size]": 1}
+    )
+    assert one.status_code == 200
+
+    default = client.get("/api/v1/journals", params={"filter[q]": "x"})
+    assert default.status_code == 200
+    assert default.json()["meta"]["page"]["size"] == 10
+
+
+def test_journals_rank_is_global_across_pages():
+    client = make_client([0.01 * i for i in range(6)])
+    first = client.get(
+        "/api/v1/journals",
+        params={"filter[q]": "x", "filter[threshold]": 0.5, "page[size]": 2},
+    ).json()
+    second = client.get(
+        "/api/v1/journals",
+        params={
+            "filter[q]": "x",
+            "filter[threshold]": 0.5,
+            "page[size]": 2,
+            "page[number]": 2,
+        },
+    ).json()
+
+    assert len(first["data"]) == 2 and len(second["data"]) == 2
+    assert first["data"][0]["meta"]["rank"] == 1
+    assert second["data"][0]["meta"]["rank"] == first["meta"]["page"]["size"] + 1
+    assert [r["meta"]["rank"] for r in first["data"] + second["data"]] == [1, 2, 3, 4]
+
+
+def test_journals_summary_built_over_whole_filtered_set():
+    seen = {}
+
+    def spy(query, results):
+        seen["ranks"] = [r.rank for r in results]
+        return "ok"
+
+    body = make_client([0.01 * i for i in range(5)], summarize=spy).get(
+        "/api/v1/journals",
+        params={"filter[q]": "x", "filter[threshold]": 0.5, "page[size]": 2},
+    ).json()
+
+    # The page holds two resources, but the summary sees every filtered result.
+    assert len(body["data"]) == 2
+    assert body["meta"]["page"]["total"] == 5
+    assert seen["ranks"] == [1, 2, 3, 4, 5]
+
+
+def test_journals_missing_identity_returns_500():
+    r = make_client(
+        [0.1], metadatas=[{"title": "Hanya judul"}],
+        raise_server_exceptions=False,
+    ).get("/api/v1/journals", params={"filter[q]": "x"})
+    assert r.status_code == 500
+    assert r.headers["content-type"].startswith("application/vnd.api+json")
+    body = r.json()
+    assert body["errors"][0]["code"] == "missing_identity"
+    assert "data" not in body
+
+
+def test_journals_no_results_is_empty_200():
+    # distance 0.9 -> similarity 0.1, below the 0.5 threshold.
+    r = make_client([0.9]).get(
+        "/api/v1/journals", params={"filter[q]": "x", "filter[threshold]": 0.5}
+    )
+    body = r.json()
+    assert r.status_code == 200
+    assert body["data"] == []
+    assert body["meta"]["status"] == "no_results"
+    assert body["meta"]["best_score"] == 0.1
+
+
+def test_journals_415_on_parameterised_content_type():
+    r = make_client([0.1]).get(
+        "/api/v1/journals",
+        params={"filter[q]": "x"},
+        headers={"Content-Type": "application/vnd.api+json; charset=utf-8"},
+    )
+    assert r.status_code == 415
+    assert r.headers["content-type"].startswith("application/vnd.api+json")
+    assert r.json()["errors"][0]["status"] == "415"
+
+
+def test_journals_406_on_unusable_accept():
+    r = make_client([0.1]).get(
+        "/api/v1/journals",
+        params={"filter[q]": "x"},
+        headers={"Accept": "text/html"},
+    )
+    assert r.status_code == 406
+    assert r.json()["errors"][0]["status"] == "406"
+
+
+def test_journals_data_and_errors_never_coexist():
+    client = make_client([0.1], raise_server_exceptions=False)
+    responses = [
+        client.get("/api/v1/journals", params={"filter[q]": "x"}),
+        client.get("/api/v1/journals", params={"filter[q]": ""}),
+        client.get(
+            "/api/v1/journals",
+            params={"filter[q]": "x"},
+            headers={"Content-Type": "application/vnd.api+json; charset=utf-8"},
+        ),
+        make_client(
+            [0.1], metadatas=[{"title": "Hanya judul"}],
+            raise_server_exceptions=False,
+        ).get("/api/v1/journals", params={"filter[q]": "x"}),
+    ]
+    for response in responses:
+        body = response.json()
+        assert not ("data" in body and "errors" in body), response.status_code

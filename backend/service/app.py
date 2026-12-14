@@ -8,7 +8,6 @@ Conventions in this file:
   in Indonesian. Everything a developer reads (logs, comments) is English.
 """
 
-import asyncio
 import json
 import os
 import re
@@ -21,17 +20,20 @@ import chromadb
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from common.log import configure_logging
 from common.config import SETTINGS
 from common.device import resolve_device
 from common.model_window import model_windows
 from common.bookkeeping import history_path, sync_failure_path
-from service.ranking import SearchResponse, SearchResult, metadata_text, rank_results
+from service.ranking import SearchResult, metadata_text, rank_results
+from service.summaries import (
+    GUIDANCE, LLMError, SummaryError, build_prompt, log,
+    sanitize_citations, summarize_with_llm, _no_results_hints, _summarize,
+)
 
-# Threshold bounds are captured by `SearchRequest` when the class is created,
+# Threshold bounds are captured by `JournalParams` when the class is created,
 # so they must be module-level names rather than read from `SETTINGS` inline.
 THRESHOLD_MIN = SETTINGS.threshold_min
 THRESHOLD_MAX = SETTINGS.threshold_max
@@ -39,12 +41,7 @@ THRESHOLD_DEFAULT = SETTINGS.threshold_default
 
 APP_VERSION = "0.3.0"
 
-GUIDANCE = [
-    "Coba kalimat yang lebih spesifik.",
-    "Perluas topik pencarian.",
-]
-
-log = configure_logging("aisen.search")
+_OAI_EPRINTS = re.compile(r"oai:eprints2\.undip\.ac\.id:(\d+)")
 
 # Run bookkeeping lives under `TEMP_DIR`, beside the pipeline artifacts. The
 # serving image ships no `ingestion/` package, so `ingestion/paths.py` cannot be
@@ -296,121 +293,79 @@ async def request_context(request: Request, call_next):
 
 @app.exception_handler(Exception)
 async def unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
-    """Turn an unexpected error into a JSON 500 that carries the request id."""
+    """Turn an unexpected error into a JSON:API 500 that carries the request id."""
     request_id = getattr(request.state, "request_id", "-")
     log.exception(
         "unhandled error",
         extra={"event": "service_unhandled_error", "extra_data": {"request_id": request_id}},
         exc_info=exc,
     )
-    return JSONResponse(
-        status_code=500,
-        content={
-            "detail": "Terjadi kesalahan internal. Coba lagi.",
-            "request_id": request_id,
-        },
-        headers={"X-Request-ID": request_id},
+    return _error_response(
+        status=500,
+        code="internal_error",
+        title="Internal Server Error",
+        detail="Terjadi kesalahan internal. Coba lagi.",
+        source={"pointer": ""},
+        request_id=request_id,
     )
 
 
-class SearchRequest(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
+def _error_response(
+    status: int,
+    code: str,
+    title: str,
+    detail: str,
+    source: dict,
+    request_id: str | None = None,
+) -> JSONResponse:
+    """Build the JSON:API error envelope. `data` and `errors` never coexist."""
+    error = {
+        "status": str(status),
+        "code": code,
+        "title": title,
+        "detail": detail,
+        "source": source,
+    }
+    if request_id is not None:
+        error["meta"] = {"request_id": request_id}
+    headers = {"X-Request-ID": request_id} if request_id is not None else None
+    return JSONResponse(
+        status_code=status,
+        content={"jsonapi": {"version": "1.1"}, "errors": [error]},
+        headers=headers,
+        media_type=JSONAPI_MEDIA_TYPE,
+    )
 
-    query: str = Field(
-        ..., min_length=1, description="Free-text search query (Indonesian or English)."
+
+class JournalParams(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, str_strip_whitespace=True)
+
+    q: str = Field(
+        ..., alias="filter[q]", min_length=1,
+        description="Free-text search query (Indonesian or English).",
     )
     threshold: float = Field(
         default=THRESHOLD_DEFAULT,
+        alias="filter[threshold]",
         ge=THRESHOLD_MIN,
         le=THRESHOLD_MAX,
         description=(
             "Minimum similarity (1 - cosine distance). Higher = stricter."
         ),
     )
+    size: int = Field(
+        default=10, alias="page[size]", ge=1, le=SETTINGS.n_results,
+        description="Page size, 1..SEARCH_N_RESULTS.",
+    )
+    number: int = Field(
+        default=1, alias="page[number]", ge=1,
+        description="1-based page number.",
+    )
 
 
-class LLMError(Exception):
-    """The message is shown to users, so write it in Indonesian."""
-
-
-class SummaryError(Exception):
-    """Internal signal: the summary step failed, mapped to `summary_error`."""
-
-
-PROMPT_TEMPLATE = (
-    "Anda adalah asisten riset. Tulis ringkasan singkat dalam bahasa Indonesia "
-    "tentang isi, temuan utama, atau pola yang muncul dari jurnal yang disajikan. "
-    "Gunakan HANYA sumber di bawah ini; jangan menambah fakta atau angka. "
-    "Panjang maksimal 3 paragraf dan 180 kata. Utamakan poin paling relevan, "
-    "hindari pengantar panjang dan jangan mengulang judul jurnal. "
-    "Setiap klaim faktual wajib memiliki sitasi [n] sesuai nomor sumber. "
-    "Tulis sitasi satu per satu, misalnya [1] [2] [3], jangan digabung "
-    "menjadi satu kurung seperti [1, 2, 3]. "
-    "Gunakan Markdown sederhana hanya untuk penekanan penting (**teks**) bila perlu. "
-    "Jika sumber tidak cukup, katakan secara singkat.\n\n"
-    "Pertanyaan pengguna: {query}\n\nSumber jurnal:\n{sources}"
+_JOURNAL_PARAM_ALIASES = tuple(
+    field.alias for field in JournalParams.model_fields.values()
 )
-
-
-def build_prompt(query: str, results: list[SearchResult]) -> str:
-    sources = "\n\n".join(f"[{r.rank}] {r.title}\n{r.abstract}" for r in results)
-    return PROMPT_TEMPLATE.format(query=query, sources=sources)
-
-
-_CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
-
-
-def sanitize_citations(text: str, valid: set[int]) -> str:
-    """Drop citations whose number is not among the sources sent to the LLM.
-
-    Combined citations such as [1, 2, 3] are split into [1] [2] [3] so each
-    number can be clicked separately in the UI.
-    """
-
-    def keep(match: re.Match) -> str:
-        numbers = [int(n) for n in match.group(1).split(",")]
-        kept = [n for n in numbers if n in valid]
-        dropped = [n for n in numbers if n not in valid]
-        if dropped:
-            log.warning("dropped invalid citations", extra={"event": "service_citations_dropped", "extra_data": {"citations": dropped}})
-        return " ".join(f"[{n}]" for n in kept)
-
-    return _CITATION.sub(keep, text)
-
-
-def summarize_with_llm(query: str, results: list[SearchResult]) -> str:
-    """Call Gemini. No automatic retry: failures become `LLMError` and the user retries."""
-    api_key = os.getenv("GEMINI_API_KEY")
-    model = os.getenv("GEMINI_MODEL")
-    if not (api_key and model):
-        raise LLMError("Ringkasan AI belum dikonfigurasi.")
-
-    from google import genai
-    from google.genai import errors as genai_errors
-
-    try:
-        client = genai.Client(api_key=api_key)
-        resp = client.models.generate_content(
-            model=model, contents=build_prompt(query, results)
-        )
-    except genai_errors.APIError as exc:
-        if exc.code == 429:
-            raise LLMError(
-                "Kuota atau batas permintaan LLM tercapai. Coba lagi sebentar lagi."
-            ) from exc
-        if exc.code == 404:
-            # Most often GEMINI_MODEL is wrong or the model was retired.
-            raise LLMError(
-                f"Model LLM '{model}' tidak ditemukan. Periksa nilai GEMINI_MODEL."
-            ) from exc
-        raise LLMError(
-            f"Layanan LLM mengembalikan error ({exc.code}). Coba lagi."
-        ) from exc
-
-    text = (resp.text or "").strip()
-    if not text:
-        raise LLMError("LLM tidak menghasilkan ringkasan. Coba lagi.")
-    return sanitize_citations(text, {r.rank for r in results})
 
 
 @app.get("/health")
@@ -496,48 +451,181 @@ def ready() -> JSONResponse:
     return JSONResponse(status_code=200 if not problems else 503, content=payload)
 
 
-def _no_results_hints(
-    threshold: float, distances: list
-) -> tuple[float | None, list[str]]:
-    """Explain an empty result set without ever suggesting a lower threshold."""
-    if not distances:
-        return None, ["Belum ada dokumen terindeks di basis data."]
-    best = round(1.0 - distances[0], 6)
-    return best, [
-        f"Tidak ada jurnal yang mencapai ambang kemiripan {threshold:.2f}.",
-        f"Kemiripan tertinggi yang ditemukan: {best:.2f}.",
-        *GUIDANCE,
-    ]
+JSONAPI_MEDIA_TYPE = "application/vnd.api+json"
+_ALLOWED_CONTENT_TYPE_PARAMS = {"ext", "profile"}
 
 
-async def _summarize(query: str, results: list[SearchResult]) -> str:
-    """Run the summary step with a timeout, translating failures for the user."""
+def _parse_media_type(value: str) -> tuple[str, dict[str, str]]:
+    """Split a media type into its lowercased base and its parameters."""
+    base, *params = [part.strip() for part in value.split(";")]
+    parsed: dict[str, str] = {}
+    for param in params:
+        if not param:
+            continue
+        key, _, val = param.partition("=")
+        parsed[key.strip().lower()] = val.strip().strip('"')
+    return base.lower(), parsed
+
+
+def _check_media_types(request: Request) -> None:
+    """415 on unusable request `Content-Type`, 406 on unusable `Accept`."""
+    content_type = request.headers.get("content-type")
+    if content_type:
+        base, params = _parse_media_type(content_type)
+        if base == JSONAPI_MEDIA_TYPE:
+            extra = set(params) - _ALLOWED_CONTENT_TYPE_PARAMS
+            if extra:
+                raise _media_error(
+                    415,
+                    "unsupported_media_type",
+                    "Unsupported Media Type",
+                    "Parameter Content-Type tidak didukung.",
+                    "header",
+                    "Content-Type",
+                )
+
+    accept = request.headers.get("accept")
+    if accept:
+        usable = False
+        for item in accept.split(","):
+            base, params = _parse_media_type(item)
+            if base == JSONAPI_MEDIA_TYPE:
+                # A JSON:API instance is unusable when it carries any
+                # parameter other than `ext` or `profile`; an unusable one is
+                # simply skipped, so the header may still be satisfiable by
+                # another instance or an alternative type.
+                if not (set(params) - _ALLOWED_CONTENT_TYPE_PARAMS):
+                    usable = True
+                    break
+            elif base in ("*/*", "application/*", "application/json"):
+                usable = True
+                break
+        if not usable:
+            raise _media_error(
+                406,
+                "not_acceptable",
+                "Not Acceptable",
+                "Header Accept tidak dapat dipenuhi.",
+                "header",
+                "Accept",
+            )
+
+
+class _MediaTypeError(Exception):
+    def __init__(self, response: JSONResponse) -> None:
+        self.response = response
+
+
+@app.exception_handler(_MediaTypeError)
+async def media_type_error(request: Request, exc: _MediaTypeError) -> JSONResponse:
+    """Render a `_MediaTypeError` raised outside the route body (dependencies).
+
+    The route catches this itself for the media-type checks, but a dependency
+    runs before that `try`, so a bad query parameter would otherwise fall
+    through to the catch-all 500 handler.
+    """
+    return exc.response
+
+
+def _media_error(
+    status: int, code: str, title: str, detail: str, parameter: str, name: str
+) -> _MediaTypeError:
+    return _MediaTypeError(
+        _error_response(status, code, title, detail, {"header": f"{parameter}: {name}"})
+    )
+
+
+def _journal_query_error(loc: tuple, message: str) -> JSONResponse:
+    """422 for a bad query parameter, with the pointer to the offending one.
+
+    `loc` is the pydantic location, e.g. `("filter[q]",)` or
+    `("page[size]",)`; the alias already carries the JSON:API spelling, so
+    the pointer is just the alias with `/` in place of the brackets.
+    """
+    alias = str(loc[0])
+    pointer = "/" + alias.replace("[", "/").replace("]", "")
+    return _error_response(
+        422,
+        "invalid_query_parameter",
+        "Unprocessable Entity",
+        message,
+        {"pointer": pointer},
+    )
+
+
+def _bind_journals_params(request: Request) -> JournalParams | JSONResponse:
+    """Bind `JournalParams` from the raw query string, or return the 422 response.
+
+    FastAPI binds a `BaseModel` dependency as a body model, which ignores the
+    field aliases and looks for `q` instead of `filter[q]`. Reading
+    `request.query_params` directly keeps the aliases (and their validation)
+    working.
+
+    This runs inside the route body rather than as a `Depends`: Starlette does
+    not reliably route an exception raised in a dependency through the
+    registered handlers, so the outer middleware re-raises it and the catch-all
+    turns it into a 500. Returning the error response here keeps the 422 on the
+    path that does reach the client.
+    """
+    values = request.query_params
     try:
-        return await asyncio.wait_for(
-            run_in_threadpool(
-                app.state.summarize, query, results[: SETTINGS.summary_top_k]
-            ),
-            timeout=SETTINGS.llm_timeout_seconds,
+        return JournalParams.model_validate(
+            {alias: values[alias] for alias in _JOURNAL_PARAM_ALIASES if alias in values}
         )
-    except asyncio.TimeoutError:
-        log.warning(
-            "LLM timed out",
-            extra={"event": "service_llm_timeout", "extra_data": {"timeout": "{}s".format(SETTINGS.llm_timeout_seconds)}},
-        )
-        raise SummaryError("LLM tidak merespons tepat waktu. Coba lagi.") from None
-    except LLMError as exc:
-        log.warning("LLM failed", extra={"event": "service_llm_failed", "extra_data": {"reason": str(exc)}})
-        raise SummaryError(str(exc)) from exc
-    except Exception:
-        log.exception("LLM failed", extra={"event": "service_llm_unexpected_failure", "extra_data": {"reason": "unexpected error"}})
-        raise SummaryError("Ringkasan gagal dibuat. Coba lagi.") from None
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        return _journal_query_error(error["loc"], error["msg"])
 
 
-@app.post("/search", response_model=SearchResponse)
-async def search(payload: SearchRequest, request: Request) -> SearchResponse:
+def _journal_id(metadata: dict) -> str:
+    """Resolve a resource id from the metadata, in the contract's order."""
+    oai = metadata_text(metadata, "oai_identifier")
+    match = _OAI_EPRINTS.fullmatch(oai) if oai else None
+    if match:
+        return match.group(1)
+    if oai:
+        return oai
+    url = metadata_text(metadata, "url")
+    if url:
+        return url
+    raise ValueError("missing_identity")
+
+
+def _journal_links(base: str, params: JournalParams, total: int) -> dict:
+    """Build the collection links from the capped total."""
+
+    def link(number: int) -> str:
+        return (
+            f"{base}?filter[q]={params.q}"
+            f"&filter[threshold]={params.threshold}"
+            f"&page[size]={params.size}"
+            f"&page[number]={number}"
+        )
+
+    last = max(1, -(-total // params.size))  # ceil(total / size)
+    return {
+        "self": link(params.number),
+        "first": link(1),
+        "last": link(last),
+        "prev": link(params.number - 1) if params.number > 1 else None,
+        "next": link(params.number + 1) if params.number < last else None,
+    }
+
+
+@app.get("/api/v1/journals")
+async def journals(request: Request):
+    try:
+        _check_media_types(request)
+    except _MediaTypeError as exc:
+        return exc.response
+
+    params = _bind_journals_params(request)
+    if isinstance(params, JSONResponse):
+        return params
+
     started = time.perf_counter()
 
-    embedding = await run_in_threadpool(app.state.model.encode, payload.query)
+    embedding = await run_in_threadpool(app.state.model.encode, params.q)
     raw = await run_in_threadpool(
         app.state.collection.query,
         query_embeddings=[embedding.tolist()],
@@ -547,7 +635,7 @@ async def search(payload: SearchRequest, request: Request) -> SearchResponse:
 
     metadatas = raw["metadatas"][0] if raw["metadatas"] else []
     distances = raw["distances"][0] if raw["distances"] else []
-    results = rank_results(metadatas, distances, payload.threshold)
+    results = rank_results(metadatas, distances, params.threshold)
 
     summary = None
     summary_error = None
@@ -556,34 +644,84 @@ async def search(payload: SearchRequest, request: Request) -> SearchResponse:
 
     if not results:
         status = "no_results"
-        best_score, guidance = _no_results_hints(payload.threshold, distances)
+        best_score, guidance = _no_results_hints(params.threshold, distances)
     else:
         try:
-            summary = await _summarize(payload.query, results)
+            summary = await _summarize(
+                app.state.summarize, params.q, results, SETTINGS.llm_timeout_seconds
+            )
             status = "full"
         except SummaryError as exc:
             status = "list_only"
             summary_error = str(exc)
+
+    # Assign the rank globally, then slice for the requested page.
+    total = len(results)
+    start = (params.number - 1) * params.size
+    page = results[start : start + params.size]
+    base = str(request.base_url).rstrip("/") + "/api/v1/journals"
+
+    data = []
+    try:
+        for offset, result in enumerate(page):
+            index = start + offset  # position in the whole filtered set
+            metadata = metadatas[index] if index < len(metadatas) else {}
+            resource_id = _journal_id(metadata)
+            data.append(
+                {
+                    "type": "journals",
+                    "id": resource_id,
+                    "attributes": {
+                        "title": result.title,
+                        "authors": result.authors,
+                        "abstract": result.abstract,
+                        "url": result.url,
+                        "date": result.date,
+                    },
+                    "meta": {"rank": result.rank, "score": result.score},
+                    "links": {"self": f"{base}/journals/{resource_id}"},
+                }
+            )
+    except ValueError:
+        request_id = getattr(request.state, "request_id", "-")
+        log.error(
+            "missing identity",
+            extra={"event": "service_missing_identity", "extra_data": {"request_id": request_id}},
+        )
+        return _error_response(
+            500,
+            "missing_identity",
+            "Internal Server Error",
+            "Jurnal tanpa identitas tidak dapat ditampilkan.",
+            {"pointer": "/data"},
+            request_id=request_id,
+        )
 
     log.info(
         "search",
         extra={"event": "service_search_completed", "extra_data": {
             "request_id": getattr(request.state, "request_id", "-"),
             "status": status,
-            "count": len(results),
-            "threshold": round(payload.threshold, 2),
+            "count": total,
+            "threshold": round(params.threshold, 2),
             "duration_ms": round((time.perf_counter() - started) * 1000),
         }},
     )
 
-    return SearchResponse(
-        query=payload.query,
-        threshold=payload.threshold,
-        count=len(results),
-        results=results,
-        status=status,
-        summary=summary,
-        summary_error=summary_error,
-        best_score=best_score,
-        guidance=guidance,
-    )
+    document = {
+        "jsonapi": {"version": "1.1"},
+        "links": _journal_links(base, params, total),
+        "meta": {
+            "query": params.q,
+            "threshold": params.threshold,
+            "status": status,
+            "summary": summary,
+            "summary_error": summary_error,
+            "best_score": best_score,
+            "guidance": guidance,
+            "page": {"size": params.size, "number": params.number, "total": total},
+        },
+        "data": data,
+    }
+    return JSONResponse(content=document, media_type=JSONAPI_MEDIA_TYPE)
+
