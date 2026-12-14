@@ -46,6 +46,7 @@ THRESHOLD_DEFAULT = SETTINGS.threshold_default
 APP_VERSION = "0.3.0"
 
 _OAI_EPRINTS = re.compile(r"oai:eprints2\.undip\.ac\.id:(\d+)")
+_REQUEST_ID_VALID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 # Run bookkeeping lives under `TEMP_DIR`, beside the pipeline artifacts. The
 # serving image ships no `ingestion/` package, so `ingestion/paths.py` cannot be
@@ -263,7 +264,9 @@ async def request_context(request: Request, call_next):
     The id is echoed back in `X-Request-ID` and appears in the 500 body, so a
     user can quote one string that ties their report to this log.
     """
-    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    request_id = request.headers.get("X-Request-ID")
+    if not request_id or not _REQUEST_ID_VALID.match(request_id):
+        request_id = uuid.uuid4().hex[:12]
     request.state.request_id = request_id
     started = time.perf_counter()
 

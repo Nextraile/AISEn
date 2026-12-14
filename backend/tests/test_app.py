@@ -730,6 +730,12 @@ def test_request_id_is_echoed():
     assert response.headers["X-Request-ID"] == "abc123"
 
 
+def test_invalid_request_id_is_not_echoed():
+    response = make_client([0.1]).get("/health", headers={"X-Request-ID": "bad id!"})
+    assert response.headers["X-Request-ID"] != "bad id!"
+    assert response.headers["X-Request-ID"]
+
+
 def test_unhandled_error_returns_request_id():
     client = make_client([0.1], raise_server_exceptions=False)
     app.app.state.collection = None  # makes /api/v1/journals raise AttributeError
