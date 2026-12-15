@@ -116,10 +116,16 @@ def _last_oai_sync_failure() -> dict | None:
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as error:
+        log.warning(
+            "OAI sync failure marker unreadable",
+            extra={"event": "service_oai_sync_failure_marker_unreadable", "extra_data": {
+                "error_type": type(error).__name__,
+            }},
+        )
         return {
             "status": "unknown",
             "kind": "oai_record",
-            "error": f"Could not read OAI sync failure marker: {error}",
+            "error": "Could not read OAI sync failure marker",
         }
     return failure if isinstance(failure, dict) else {
         "status": "unknown",
@@ -440,7 +446,13 @@ def ready() -> JSONResponse:
         documents = collection.count()
         metadata = collection.metadata or {}
     except Exception as exc:  # noqa: BLE001 - readiness must report, not raise
-        problems.append(f"collection unavailable: {exc}")
+        log.exception(
+            "collection unavailable",
+            extra={"event": "service_collection_unavailable", "extra_data": {
+                "error_type": type(exc).__name__,
+            }},
+        )
+        problems.append("collection unavailable")
 
     if not problems:
         if documents == 0:

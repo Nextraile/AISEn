@@ -78,6 +78,8 @@ EVENT_NAMES = frozenset({
     "service_collection_empty",
     "service_collection_metric_mismatch",
     "service_collection_model_mismatch",
+    "service_collection_unavailable",
+    "service_oai_sync_failure_marker_unreadable",
     "service_model_loading",
     "service_model_ready",
     "service_llm_summaries_disabled",

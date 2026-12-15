@@ -558,6 +558,23 @@ def test_ready_flags_llm_configured(monkeypatch):
     assert make_client([0.1]).get("/ready").json()["llm_configured"] is True
 
 
+def test_ready_hides_underlying_collection_exception_text():
+    # A broken collection must not echo its exception text to /ready callers.
+    class BrokenCollection(FakeCollection):
+        def count(self):
+            raise RuntimeError("SECRET-DETAIL")
+
+    client = make_client([0.1])
+    app.app.state.collection = BrokenCollection([0.1])
+
+    response = client.get("/ready")
+
+    assert response.status_code == 503
+    body = response.text
+    assert "SECRET-DETAIL" not in body
+    assert any("unavailable" in problem for problem in response.json()["problems"])
+
+
 def test_ready_rejects_an_empty_or_non_cosine_index():
     empty = make_client([]).get("/ready")
     assert empty.status_code == 503
