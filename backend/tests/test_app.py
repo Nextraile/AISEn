@@ -736,6 +736,20 @@ def test_invalid_request_id_is_not_echoed():
     assert response.headers["X-Request-ID"]
 
 
+def test_security_headers_on_health():
+    response = make_client([0.1]).get("/health")
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+
+
+def test_content_security_policy_on_health():
+    response = make_client([0.1]).get("/health")
+    policy = response.headers["Content-Security-Policy"]
+    assert "default-src 'self'" in policy
+    assert "frame-ancestors 'none'" in policy
+
+
 def test_unhandled_error_returns_request_id():
     client = make_client([0.1], raise_server_exceptions=False)
     app.app.state.collection = None  # makes /api/v1/journals raise AttributeError

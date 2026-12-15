@@ -48,6 +48,27 @@ APP_VERSION = "0.3.0"
 _OAI_EPRINTS = re.compile(r"oai:eprints2\.undip\.ac\.id:(\d+)")
 _REQUEST_ID_VALID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
+# Security response headers, sent on every response. Swagger UI and ReDoc
+# pages cannot run under the strict CSP (they load scripts and styles from
+# the CDN and inject inline data), so their own paths get a relaxed policy.
+_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+    "base-uri 'self'; form-action 'self'"
+)
+_DOCS_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; "
+    "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+)
+_DOCS_PATHS = frozenset({"/docs", "/redoc", "/openapi.json"})
+
 # Run bookkeeping lives under `TEMP_DIR`, beside the pipeline artifacts. The
 # serving image ships no `ingestion/` package, so `ingestion/paths.py` cannot be
 # imported here; the names live in `common/bookkeeping.py`, which both images
@@ -285,6 +306,13 @@ async def request_context(request: Request, call_next):
 
     duration_ms = (time.perf_counter() - started) * 1000
     response.headers["X-Request-ID"] = request_id
+    for name, value in _SECURITY_HEADERS.items():
+        response.headers[name] = value
+    response.headers["Content-Security-Policy"] = (
+        _DOCS_CONTENT_SECURITY_POLICY
+        if request.url.path in _DOCS_PATHS
+        else _CONTENT_SECURITY_POLICY
+    )
     log.info(
         "request",
         extra={"event": "service_request_completed", "extra_data": {
