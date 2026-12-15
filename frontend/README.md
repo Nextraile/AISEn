@@ -32,8 +32,9 @@ npm run dev        # http://localhost:5173
 ```
 
 The dev server calls the backend cross-origin using `VITE_API_BASE_URL` from
-`.env` (default `http://localhost:8000`). CORS is open on the backend by
-default, so no proxy is needed.
+`.env` (default `http://localhost:8000`). The backend allows no cross-origin
+requests by default, so set `CORS_ALLOW_ORIGINS=http://localhost:5173` in
+`backend/.env` for the dev server to reach it.
 
 `.env` is per-checkout and git-ignored. Without it the app falls back to the
 values in `src/app/config.ts`, which match `.env.example` — including

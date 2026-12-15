@@ -489,17 +489,15 @@ The same value is in the `X-Request-ID` response header.
 
 ## CORS
 
-Prototype configuration: all origins (`CORS_ALLOW_ORIGINS=*`), all methods, all
-headers, credentials disabled.
-
-```
-access-control-allow-origin: *
-```
+Prototype configuration: no allowed origins by default (`CORS_ALLOW_ORIGINS` unset or
+empty), all methods, all headers, credentials disabled. No `access-control-allow-origin`
+header is sent until an origin is configured.
 
 This is deliberate — the API sets no cookies and uses no credentials, and the
-frontend may run on any port. Before publishing the service, set
+frontend runs on the same origin behind the nginx proxy. For a cross-origin client
+(the Vite dev server, or a deployed frontend on another host), set
 `CORS_ALLOW_ORIGINS` to the real frontend origin(s), comma-separated, e.g.
-`CORS_ALLOW_ORIGINS=https://aisen.example.com`.
+`CORS_ALLOW_ORIGINS=https://aisen.example.com`. `CORS_ALLOW_ORIGINS=*` allows every origin.
 
 ---
 

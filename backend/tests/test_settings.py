@@ -15,7 +15,7 @@ def test_defaults_match_previous_constants():
     assert s.llm_timeout_seconds == 15
     assert s.log_level == "INFO"
     assert (s.threshold_min, s.threshold_max, s.threshold_default) == (0.1, 0.9, 0.60)
-    assert s.cors_allow_origins == ("*",)
+    assert s.cors_allow_origins == ()
     assert s.oai_endpoint == "https://eprints2.undip.ac.id/cgi/oai2"
     assert s.ingest_target == 1000
     assert s.oai_request_timeout_seconds == 60
@@ -68,14 +68,14 @@ def test_empty_values_are_ignored():
 
 
 def test_empty_cors_falls_back_to_default():
-    assert Settings.from_env({"CORS_ALLOW_ORIGINS": ""}).cors_allow_origins == ("*",)
-    assert Settings.from_env({"CORS_ALLOW_ORIGINS": " "}).cors_allow_origins == ("*",)
+    assert Settings.from_env({"CORS_ALLOW_ORIGINS": ""}).cors_allow_origins == ()
+    assert Settings.from_env({"CORS_ALLOW_ORIGINS": " "}).cors_allow_origins == ()
 
 
 @pytest.mark.parametrize("raw", [" , ", ","])
 def test_cors_list_with_no_entries_is_rejected(raw):
     # A value with separators but no entries is a typo, not "use the default":
-    # treating it as "*" would silently open the API to every origin.
+    # treating it as allowed would silently accept entries that were not there.
     with pytest.raises(ValueError, match="CORS_ALLOW_ORIGINS"):
         Settings.from_env({"CORS_ALLOW_ORIGINS": raw})
 

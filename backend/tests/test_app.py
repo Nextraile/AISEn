@@ -260,17 +260,51 @@ def test_no_results_report_best_score():
     assert not any("turunkan threshold" in a.lower() for a in body["meta"]["guidance"])
 
 
-def test_cors_allows_frontend_from_other_origin():
-    # The demo can be served from any port/host; the preflight must not block.
+def test_cors_allows_frontend_from_other_origin(monkeypatch):
+    # A configured cross-origin client (the Vite dev server) must pass preflight.
+    import importlib
+
+    from common import config as settings
+
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", "http://localhost:3000")
+    try:
+        importlib.reload(settings)
+        reloaded = importlib.reload(app)
+        reloaded.app.state.model = FakeModel()
+        reloaded.app.state.collection = FakeCollection([0.1])
+        reloaded.app.state.summarize = lambda q, r: "Ringkasan [1]"
+        r = TestClient(reloaded.app).options(
+            "/api/v1/journals",
+            headers={
+                "Origin": "http://localhost:3000",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert r.status_code == 200
+        assert r.headers["access-control-allow-origin"] == "http://localhost:3000"
+    finally:
+        monkeypatch.delenv("CORS_ALLOW_ORIGINS", raising=False)
+        importlib.reload(settings)
+        importlib.reload(app)
+
+
+def test_cors_default_allows_no_origins():
+    # F6: a missing default must not open the API to every origin.
+    assert app.SETTINGS.cors_allow_origins == ()
+    kwargs = next(
+        middleware.kwargs
+        for middleware in app.app.user_middleware
+        if "allow_origins" in middleware.kwargs
+    )
+    assert kwargs["allow_origins"] == []
     r = make_client([0.1]).options(
         "/api/v1/journals",
         headers={
-            "Origin": "http://localhost:3000",
+            "Origin": "http://evil.example",
             "Access-Control-Request-Method": "GET",
         },
     )
-    assert r.status_code == 200
-    assert r.headers["access-control-allow-origin"] == "*"
+    assert "access-control-allow-origin" not in r.headers
 
 
 def test_empty_db_does_not_suggest_lowering_threshold():

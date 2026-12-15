@@ -168,8 +168,8 @@ npm run dev
 `frontend/.env` sets `VITE_API_BASE_URL=http://localhost:8000` plus the UI
 tuning values; `.env.example` documents each. Vite inlines them at build time,
 so changes need a rebuild. Point the base URL at another host if the API runs
-elsewhere. CORS is open on the backend by default, so the Vite dev server works
-as-is.
+elsewhere. CORS allows no origins by default; set `CORS_ALLOW_ORIGINS=http://localhost:5173`
+in `backend/.env` for the Vite dev server to reach `http://localhost:8000` cross-origin.
 
 npm scripts fail from a UNC path (`\\wsl.localhost\...`): run them inside WSL,
 or use the Docker path above.
