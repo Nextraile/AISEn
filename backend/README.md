@@ -292,6 +292,8 @@ need. `.env.example` is the full inventory with the reasoning for each value.
 | `THRESHOLD_DEFAULT` | `0.60` | Applied when a request omits the threshold |
 | `SUMMARY_TOP_K` | `5` | Results handed to the LLM; must be ≤ `SEARCH_N_RESULTS` |
 | `LLM_TIMEOUT_SECONDS` | `15` | Gemini budget before falling back to `list_only` |
+| `RATE_LIMIT_PER_MINUTE` | `60` | Per client IP requests per minute on `GET /api/v1/journals`; `<= 0` disables. Exceeding returns `429` `rate_limited` with `Retry-After` |
+| `RATE_LIMIT_LLM_PER_MINUTE` | `10` | Separate per client IP budget for the Gemini summary step; `<= 0` disables. Exceeding returns `list_only` with `summary_error` instead of `429` |
 | `CORS_ALLOW_ORIGINS` | — (none) | Comma-separated allowed origins; `*` allows every origin; empty keeps no origins |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
 | `LOG_FORMAT` | `text` | `text` for `[timestamp] [LEVEL] [logger]: message` followed by `event=...` and flattened `key=value` data; `json` for one JSON object per line when a collector reads it |

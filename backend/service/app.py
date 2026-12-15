@@ -31,6 +31,7 @@ from common.device import resolve_device
 from common.model_window import model_windows
 from common.bookkeeping import history_path, sync_failure_path
 from service import schemas
+from service.ratelimit import SlidingWindowLimiter
 from service.ranking import SearchResult, metadata_text, rank_results
 from service.summaries import (
     GUIDANCE, LLMError, SummaryError, build_prompt, log,
@@ -284,6 +285,22 @@ app.add_middleware(
 )
 
 
+# Process-local, per-client-IP limits (see service/ratelimit.py). One window
+# for search requests and a smaller one for the Gemini summary call.
+_request_limiter = SlidingWindowLimiter(SETTINGS.rate_limit_per_minute)
+_llm_limiter = SlidingWindowLimiter(SETTINGS.rate_limit_llm_per_minute)
+
+
+def _client_ip(request: Request) -> str:
+    """Limit key: the socket peer only.
+
+    `X-Forwarded-For` is deliberately ignored: unless a trusted proxy rewrite
+    is configured, honouring it would let any client pick a fresh key per
+    request and bypass the limit.
+    """
+    return request.client.host if request.client else "unknown"
+
+
 @app.middleware("http")
 async def request_context(request: Request, call_next):
     """Tag every request with an id and log one line per completed request.
@@ -356,8 +373,9 @@ def _error_response(
     code: str,
     title: str,
     detail: str,
-    source: dict,
+    source: dict | None,
     request_id: str | None = None,
+    headers: dict | None = None,
 ) -> JSONResponse:
     """Build the JSON:API error envelope. `data` and `errors` never coexist."""
     error = {
@@ -365,15 +383,18 @@ def _error_response(
         "code": code,
         "title": title,
         "detail": detail,
-        "source": source,
     }
+    if source is not None:
+        error["source"] = source
     if request_id is not None:
         error["meta"] = {"request_id": request_id}
-    headers = {"X-Request-ID": request_id} if request_id is not None else None
+    response_headers = dict(headers or {})
+    if request_id is not None:
+        response_headers["X-Request-ID"] = request_id
     return JSONResponse(
         status_code=status,
         content={"jsonapi": {"version": "1.1"}, "errors": [error]},
-        headers=headers,
+        headers=response_headers or None,
         media_type=JSONAPI_MEDIA_TYPE,
     )
 
@@ -663,6 +684,28 @@ def _journal_links(base: str, params: JournalParams, total: int) -> dict:
 
 @app.get("/api/v1/journals")
 async def journals(request: Request):
+    client_ip = _client_ip(request)
+    allowed, retry_after = _request_limiter.check(client_ip)
+    if not allowed:
+        request_id = getattr(request.state, "request_id", "-")
+        log.warning(
+            "rate limited",
+            extra={"event": "service_rate_limited", "extra_data": {
+                "request_id": request_id,
+                "client_ip": client_ip,
+                "limit": SETTINGS.rate_limit_per_minute,
+            }},
+        )
+        return _error_response(
+            429,
+            "rate_limited",
+            "Too Many Requests",
+            "Terlalu banyak permintaan. Silakan coba lagi sebentar lagi.",
+            None,
+            request_id=request_id,
+            headers={"Retry-After": str(retry_after)},
+        )
+
     try:
         _check_media_types(request)
     except _MediaTypeError as exc:
@@ -695,14 +738,21 @@ async def journals(request: Request):
         status = "no_results"
         best_score, guidance = _no_results_hints(params.threshold, distances)
     else:
-        try:
-            summary = await _summarize(
-                app.state.summarize, params.q, results, SETTINGS.llm_timeout_seconds
-            )
-            status = "full"
-        except SummaryError as exc:
+        llm_allowed, _ = _llm_limiter.check(client_ip)
+        if not llm_allowed:
             status = "list_only"
-            summary_error = str(exc)
+            summary_error = (
+                "Batas permintaan ringkasan LLM tercapai. Coba lagi sebentar lagi."
+            )
+        else:
+            try:
+                summary = await _summarize(
+                    app.state.summarize, params.q, results, SETTINGS.llm_timeout_seconds
+                )
+                status = "full"
+            except SummaryError as exc:
+                status = "list_only"
+                summary_error = str(exc)
 
     # Assign the rank globally, then slice for the requested page.
     total = len(results)
@@ -898,6 +948,28 @@ def _custom_openapi() -> dict:
         },
     }
     journal_errors = {
+        "429": {
+            "description": "rate_limited error",
+            "examples": {
+                "rate_limited": {
+                    "summary": "The client exceeded its per-minute request budget.",
+                    "value": {
+                        "jsonapi": {"version": "1.1"},
+                        "errors": [
+                            {
+                                "status": "429",
+                                "code": "rate_limited",
+                                "title": "Too Many Requests",
+                                "detail": (
+                                    "Terlalu banyak permintaan. "
+                                    "Silakan coba lagi sebentar lagi."
+                                ),
+                            }
+                        ],
+                    },
+                }
+            },
+        },
         "406": {
             "description": "not_acceptable error",
             "examples": {

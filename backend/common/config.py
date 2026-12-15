@@ -38,6 +38,11 @@ DEFAULT_THRESHOLD_MIN = 0.1
 DEFAULT_THRESHOLD_MAX = 0.9
 DEFAULT_THRESHOLD_DEFAULT = 0.60
 DEFAULT_CORS_ALLOW_ORIGINS = ()
+# Per-client-IP limits on GET /api/v1/journals. `<= 0` disables the limit.
+DEFAULT_RATE_LIMIT_PER_MINUTE = 60
+# Separate, smaller budget for the Gemini summary call; exceeding it returns
+# `list_only` instead of failing the request.
+DEFAULT_RATE_LIMIT_LLM_PER_MINUTE = 10
 
 DEFAULT_OAI_ENDPOINT = "https://eprints2.undip.ac.id/cgi/oai2"
 DEFAULT_OAI_REQUEST_TIMEOUT_SECONDS = 60
@@ -119,6 +124,8 @@ class Settings:
     threshold_max: float = DEFAULT_THRESHOLD_MAX
     threshold_default: float = DEFAULT_THRESHOLD_DEFAULT
     cors_allow_origins: tuple[str, ...] = DEFAULT_CORS_ALLOW_ORIGINS
+    rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE
+    rate_limit_llm_per_minute: int = DEFAULT_RATE_LIMIT_LLM_PER_MINUTE
 
     oai_endpoint: str = DEFAULT_OAI_ENDPOINT
     oai_request_timeout_seconds: int = DEFAULT_OAI_REQUEST_TIMEOUT_SECONDS
@@ -232,6 +239,13 @@ class Settings:
             ),
             cors_allow_origins=_csv(
                 source, "CORS_ALLOW_ORIGINS", DEFAULT_CORS_ALLOW_ORIGINS
+            ),
+            rate_limit_per_minute=_number(
+                source, "RATE_LIMIT_PER_MINUTE", DEFAULT_RATE_LIMIT_PER_MINUTE, int
+            ),
+            rate_limit_llm_per_minute=_number(
+                source, "RATE_LIMIT_LLM_PER_MINUTE",
+                DEFAULT_RATE_LIMIT_LLM_PER_MINUTE, int
             ),
             oai_endpoint=_text(source, "OAI_ENDPOINT", DEFAULT_OAI_ENDPOINT),
             oai_request_timeout_seconds=_number(

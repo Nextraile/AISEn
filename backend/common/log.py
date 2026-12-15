@@ -85,6 +85,7 @@ EVENT_NAMES = frozenset({
     "service_llm_summaries_disabled",
     "service_llm_summaries_enabled",
     "service_request_failed",
+    "service_rate_limited",
     "service_request_completed",
     "service_unhandled_error",
     "service_citations_dropped",
