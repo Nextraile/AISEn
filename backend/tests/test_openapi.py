@@ -1,4 +1,4 @@
-from service.app import app
+from service.main import app
 
 
 def _journal_get(doc):

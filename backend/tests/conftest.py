@@ -34,7 +34,7 @@ class _FakeCollection:
 @pytest.fixture
 def make_api_client(monkeypatch, tmp_path):
     """Return a factory building a TestClient with fake state and sandboxed paths."""
-    from service import app
+    from service import main as app
 
     bookkeeping = tmp_path / "temp"
     monkeypatch.setattr(app, "BOOKKEEPING_DIR", bookkeeping)

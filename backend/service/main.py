@@ -8,11 +8,8 @@ Conventions in this file:
   in Indonesian. Everything a developer reads (logs, comments) is English.
 """
 
-import json
 import os
-import re
 import time
-import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
@@ -20,18 +17,17 @@ from urllib.parse import quote
 import chromadb
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from common.config import SETTINGS
 from common.device import resolve_device
 from common.model_window import model_windows
-from common.bookkeeping import history_path, sync_failure_path
-from service import examples, schemas
+
+from service import bookkeeping, schemas
+from service.bookkeeping import _last_ingest, _last_oai_sync_failure
 from service.jsonapi.protocol import (
     JSONAPI_MEDIA_TYPE,
-    JournalParams,
     MediaTypeError,
     _THRESHOLD_DEFAULT as THRESHOLD_DEFAULT,
     _THRESHOLD_MAX as THRESHOLD_MAX,
@@ -42,11 +38,17 @@ from service.jsonapi.protocol import (
     journal_id,
     journal_links,
 )
+from service.middleware import (
+    media_type_error,
+    request_context,
+    unhandled_exception,
+)
+from service.openapi import _custom_openapi
 from service.search.ratelimit import SlidingWindowLimiter
-from service.search.ranking import SearchResult, metadata_text, rank_results
+from service.search.ranking import SearchResult, rank_results
 from service.search.readiness import check_collection
 from service.search.summaries import (
-    GUIDANCE, GeminiSummary, LLMError, SummaryError, build_prompt, log,
+    GeminiSummary, LLMError, SummaryError, build_prompt, log,
     sanitize_citations, summarize_with_llm, _no_results_hints, _summarize,
 )
 
@@ -54,92 +56,7 @@ from service.search.summaries import (
 # `JournalParams` captures them; tests read them from here.
 APP_VERSION = "0.3.0"
 
-_REQUEST_ID_VALID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-
-# Security response headers, sent on every response. Swagger UI and ReDoc
-# pages cannot run under the strict CSP (they load scripts and styles from
-# the CDN and inject inline data), so their own paths get a relaxed policy.
-_SECURITY_HEADERS = {
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "strict-origin-when-cross-origin",
-}
-_CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
-    "base-uri 'self'; form-action 'self'"
-)
-_DOCS_CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-    "img-src 'self' data: https://fastapi.tiangolo.com; "
-    "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-)
-_DOCS_PATHS = frozenset({"/docs", "/redoc", "/openapi.json"})
-
-# Run bookkeeping lives under `TEMP_DIR`, beside the pipeline artifacts. The
-# serving image ships no `ingestion/` package, so `ingestion/paths.py` cannot be
-# imported here; the names live in `common/bookkeeping.py`, which both images
-# copy, and `ingestion/paths.py` delegates to it, so there is one definition,
-# not two that have to agree. The `api` service bind-mounts all of `../data`, so
-# its `TEMP_DIR` and the CLI's resolve to the same directory.
-BOOKKEEPING_DIR = Path(SETTINGS.temp_dir)
-HISTORY_PATH = history_path(BOOKKEEPING_DIR)
-OAI_SYNC_FAILURE_PATH = sync_failure_path(BOOKKEEPING_DIR)
-
-
-def _last_ingest() -> dict | None:
-    """The most recent successful ingestion run, or None if none is recorded.
-
-    `data/history.json` is append-only JSONL (one entry per successful run), so
-    the answer is the last parseable line. The container mounts `./data`, so
-    this is the same file `ingestion/reporting.py` wrote on the host. A missing
-    file just means "no ingest recorded yet", and a torn final line from an
-    interrupted append is skipped rather than reported as data.
-    """
-    try:
-        lines = HISTORY_PATH.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return None
-    for line in reversed(lines):
-        if not line.strip():
-            continue
-        try:
-            return json.loads(line)
-        except ValueError:
-            continue
-    return None
-
-
-def _last_oai_sync_failure() -> dict | None:
-    """The latest blocked OAI record, if a sync is waiting for operator action.
-
-    This sidecar is separate from successful-run history: a blocked sync does
-    not make the search index unready, but it must be visible to the watcher.
-    """
-    try:
-        failure = json.loads(
-            OAI_SYNC_FAILURE_PATH.read_text(encoding="utf-8")
-        )
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError) as error:
-        log.warning(
-            "OAI sync failure marker unreadable",
-            extra={"event": "service_oai_sync_failure_marker_unreadable", "extra_data": {
-                "error_type": type(error).__name__,
-            }},
-        )
-        return {
-            "status": "unknown",
-            "kind": "oai_record",
-            "error": "Could not read OAI sync failure marker",
-        }
-    return failure if isinstance(failure, dict) else {
-        "status": "unknown",
-        "kind": "oai_record",
-        "error": "OAI sync failure marker is not a JSON object",
-    }
+BOOKKEEPING_DIR, HISTORY_PATH, OAI_SYNC_FAILURE_PATH = bookkeeping.resolve_paths()
 
 
 def _uptime_seconds(target_app: FastAPI) -> float | None:
@@ -293,6 +210,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.middleware("http")(request_context)
+app.exception_handler(Exception)(unhandled_exception)
+app.exception_handler(MediaTypeError)(media_type_error)
+
 
 # Process-local, per-client-IP limits (see service/ratelimit.py). One window
 # for search requests and a smaller one for the Gemini summary call.
@@ -308,73 +229,6 @@ def _client_ip(request: Request) -> str:
     request and bypass the limit.
     """
     return request.client.host if request.client else "unknown"
-
-
-@app.middleware("http")
-async def request_context(request: Request, call_next):
-    """Tag every request with an id and log one line per completed request.
-
-    The id is echoed back in `X-Request-ID` and appears in the 500 body, so a
-    user can quote one string that ties their report to this log.
-    """
-    request_id = request.headers.get("X-Request-ID")
-    if not request_id or not _REQUEST_ID_VALID.match(request_id):
-        request_id = uuid.uuid4().hex[:12]
-    request.state.request_id = request_id
-    started = time.perf_counter()
-
-    try:
-        response = await call_next(request)
-    except Exception:  # noqa: BLE001 - logged with the id, re-raised to the handle
-        log.exception(
-            "request failed",
-            extra={"event": "service_request_failed", "extra_data": {
-                "request_id": request_id,
-                "method": request.method,
-                "path": request.url.path,
-            }},
-        )
-        raise
-
-    duration_ms = (time.perf_counter() - started) * 1000
-    response.headers["X-Request-ID"] = request_id
-    for name, value in _SECURITY_HEADERS.items():
-        response.headers[name] = value
-    response.headers["Content-Security-Policy"] = (
-        _DOCS_CONTENT_SECURITY_POLICY
-        if request.url.path in _DOCS_PATHS
-        else _CONTENT_SECURITY_POLICY
-    )
-    log.info(
-        "request",
-        extra={"event": "service_request_completed", "extra_data": {
-            "request_id": request_id,
-            "method": request.method,
-            "path": request.url.path,
-            "status": response.status_code,
-            "duration_ms": round(duration_ms),
-        }},
-    )
-    return response
-
-
-@app.exception_handler(Exception)
-async def unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
-    """Turn an unexpected error into a JSON:API 500 that carries the request id."""
-    request_id = getattr(request.state, "request_id", "-")
-    log.exception(
-        "unhandled error",
-        extra={"event": "service_unhandled_error", "extra_data": {"request_id": request_id}},
-        exc_info=exc,
-    )
-    return error_response(
-        status=500,
-        code="internal_error",
-        title="Internal Server Error",
-        detail="Terjadi kesalahan internal. Coba lagi.",
-        source={"pointer": ""},
-        request_id=request_id,
-    )
 
 
 @app.get("/health")
@@ -421,8 +275,10 @@ def ready() -> JSONResponse:
     # Successful-run history remains separate from blocked OAI sync state:
     # a malformed source record must alert operators without making a usable
     # search collection fail readiness.
-    last_ingest = _last_ingest()
-    oai_sync_failure = _last_oai_sync_failure()
+    # the bookkeeping paths are read through `service.bookkeeping`, where the
+    # single definition lives; a reload of `main` picks up a new TEMP_DIR.
+    last_ingest = _last_ingest(HISTORY_PATH)
+    oai_sync_failure = _last_oai_sync_failure(OAI_SYNC_FAILURE_PATH)
 
     effective, ceiling = getattr(app.state, "model_window", (None, None))
     payload = {
@@ -443,16 +299,6 @@ def ready() -> JSONResponse:
     }
     return JSONResponse(status_code=200 if not problems else 503, content=payload)
 
-
-@app.exception_handler(MediaTypeError)
-async def media_type_error(request: Request, exc: MediaTypeError) -> JSONResponse:
-    """Render a `MediaTypeError` raised outside the route body (dependencies).
-
-    The route catches this itself for the media-type checks, but a dependency
-    runs before that `try`, so a bad query parameter would otherwise fall
-    through to the catch-all 500 handler.
-    """
-    return exc.response
 
 @app.get("/api/v1/journals")
 async def journals(request: Request):
@@ -605,121 +451,4 @@ async def journals(request: Request):
     )
 
 
-def _custom_openapi() -> dict:
-    if app.openapi_schema:
-        return app.openapi_schema
-    schema = get_openapi(
-        title=app.title,
-        version=app.version,
-        description=app.description,
-        routes=app.routes,
-    )
-    components = schema.setdefault("components", {}).setdefault("schemas", {})
-    for name, model in vars(schemas).items():
-        if not isinstance(model, type) or not hasattr(model, "model_fields"):
-            continue
-        if model.__module__ != schemas.__name__:
-            continue
-        model_schema = model.model_json_schema(
-            ref_template="#/components/schemas/{model}"
-        )
-        for def_name, def_schema in model_schema.pop("$defs", {}).items():
-            components.setdefault(def_name, def_schema)
-        components[name] = model_schema
-
-    journal_get = schema["paths"]["/api/v1/journals"]["get"]
-    param_properties = JournalParams.model_json_schema()["properties"]
-    parameters = []
-    for field_name, field in JournalParams.model_fields.items():
-        property_schema = {
-            key: value
-            for key, value in param_properties[field.alias].items()
-            if key not in ("title", "description")
-        }
-        parameters.append(
-            {
-                "name": field.alias,
-                "in": "query",
-                "required": field.is_required(),
-                "description": field.description,
-                "schema": property_schema,
-            }
-        )
-    journal_get["parameters"] = parameters
-
-    vendor = "application/vnd.api+json"
-    journal_get["responses"]["200"] = {
-        "description": "The filtered journals collection, sliced to the requested page.",
-        "content": {
-            vendor: {
-                "schema": {"$ref": "#/components/schemas/JournalsDocument"},
-                "examples": {
-                    "full_page": {
-                        "summary": "One resource on page 2 with an AI summary.",
-                        "value": examples.JOURNALS_200,
-                    }
-                },
-            }
-        },
-    }
-    for status, block in examples.JOURNAL_ERRORS.items():
-        journal_get["responses"][status] = {
-            "description": block["description"],
-            "content": {
-                vendor: {
-                    "schema": {"$ref": "#/components/schemas/JSONAPIErrorResponse"},
-                    "examples": block["examples"],
-                }
-            },
-        }
-
-    ready_get = schema["paths"]["/ready"]["get"]
-    ready_get["responses"]["200"] = {
-        "description": "Service is ready and the collection is usable.",
-        "content": {
-            "application/json": {
-                "schema": {"$ref": "#/components/schemas/ReadyResponse"},
-                "examples": {
-                    "ready": {
-                        "summary": "Collection usable; empty problems list.",
-                        "value": examples.READY_200,
-                    }
-                },
-            }
-        },
-    }
-    ready_get["responses"].setdefault("503", {"description": "Service not ready"})
-    ready_get["responses"]["503"]["content"] = {
-        "application/json": {
-            "schema": {"$ref": "#/components/schemas/ReadyResponse"},
-            "examples": {
-                "not_ready": {
-                    "summary": "Collection empty; problems populated.",
-                    "value": examples.READY_503,
-                }
-            },
-        }
-    }
-
-    health_get = schema["paths"]["/health"]["get"]
-    health_get["responses"]["200"] = {
-        "description": "Service is alive.",
-        "content": {
-            "application/json": {
-                "schema": {"$ref": "#/components/schemas/HealthResponse"},
-                "examples": {
-                    "alive": {
-                        "summary": "Process up and serving HTTP.",
-                        "value": examples.HEALTH_200,
-                    }
-                },
-            }
-        },
-    }
-
-    app.openapi_schema = schema
-    return schema
-
-
-app.openapi = _custom_openapi
-
+app.openapi = lambda: _custom_openapi(app)

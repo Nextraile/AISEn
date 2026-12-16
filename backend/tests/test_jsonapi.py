@@ -30,7 +30,7 @@ class _Collection:
 
 
 def _client():
-    from service import app as service_app
+    from service import main as service_app
 
     service_app.app.state.model = _Model()
     service_app.app.state.collection = _Collection()

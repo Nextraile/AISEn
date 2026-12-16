@@ -11,8 +11,8 @@ from google.genai import errors as genai_errors
 from common import bookkeeping
 from common.config import SETTINGS
 from ingestion.support import paths as ingestion_paths
-from service import app, watch
-from service.app import app as api
+from service import main as app, watch
+from service.main import app as api
 from service.search.ratelimit import SlidingWindowLimiter
 
 
