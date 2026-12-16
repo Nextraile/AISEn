@@ -43,7 +43,9 @@ from .index.query import query_demo
 from .index.upsert import upsert_index
 from .support.locking import IngestLocked, ingest_lock
 from .support.paths import pipeline_paths
-from .pipeline import filter_records, filter_status, normalize
+from .filter.stage import filter_records
+from .filter.status import filter_status
+from .normalize.stage import normalize
 from .reporting import (
     _utc_now, _format_duration, _write_run_summary,
     begin_run, set_run_stage, preserve_failed_run_marker, finish_run,

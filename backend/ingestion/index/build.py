@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 
 from common.model_window import model_windows
-from ..pipeline import filter_version
+from ..filter.version import filter_version
 from ..reporting import ProgressReporter, _utc_now
 from ..support import settings
 from ..support.paths import index_state_path, pipeline_paths

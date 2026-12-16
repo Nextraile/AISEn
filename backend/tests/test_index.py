@@ -6,7 +6,8 @@ from contextlib import nullcontext
 import pytest
 
 from ingestion.index import backup as backup_module, build, chroma, delete, ids, query, state, upsert, vectors
-from ingestion import ingest, pipeline
+from ingestion.filter.version import filter_version
+from ingestion import ingest
 from ingestion.support import durable, settings as ingestion_settings
 
 # ---------- main --index / --sync integration ----------
@@ -152,7 +153,7 @@ def _refined(title, description, **extra):
         "description": description,
         "title_normalized": title,
         "description_normalized": description,
-        "filter_version": pipeline.filter_version(),
+        "filter_version": filter_version(),
     }
     item.update(extra)
     return item
@@ -355,7 +356,7 @@ def test_upsert_index_names_an_empty_refined_as_filter_keeping_nothing(tmp_path)
     json_path = tmp_path / "refined.json"
     json_path.write_text("[]", encoding="utf-8")
     client = FakeClient()
-    _filtered_collection(client, pipeline.filter_version())
+    _filtered_collection(client, filter_version())
 
     with pytest.raises(ValueError) as excinfo:
         upsert.upsert_index(
@@ -1631,7 +1632,7 @@ def test_build_index_stores_filter_version(tmp_path):
     )
     assert (
         client.created_metadata["filter_version"]
-        == pipeline.filter_version()
+        == filter_version()
     )
 
 

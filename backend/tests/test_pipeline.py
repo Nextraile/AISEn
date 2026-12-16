@@ -22,14 +22,12 @@ from pathlib import Path
 import pytest
 
 from ingestion import ingest, journal
+from ingestion.filter import ladder, stage as filter_stage, verify, version
 from ingestion.harvest import records as harvest
-from ingestion import pipeline as pipeline_module
+from ingestion.normalize import rules, stage as normalize_stage
+from ingestion.normalize.stage import normalize
+from ingestion.normalize.rules import NORMALIZE_MAX_ITERATIONS, NORMALIZATION_VERSION
 from ingestion.support import durable, paths
-from ingestion.pipeline import (
-    NORMALIZE_MAX_ITERATIONS,
-    NORMALIZATION_VERSION,
-    normalize,
-)
 
 RECORD_FIELDS = {
     "title", "description", "creators", "title_normalized", "description_normalized",
@@ -196,7 +194,7 @@ def test_step_order_is_keyword_before_whitespace(tmp_path):
     # against the module's declared order rather than a stripped record.
     steps = entry["normalization_log"]["steps_fired"]
     assert "whitespace" in steps
-    order = pipeline_module._STEP_ORDER
+    order = rules._STEP_ORDER
     assert order.index("keyword") < order.index("whitespace")
 
 
@@ -231,7 +229,7 @@ def test_normalize_fsyncs_the_directory_after_renaming(tmp_path, monkeypatch):
 # ---------- keyword rule, enabled for the test -------------------------------
 @pytest.fixture
 def keyword_enabled(monkeypatch):
-    monkeypatch.setattr(pipeline_module, "KEYWORD_STRIP_ENABLED", True)
+    monkeypatch.setattr(rules, "KEYWORD_STRIP_ENABLED", True)
 
 
 def test_keyword_block_is_stripped_repeatedly(tmp_path, keyword_enabled):
@@ -314,7 +312,7 @@ def test_strip_over_40_words_is_logged(tmp_path, keyword_enabled):
 
 
 def test_keyword_rule_is_shipped_disabled(tmp_path):
-    assert pipeline_module.KEYWORD_STRIP_ENABLED is False
+    assert rules.KEYWORD_STRIP_ENABLED is False
 
     write_harvested(
         tmp_path,
@@ -338,12 +336,12 @@ def test_embedding_window_follows_the_model_and_is_read_once(monkeypatch):
     # The window is read from the model, not hardcoded, and cached: the loader
     # must run once however many strips ask for it.
     calls = []
-    monkeypatch.setattr(pipeline_module, "_WINDOW_TOKENS", None)
+    monkeypatch.setattr(normalize_stage, "_WINDOW_TOKENS", None)
     monkeypatch.setattr(
-        pipeline_module, "_load_window_tokens", lambda: calls.append(1) or 128
+        normalize_stage, "_load_window_tokens", lambda: calls.append(1) or 128
     )
-    assert pipeline_module._embedding_window_tokens() == 128
-    assert pipeline_module._embedding_window_tokens() == 128
+    assert normalize_stage._embedding_window_tokens() == 128
+    assert normalize_stage._embedding_window_tokens() == 128
     assert len(calls) == 1
 
 
@@ -355,23 +353,23 @@ def test_load_window_tokens_delegates_to_model_windows(monkeypatch):
         def __init__(self, name, device=None):
             self.max_seq_length = 128
 
-    monkeypatch.setattr(pipeline_module, "_WINDOW_TOKENS", None)
+    monkeypatch.setattr(normalize_stage, "_WINDOW_TOKENS", None)
     monkeypatch.setitem(
         sys.modules,
         "sentence_transformers",
         types.SimpleNamespace(SentenceTransformer=StubTransformer),
     )
 
-    assert pipeline_module._load_window_tokens() == 128
+    assert normalize_stage._load_window_tokens() == 128
 
 
 def test_embedding_window_refuses_a_value_that_is_not_a_positive_int(monkeypatch):
     # A missing or nonsensical `max_seq_length` must fail loudly, not silently
     # place every stripped span outside an unknown window.
-    monkeypatch.setattr(pipeline_module, "_WINDOW_TOKENS", None)
-    monkeypatch.setattr(pipeline_module, "_load_window_tokens", lambda: None)
+    monkeypatch.setattr(normalize_stage, "_WINDOW_TOKENS", None)
+    monkeypatch.setattr(normalize_stage, "_load_window_tokens", lambda: None)
     with pytest.raises(RuntimeError, match="max_seq_length"):
-        pipeline_module._embedding_window_tokens()
+        normalize_stage._embedding_window_tokens()
 
 
 def test_keyword_strip_in_window_is_null_only_because_nothing_stripped(tmp_path):
@@ -501,18 +499,18 @@ def test_manifest_has_no_timestamp_and_counts_the_lines(tmp_path):
     assert manifest["record_count"] == len(lines) == stats["records"] == stats["lines_in"]
     harvested = paths.pipeline_paths(tmp_path).harvested
     assert manifest["input_sha256"] == hashlib.sha256(harvested.read_bytes()).hexdigest()
-    assert manifest["filter_version"] == pipeline_module.filter_version()
+    assert manifest["filter_version"] == version.filter_version()
 
 
 def test_reconciliation_failure_is_loud(tmp_path, monkeypatch):
     write_harvested(tmp_path, [harvested_line(identifier="oai:1")])
-    original = pipeline_module._normalize_record
+    original = rules._normalize_record
 
     def serialize_nothing(record, version):
         original(record, version)
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(pipeline_module, "_normalize_record", serialize_nothing)
+    monkeypatch.setattr(rules, "_normalize_record", serialize_nothing)
     with pytest.raises(RuntimeError, match="boom"):
         run_normalize(tmp_path)
 
@@ -568,7 +566,7 @@ def test_cli_target_is_still_the_harvest_target():
 
 
 # ---------- stage 3: filter ------------------------------------------------
-FILTER_VERSION = pipeline_module.filter_version()
+FILTER_VERSION = version.filter_version()
 
 
 def normalized_record(
@@ -636,7 +634,7 @@ def write_normalized(tmp_path, records):
 
 def run_filter(tmp_path):
     out = paths.pipeline_paths(tmp_path)
-    return pipeline_module.filter_records(out.normalized, out_paths=out)
+    return filter_stage.filter_records(out.normalized, out_paths=out)
 
 
 def read_verdicts(tmp_path):
@@ -674,7 +672,7 @@ def test_absent_and_placeholder_abstracts_are_rejected(tmp_path, ingest_settings
 def test_every_placeholder_text_is_recognized_by_stage_2(tmp_path, ingest_settings, text):
     # The placeholder rule is applied in stage 2; stage 3 trusts `abstract_state`.
     # This pins that the set stage 3 branches on is the one measured in the plan.
-    assert pipeline_module._abstract_state(text, text) == "placeholder"
+    assert rules._abstract_state(text, text) == "placeholder"
 
 
 def test_long_abstract_has_no_word_floor(tmp_path, ingest_settings):
@@ -1130,7 +1128,7 @@ def test_crash_between_renames_leaves_parseable_refined_and_rerun_repairs(
     )
     out = paths.pipeline_paths(tmp_path)
 
-    real_replace = pipeline_module.os.replace
+    real_replace = filter_stage.os.replace
     calls = {"n": 0}
 
     def crash_on_filtered(src, dst):
@@ -1140,10 +1138,10 @@ def test_crash_between_renames_leaves_parseable_refined_and_rerun_repairs(
             raise RuntimeError("simulated crash between renames")
         return real_replace(src, dst)
 
-    monkeypatch.setattr(pipeline_module.os, "replace", crash_on_filtered)
+    monkeypatch.setattr(filter_stage.os, "replace", crash_on_filtered)
     with pytest.raises(RuntimeError):
         run_filter(tmp_path)
-    monkeypatch.setattr(pipeline_module.os, "replace", real_replace)
+    monkeypatch.setattr(filter_stage.os, "replace", real_replace)
 
     # `refined.json` landed and parses; `filtered.jsonl` is absent (stale).
     assert len(read_refined(tmp_path)) == 2
@@ -1248,17 +1246,17 @@ def test_stage_3_refuses_outputs_that_disagree_on_line_count(
     out.filtered.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
 
     with pytest.raises(ValueError) as error:
-        pipeline_module.verify_outputs(temp_dir=str(tmp_path))
+        verify.verify_outputs(temp_dir=str(tmp_path))
     assert "disagree" in str(error.value)
 
 
 def test_filter_version_hashes_the_ladder_version_that_is_actually_in_effect():
-    assert pipeline_module._filter_payload()["ladder_version"] == "ladder-v1"
-    assert pipeline_module.FILTER_LADDER_VERSION == "ladder-v1"
+    assert version._filter_payload()["ladder_version"] == "ladder-v1"
+    assert ladder.FILTER_LADDER_VERSION == "ladder-v1"
 
 
 def test_pipeline_defines_each_ladder_constant_once():
-    source_path = Path(pipeline_module.__file__)
+    source_path = Path(ladder.__file__)
     tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
     assigned = [
         target.id
@@ -1287,7 +1285,7 @@ def test_stage_3_refuses_outputs_that_disagree_on_filter_version(
     out.refined.write_text(json.dumps(refined), encoding="utf-8")
 
     with pytest.raises(ValueError) as error:
-        pipeline_module.verify_outputs(temp_dir=str(tmp_path))
+        verify.verify_outputs(temp_dir=str(tmp_path))
     assert "filter_version" in str(error.value)
 
 
@@ -1317,7 +1315,7 @@ def test_verify_outputs_detects_stale_pair_with_matching_counts(
     )
 
     with pytest.raises(ValueError) as error:
-        pipeline_module.verify_outputs(temp_dir=str(tmp_path))
+        verify.verify_outputs(temp_dir=str(tmp_path))
     assert "disagree" in str(error.value)
     assert "oai:stale" in str(error.value)
 
@@ -1334,7 +1332,7 @@ def test_verify_outputs_accepts_an_honest_pair(tmp_path, ingest_settings):
     run_filter(tmp_path)
 
     # An honest pair passes; the identity check must not over-reject.
-    pipeline_module.verify_outputs(temp_dir=str(tmp_path))
+    verify.verify_outputs(temp_dir=str(tmp_path))
 
 
 def test_verify_outputs_detects_reordered_kept_sequence(tmp_path, ingest_settings):
@@ -1358,7 +1356,7 @@ def test_verify_outputs_detects_reordered_kept_sequence(tmp_path, ingest_setting
     )
 
     with pytest.raises(ValueError) as error:
-        pipeline_module.verify_outputs(temp_dir=str(tmp_path))
+        verify.verify_outputs(temp_dir=str(tmp_path))
     assert "disagree" in str(error.value)
 
 
@@ -1385,12 +1383,12 @@ def test_verify_outputs_validates_the_given_out_paths(tmp_path, ingest_settings)
     default.refined.write_text("[]", encoding="utf-8")
 
     # Honest given pair passes even though the default names are broken.
-    pipeline_module.verify_outputs(out_paths=custom)
+    verify.verify_outputs(out_paths=custom)
 
     # Break the given pair instead: it must be the one reported.
     custom.refined.write_text("[]", encoding="utf-8")
     with pytest.raises(ValueError) as error:
-        pipeline_module.verify_outputs(out_paths=custom)
+        verify.verify_outputs(out_paths=custom)
     assert "custom_filtered.jsonl" in str(error.value)
 
 
