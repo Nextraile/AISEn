@@ -7,7 +7,7 @@ import pytest
 from fakes import make_metadata, write_documents
 from ingestion import harvest as harvest_module
 from ingestion import ingest, sync as sync_module
-from ingestion.support import paths, settings as ingestion_settings
+from ingestion.support import durable, paths, settings as ingestion_settings
 
 # ---------- incremental sync ----------
 class FakeSyncRecord:
@@ -163,7 +163,7 @@ def test_incremental_harvest_writes_the_artifact_before_the_watermark(
     client = FakeSyncClient([])
 
     order = []
-    original = ingest._atomic_write
+    original = durable._atomic_write
 
     def spy(path, text):
         path = Path(path)
@@ -173,7 +173,7 @@ def test_incremental_harvest_writes_the_artifact_before_the_watermark(
             order.append("state")
         original(path, text)
 
-    monkeypatch.setattr(ingest, "_atomic_write", spy)
+    monkeypatch.setattr(durable, "_atomic_write", spy)
     sync_module.incremental_harvest(
         temp_dir=temp_dir,
         now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
@@ -208,7 +208,7 @@ def test_incremental_harvest_writes_the_artifact_before_the_watermark_on_replay(
     client = FakeSyncClient([])
 
     order = []
-    original = ingest._atomic_write
+    original = durable._atomic_write
 
     def spy(path, text):
         path = Path(path)
@@ -218,7 +218,7 @@ def test_incremental_harvest_writes_the_artifact_before_the_watermark_on_replay(
             order.append("state")
         original(path, text)
 
-    monkeypatch.setattr(ingest, "_atomic_write", spy)
+    monkeypatch.setattr(durable, "_atomic_write", spy)
     sync_module.incremental_harvest(
         temp_dir=temp_dir,
         now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),

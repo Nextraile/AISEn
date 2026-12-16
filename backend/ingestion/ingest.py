@@ -41,7 +41,6 @@ from common.device import resolve_device
 from .support import settings
 from .harvest import OAIRecordError, _resume_snapshot, harvest
 from .index import build_index, delete_index_records, query_demo, upsert_index
-from .journal import _atomic_write
 from .support.locking import IngestLocked, ingest_lock
 from .support.paths import pipeline_paths
 from .pipeline import filter_records, filter_status, normalize

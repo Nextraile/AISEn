@@ -21,8 +21,8 @@ from typing import Iterable
 
 import requests
 
-from .support import settings
-from .journal import _load_harvest_state, _read_harvested, _write
+from .support import durable, settings
+from .journal import _load_harvest_state, _read_harvested
 from .support.paths import harvest_paths, pipeline_paths
 from .reporting import ProgressReporter, _utc_now
 
@@ -607,9 +607,9 @@ def harvest(
         """
         if not page:
             return
-        _write(harvested_path, _harvested_lines(items))
+        durable._atomic_write(harvested_path, _harvested_lines(items))
         page.clear()
-        _write(
+        durable._atomic_write(
             state_path,
             json.dumps(
                 _state_payload(

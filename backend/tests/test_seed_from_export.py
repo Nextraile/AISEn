@@ -17,7 +17,7 @@ import pytest
 
 from ingestion import harvest as harvest_module
 from ingestion import seed_from_export
-from ingestion.support import paths
+from ingestion.support import durable, paths
 
 # `ingestion.ingest` is deliberately not imported. It used to be, purely so
 # `journal._write` could find `_atomic_write`, and that side effect hid the bug
@@ -224,7 +224,7 @@ def test_artifact_is_renamed_into_place_not_written_as_one_string(
     it made the peak RSS a multiple of the output. The `_atomic_write` refusal
     below fails on any attempt to persist the artifact from one joined string.
     """
-    from ingestion import journal
+    from ingestion.support import durable
 
     calls: list[tuple] = []
     real_fsync = os.fsync
@@ -241,14 +241,18 @@ def test_artifact_is_renamed_into_place_not_written_as_one_string(
     monkeypatch.setattr(os, "fsync", spy_fsync)
     monkeypatch.setattr(os, "replace", spy_replace)
     monkeypatch.setattr(
-        journal, "_fsync_directory", lambda directory: calls.append(("dir_fsync", str(directory)))
+        durable, "_fsync_directory", lambda directory: calls.append(("dir_fsync", str(directory)))
     )
-    monkeypatch.setattr(
-        journal, "_atomic_write",
-        lambda path, text: pytest.fail(
-            f"the artifact was persisted as one string via _atomic_write({path})"
-        ),
-    )
+    real_atomic_write = durable._atomic_write
+
+    def refuse_artifact_write(path, text):
+        if pathlib.Path(path).name == "harvested.jsonl":
+            pytest.fail(
+                f"the artifact was persisted as one string via _atomic_write({path})"
+            )
+        return real_atomic_write(path, text)
+
+    monkeypatch.setattr(durable, "_atomic_write", refuse_artifact_write)
 
     _, temp, _ = seed_into(tmp_path, [
         dump_entry(f"oai:test:{i}", "2020-01-07", title=[f"Judul {i}"])

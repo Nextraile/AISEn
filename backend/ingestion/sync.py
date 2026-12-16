@@ -17,12 +17,12 @@ import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .support import settings
+from .support import durable, settings
 from .harvest import (
     OAIRecordError, STATE_SCHEMA, _RepairingClient, _dublin_core,
     _harvested_lines, _harvested_record, _page_sha256,
 )
-from .journal import _load_harvest_state, _read_harvested, _write
+from .journal import _load_harvest_state, _read_harvested
 from .support.paths import harvest_paths, pipeline_paths
 from .reporting import ProgressReporter, _utc_now
 
@@ -428,7 +428,7 @@ def incremental_harvest(
     else:
         next_from = from_stamp
 
-    _write(harvested_path, _harvested_lines(merged))
+    durable._atomic_write(harvested_path, _harvested_lines(merged))
 
     # Only now, with the rename durable, may the watermark move.
     next_state = dict(state or {})
@@ -439,7 +439,7 @@ def incremental_harvest(
         "endpoint": endpoint,
         "updated_at": _utc_now(),
     })
-    _write(state_path, json.dumps(next_state, indent=2) + "\n")
+    durable._atomic_write(state_path, json.dumps(next_state, indent=2) + "\n")
 
     dropped_final = {reason: count for reason, count in dropped.items() if count}
     records_kept = len(delta)

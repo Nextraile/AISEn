@@ -11,9 +11,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .support import settings
+from .support import durable, settings
 from .harvest import OAIRecordError
-from .journal import _write
 from .support.paths import sync_failure_path, sync_pending_path, sync_state_path
 from .reporting import _utc_now
 
@@ -50,7 +49,7 @@ def _write_sync_failure(error: OAIRecordError) -> None:
         "occurred_at": _utc_now(),
     }
     path = sync_failure_path()
-    _write(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    durable._atomic_write(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
 
 def _clear_sync_failure() -> None:

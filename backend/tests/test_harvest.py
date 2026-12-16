@@ -15,7 +15,7 @@ import requests
 from fakes import FakeRecord, make_metadata
 from ingestion import harvest as harvest_module
 from ingestion import ingest, journal, reporting
-from ingestion.support import paths
+from ingestion.support import durable, paths
 
 
 DC_FIELDS = {
@@ -687,14 +687,14 @@ def test_harvest_commits_the_cursor_at_each_page_boundary(tmp_path, monkeypatch)
     stream = FakePagedStream([paged("A", 2), paged("B", 2), paged("C", 2)])
 
     seen = []
-    original = ingest._atomic_write
+    original = durable._atomic_write
 
     def spy(path, text):
         if path.name == "harvest_state.json":
             seen.append(json.loads(text))
         original(path, text)
 
-    monkeypatch.setattr(ingest, "_atomic_write", spy)
+    monkeypatch.setattr(durable, "_atomic_write", spy)
     harvest_into(tmp_path, target=100, records=stream)
 
     assert [entry["next_token"] for entry in seen] == [
@@ -725,14 +725,14 @@ def test_page_cursor_advances_even_when_a_record_on_the_page_is_skipped(
     ]
 
     seen = []
-    original = ingest._atomic_write
+    original = durable._atomic_write
 
     def spy(path, text):
         if path.name == "harvest_state.json":
             seen.append(json.loads(text))
         original(path, text)
 
-    monkeypatch.setattr(ingest, "_atomic_write", spy)
+    monkeypatch.setattr(durable, "_atomic_write", spy)
     harvest_into(tmp_path, target=100, records=FakePagedStream(pages))
 
     assert [entry["next_token"] for entry in seen] == [None, "offset=100"]
@@ -921,21 +921,21 @@ def _write_harvested(temp_dir, records):
 # ---------- durable write ---------------------------------------------------
 def test_atomic_write_fsyncs_the_directory(tmp_path, monkeypatch):
     seen = []
-    original = journal._fsync_directory
+    original = durable._fsync_directory
 
     def record(directory):
         seen.append(directory)
         return original(directory)
 
-    monkeypatch.setattr(journal, "_fsync_directory", record)
+    monkeypatch.setattr(durable, "_fsync_directory", record)
     sub = tmp_path / "sub"
     sub.mkdir()
 
-    journal._atomic_write(sub / "file.txt", "x")
+    durable._atomic_write(sub / "file.txt", "x")
 
     assert seen == [sub]
     assert (sub / "file.txt").read_text(encoding="utf-8") == "x"
-    assert journal._fsync_directory(tmp_path / "does-not-exist") is None
+    assert durable._fsync_directory(tmp_path / "does-not-exist") is None
 
 
 def test_progress_reporter_heartbeat_runs_during_a_blocked_iterator(caplog):

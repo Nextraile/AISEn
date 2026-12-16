@@ -42,7 +42,7 @@ from pathlib import Path
 from common.model_window import model_windows
 
 from .harvest import UNKNOWN_DATE, _as_list, _first
-from .journal import _atomic_write, _fsync_directory
+from .support import durable
 from .support.paths import pipeline_paths
 from .reporting import ProgressReporter
 
@@ -631,7 +631,7 @@ def normalize(
         sink.flush()
         os.fsync(sink.fileno())
     os.replace(tmp_path, normalized_path)
-    _fsync_directory(normalized_path.parent)
+    durable._fsync_directory(normalized_path.parent)
 
     if limit is None and records_written != lines_in:
         raise RuntimeError(
@@ -645,7 +645,7 @@ def normalize(
         "filter_version": version,
     }
     if limit is None:
-        _atomic_write(
+        durable._atomic_write(
             manifest_path,
             json.dumps(manifest, sort_keys=True, indent=2, ensure_ascii=False) + "\n",
         )
@@ -1236,9 +1236,9 @@ def filter_records(
     # Rename order is the crash contract: `refined.json` first, so the index
     # always reads a complete array even if the process dies between the two.
     os.replace(refined_tmp, out_paths.refined)
-    _fsync_directory(out_paths.refined.parent)
+    durable._fsync_directory(out_paths.refined.parent)
     os.replace(filtered_tmp, out_paths.filtered)
-    _fsync_directory(out_paths.filtered.parent)
+    durable._fsync_directory(out_paths.filtered.parent)
 
     # Post-rename: the pair that is now on disk must reconcile, or the run
     # reports failure rather than leaving an inconsistent pair behind.

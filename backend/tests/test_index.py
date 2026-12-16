@@ -7,7 +7,7 @@ import pytest
 
 from ingestion import index as index_module
 from ingestion import ingest
-from ingestion.support import settings as ingestion_settings
+from ingestion.support import durable, settings as ingestion_settings
 
 # ---------- main --index / --sync integration ----------
 def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch, ingest_settings):
@@ -1426,13 +1426,13 @@ def test_vector_cache_width_header_is_written_atomically(tmp_path, monkeypatch):
     # discarding a finished encode cache. The header now goes through the same
     # atomic write as the rest of the state files.
     writes = []
-    real_atomic_write = ingest._atomic_write
+    real_atomic_write = durable._atomic_write
 
     def spy(path, text):
         writes.append(path)
         real_atomic_write(path, text)
 
-    monkeypatch.setattr(ingest, "_atomic_write", spy)
+    monkeypatch.setattr(durable, "_atomic_write", spy)
 
     cache_path = tmp_path / "index_vectors.npy"
     index_module._append_vectors(cache_path, [[1.0, 0.0], [0.0, 1.0]])

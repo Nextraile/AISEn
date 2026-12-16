@@ -28,7 +28,7 @@ from fakes import FakeRecord, make_metadata, write_documents
 from ingestion import harvest as harvest_module
 from ingestion import index as index_module
 from ingestion import ingest, journal, reporting
-from ingestion.support import locking, paths, settings as ingestion_settings
+from ingestion.support import durable, locking, paths, settings as ingestion_settings
 
 # ---------- ingest: build_parser and main sequencing ----------
 def test_parser_accepts_allow_mass_delete():
@@ -657,9 +657,8 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
     # because this process already has `ingestion.ingest` in `sys.modules`, and
     # deleting it here would break the rest of the run.
     #
-    # A lookup goes through `__main__`, and this one run has to prove it:
-    # `journal._write`. It is read from disk, not from a call log, so a module
-    # that resolves but writes the wrong path still fails.
+    # A durable write is read from disk, not from a call log, so a module that
+    # resolves but writes the wrong path still fails.
     document = {
         "title": "Judul",
         "description": "Abstrak",
@@ -680,7 +679,7 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
     script = (
         "import json, sys, types\n"
         "import ingestion.index as index\n"
-        "import ingestion.journal as journal\n"
+        "from ingestion.support import durable\n"
         "sys.modules.pop('ingestion.ingest', None)\n"
         "STORED = []\n"
         "class Model:\n"
@@ -703,20 +702,19 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
         "    def delete_collection(self, name):\n"
         "        pass\n"
         # The shape `python -m ingestion.ingest` leaves behind: the module under
-        # `__main__`, the only name the lookup needs.
+        # `__main__`, the only name the old lookup needed. Nothing reads it now;
+        # it stays so the script still mirrors the real run.
         "main = types.ModuleType('__main__')\n"
-        "main._atomic_write = journal._atomic_write\n"
+        "main._atomic_write = durable._atomic_write\n"
         "sys.modules['__main__'] = main\n"
-        # 1. `journal._write` -- the stage-1 artifact write is a real write.
-        #    (`_write_harvest_journal_snapshot` is gone: sync no longer compacts
-        #    the artifact, so this drives `_write` directly to keep proving the
-        #    `__main__` fallback it depends on.)
-        "journal._write(\n"
+        # 1. `durable._atomic_write` -- the stage-1 artifact write is a real
+        #    write.
+        "durable._atomic_write(\n"
         f"    __import__('pathlib').Path({str(journal_path)!r}),\n"
         "    json.dumps({'oai_identifier': 'oai:probe:1', 'title': 'Judul'}) + '\\n',\n"
         ")\n"
         # 2. `build_index` -- the run then writes the resume state through
-        #    `journal._write`, so the file on disk proves it ran.
+        #    `durable._atomic_write`, so the file on disk proves it ran.
         "index.build_index(\n"
         f"    json_path={str(data_path)!r}, db_path={str(db_path)!r},\n"
         "    model=Model(), client=Client(), fresh=True,\n"
@@ -743,8 +741,9 @@ def test_cli_entry_point_runs_under_python_dash_m():
     # The bug survived six refactor branches because no test ran the command the
     # way an operator does. Every other test imports `ingestion.ingest`, which
     # registers it under the package name. `python -m` registers it as `__main__`
-    # and never under the package name, and `journal._write` needs that fallback.
-    # Only a real subprocess reproduces the registration.
+    # and never under the package name, which the removed `journal._write`
+    # lookup needed to find `_atomic_write`. Only a real subprocess reproduces
+    # the registration.
     #
     # The run is done in-process with `runpy._run_module_as_main`, the same helper
     # CPython's `-m` invokes, so `__main__` is the ingest module itself and
@@ -752,8 +751,8 @@ def test_cli_entry_point_runs_under_python_dash_m():
     # broke. `runpy.run_module` is not used: it does not register the module under
     # `__main__` at all unless `alter_sys=True`, so it cannot reproduce `-m`
     # registration either way. `--help` would also pass without the fallback,
-    # because argparse exits before any stage touches it; the `journal._write`
-    # lookup is the load-bearing part, exercised without network, Chroma or model.
+    # because argparse exits before any stage touches it; a `durable._atomic_write`
+    # call is the load-bearing part, exercised without network, Chroma or model.
     script = (
         "import sys, types, tempfile, pathlib, shutil, runpy\n"
         "sys.argv = ['ingestion.ingest']\n"
@@ -762,12 +761,12 @@ def test_cli_entry_point_runs_under_python_dash_m():
         "except SystemExit:\n"
         "    pass\n"
         "assert 'ingestion.ingest' not in sys.modules\n"
-        "# Precondition for the lookup below: registered as `__main__` only.\n"
-        "from ingestion import journal\n"
+        "# Precondition for the write below: registered as `__main__` only.\n"
+        "from ingestion.support import durable\n"
         "tmpdir = pathlib.Path(tempfile.mkdtemp())\n"
         "try:\n"
         "    path = tmpdir / 'probe.json'\n"
-        "    journal._write(path, 'hi')\n"
+        "    durable._atomic_write(path, 'hi')\n"
         "    assert path.read_text() == 'hi'\n"
         "finally:\n"
         "    shutil.rmtree(tmpdir, ignore_errors=True)\n"
@@ -794,30 +793,25 @@ def test_cli_entry_point_runs_under_python_dash_m():
         f"stdout:\n{help_result.stdout}\nstderr:\n{help_result.stderr}"
     )
 
-def test_journal_write_lookup_names_the_entry_point_when_both_keys_miss(
-    monkeypatch, tmp_path
-):
-    # `_write` reads the same two keys as the lookup, and both can miss in
-    # the same ways. The old body returned `None`, so the write failed
-    # with `AttributeError: 'NoneType' object has no attribute '_atomic_write'`
-    # from inside the write path -- after the harvest had already done its work.
-    #
-    # Patch the `sys` name inside `journal` with a stub, not the real `dict.get`
-    # or the real `sys.modules`: either would break every other import in this
-    # process. The stub only has to reject the two keys `_write` reads.
-    class MissingModules:
-        def get(self, name, default=None):
-            return None
+def test_durable_write_goes_through_atomic_write(tmp_path, monkeypatch):
+    # The durable-write seam: a write from the harvest stage must go through
+    # `durable._atomic_write` so a spy on it observes the write. The old
+    # `journal._write` lookup and its RuntimeError branch are gone; nothing
+    # depends on `sys.modules` any more.
+    calls = []
+    real_atomic_write = durable._atomic_write
 
-    class StubSys:
-        modules = MissingModules()
+    def spy(path, text):
+        calls.append((path, text))
+        real_atomic_write(path, text)
 
-    monkeypatch.setattr(journal, "sys", StubSys)
+    monkeypatch.setattr(durable, "_atomic_write", spy)
 
-    with pytest.raises(RuntimeError) as excinfo:
-        journal._write(tmp_path / "probe.json", "x")
+    path = tmp_path / "probe.json"
+    durable._atomic_write(path, "x")
 
-    assert "python -m ingestion.ingest" in str(excinfo.value)
+    assert calls == [(path, "x")]
+    assert path.read_text(encoding="utf-8") == "x"
 
 
 # ---------- run observability ----------

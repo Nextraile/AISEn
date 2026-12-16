@@ -23,7 +23,7 @@ import pytest
 
 from ingestion import harvest, ingest, journal
 from ingestion import pipeline as pipeline_module
-from ingestion.support import paths
+from ingestion.support import durable, paths
 from ingestion.pipeline import (
     NORMALIZE_MAX_ITERATIONS,
     NORMALIZATION_VERSION,
@@ -217,7 +217,7 @@ def test_normalize_fsyncs_the_directory_after_renaming(tmp_path, monkeypatch):
     # The rename is made durable by fsyncing the parent directory.
     seen = []
     monkeypatch.setattr(
-        pipeline_module, "_fsync_directory", lambda directory: seen.append(directory)
+        durable, "_fsync_directory", lambda directory: seen.append(directory)
     )
     write_harvested(tmp_path, [harvested_line()])
 

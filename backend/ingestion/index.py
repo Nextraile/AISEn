@@ -7,8 +7,7 @@ state, the vector cache, and the four entry points `build_index`,
 
 The index reads Chroma and resolves the embedding device through this module's
 own imports (`chromadb`, `common.device.resolve_device`), so tests patch them
-on this module. Durable writes go through `journal._write`, which resolves
-`_atomic_write` on the `ingest` module so `tests/test_ingest.py` can substitute it.
+on this module. Durable writes go through `support.durable._atomic_write`.
 """
 
 from __future__ import annotations
@@ -28,9 +27,8 @@ import numpy as np
 from common.device import resolve_device
 from common.model_window import model_windows
 from service.search.ranking import rank_results
-from .support import settings
+from .support import durable, settings
 from .harvest import UNKNOWN_DATE, _as_list, _first
-from .journal import _write
 from .support.paths import index_state_path, pipeline_paths
 from .pipeline import filter_version
 from .reporting import ProgressReporter, _format_duration, _utc_now
@@ -231,7 +229,7 @@ def _load_index_state(path: Path) -> dict | None:
 
 
 def _write_index_state(path: Path, payload: dict) -> None:
-    _write(path, json.dumps(payload, indent=2) + "\n")
+    durable._atomic_write(path, json.dumps(payload, indent=2) + "\n")
 
 
 def _resumable_stored_ids(
@@ -491,7 +489,7 @@ def _append_vectors(cache_path: Path, rows: Sequence[Sequence[float]]) -> None:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     header = cache_path.parent / (cache_path.name + ".width")
     if not header.exists():
-        _write(header, str(width))
+        durable._atomic_write(header, str(width))
     matrix = np.asarray(rows, dtype=np.float32)
     with cache_path.open("ab") as handle:
         handle.write(matrix.tobytes())
