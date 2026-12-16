@@ -11,8 +11,9 @@ from google.genai import errors as genai_errors
 from common import bookkeeping
 from common.config import SETTINGS
 from ingestion.support import paths as ingestion_paths
-from service import main as app, watch
+from service import main as app
 from service.main import app as api
+from service.watch import loop, notify
 from service.search.ratelimit import SlidingWindowLimiter
 
 
@@ -782,9 +783,9 @@ def test_real_marker_file_drives_ready_and_watcher_end_to_end(tmp_path, monkeypa
     assert body["oai_sync_failure"] == written
 
     messages = []
-    monkeypatch.setattr(watch, "notify", messages.append)
+    monkeypatch.setattr(notify, "notify", messages.append)
 
-    signature = watch._observe_sync_failure(body["oai_sync_failure"], None)
+    signature = loop._observe_sync_failure(body["oai_sync_failure"], None)
     assert signature is not None
     assert len(messages) == 1 and "BLOCKED" in messages[0]
 
@@ -793,7 +794,7 @@ def test_real_marker_file_drives_ready_and_watcher_end_to_end(tmp_path, monkeypa
     body = make_client([0.1]).get("/ready").json()
     assert body["oai_sync_failure"] is None
 
-    assert watch._observe_sync_failure(body["oai_sync_failure"], signature) is None
+    assert loop._observe_sync_failure(body["oai_sync_failure"], signature) is None
     assert len(messages) == 2 and "cleared" in messages[1].lower()
 
 

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from service import watch
+from service.watch import loop, notify, probe
 
 
 class FakeResponse:
@@ -36,7 +36,7 @@ def test_probe_returns_oai_sync_failure_from_ready(monkeypatch):
         "error": "OAI_RECORD_BLOCKED: broken source record",
     }
     monkeypatch.setattr(
-        watch.urllib.request,
+        probe.urllib.request,
         "urlopen",
         lambda *args, **kwargs: FakeResponse({
             "status": "ok",
@@ -44,7 +44,7 @@ def test_probe_returns_oai_sync_failure_from_ready(monkeypatch):
         }),
     )
 
-    healthy, detail, reported = watch.probe()
+    healthy, detail, reported = probe.probe()
 
     assert healthy is True
     assert detail == "status=200"
@@ -53,7 +53,7 @@ def test_probe_returns_oai_sync_failure_from_ready(monkeypatch):
 
 def test_watch_alerts_once_for_persistent_oai_sync_failure_and_on_recovery(monkeypatch):
     messages = []
-    monkeypatch.setattr(watch, "notify", messages.append)
+    monkeypatch.setattr(notify, "notify", messages.append)
     failure = {
         "status": "blocked",
         "kind": "oai_record",
@@ -62,7 +62,7 @@ def test_watch_alerts_once_for_persistent_oai_sync_failure_and_on_recovery(monke
         "occurred_at": "2026-11-30T00:00:00+00:00",
     }
 
-    signature = watch._observe_sync_failure(failure, None)
+    signature = loop._observe_sync_failure(failure, None)
     assert signature is not None
     assert len(messages) == 1
     assert "BLOCKED" in messages[0]
@@ -70,54 +70,54 @@ def test_watch_alerts_once_for_persistent_oai_sync_failure_and_on_recovery(monke
     # A daily retry rewrites the timestamp but not the actual failure. Do not
     # spam the webhook with the same unresolved record on every poll.
     repeated = dict(failure, occurred_at="2026-12-01T00:00:00+00:00")
-    assert watch._observe_sync_failure(repeated, signature) == signature
+    assert loop._observe_sync_failure(repeated, signature) == signature
     assert len(messages) == 1
 
-    assert watch._observe_sync_failure(None, signature) is None
+    assert loop._observe_sync_failure(None, signature) is None
     assert len(messages) == 2
     assert "cleared" in messages[1].lower()
 
 
 def test_unparseable_ready_body_does_not_clear_known_sync_failure(monkeypatch):
     messages = []
-    monkeypatch.setattr(watch, "notify", messages.append)
+    monkeypatch.setattr(notify, "notify", messages.append)
     failure = {
         "status": "blocked",
         "kind": "oai_record",
         "error_type": "OAIRecordError",
         "error": "OAI_RECORD_BLOCKED: broken source record",
     }
-    signature = watch._observe_sync_failure(failure, None)
+    signature = loop._observe_sync_failure(failure, None)
     assert signature is not None
     assert len(messages) == 1
 
     # A 200 whose body is not JSON says nothing about the blocked record, so the
     # watcher must stay silent instead of reporting a blockage that never cleared.
     monkeypatch.setattr(
-        watch.urllib.request,
+        probe.urllib.request,
         "urlopen",
         lambda *args, **kwargs: RawResponse(b"<html>proxy error</html>", status=200),
     )
 
-    healthy, detail, reported = watch.probe()
+    healthy, detail, reported = probe.probe()
     assert healthy is True
     assert detail == "status=200 body=non-JSON response"
-    assert reported is watch.UNKNOWN
+    assert reported is probe.UNKNOWN
 
-    assert watch._observe_sync_failure(reported, signature) == signature
+    assert loop._observe_sync_failure(reported, signature) == signature
     assert len(messages) == 1
 
 
 def test_unreachable_ready_does_not_clear_known_sync_failure(monkeypatch):
     messages = []
-    monkeypatch.setattr(watch, "notify", messages.append)
+    monkeypatch.setattr(notify, "notify", messages.append)
     failure = {
         "status": "blocked",
         "kind": "oai_record",
         "error_type": "OAIRecordError",
         "error": "OAI_RECORD_BLOCKED: broken source record",
     }
-    signature = watch._observe_sync_failure(failure, None)
+    signature = loop._observe_sync_failure(failure, None)
     assert signature is not None
     assert len(messages) == 1
 
@@ -127,20 +127,20 @@ def test_unreachable_ready_does_not_clear_known_sync_failure(monkeypatch):
     def raise_timeout(*args, **kwargs):
         raise TimeoutError("timed out")
 
-    monkeypatch.setattr(watch.urllib.request, "urlopen", raise_timeout)
+    monkeypatch.setattr(probe.urllib.request, "urlopen", raise_timeout)
 
-    healthy, detail, reported = watch.probe()
+    healthy, detail, reported = probe.probe()
     assert healthy is False
     assert detail == "error=TimeoutError: timed out"
-    assert reported is watch.UNKNOWN
+    assert reported is probe.UNKNOWN
 
-    assert watch._observe_sync_failure(reported, signature) == signature
+    assert loop._observe_sync_failure(reported, signature) == signature
     assert len(messages) == 1
 
 
 def test_unreadable_failure_marker_does_not_alert(monkeypatch):
     messages = []
-    monkeypatch.setattr(watch, "notify", messages.append)
+    monkeypatch.setattr(notify, "notify", messages.append)
     # `app.py` synthesises this when the marker file exists but cannot be read
     # or parsed. It carries the raw OSError text, so it changes on every poll.
     unreadable = {
@@ -150,20 +150,20 @@ def test_unreadable_failure_marker_does_not_alert(monkeypatch):
         "[Errno 13] Permission denied: 'data/oai_sync_failure.json'",
     }
 
-    assert watch._observe_sync_failure(unreadable, None) is None
+    assert loop._observe_sync_failure(unreadable, None) is None
     assert len(messages) == 0
 
 
 def test_unreadable_failure_marker_does_not_clear_known_sync_failure(monkeypatch):
     messages = []
-    monkeypatch.setattr(watch, "notify", messages.append)
+    monkeypatch.setattr(notify, "notify", messages.append)
     failure = {
         "status": "blocked",
         "kind": "oai_record",
         "error_type": "OAIRecordError",
         "error": "OAI_RECORD_BLOCKED: broken source record",
     }
-    signature = watch._observe_sync_failure(failure, None)
+    signature = loop._observe_sync_failure(failure, None)
     assert signature is not None
     assert len(messages) == 1
 
@@ -175,52 +175,52 @@ def test_unreadable_failure_marker_does_not_clear_known_sync_failure(monkeypatch
         "[Errno 13] Permission denied: 'data/oai_sync_failure.json'",
     }
 
-    assert watch._observe_sync_failure(unreadable, signature) == signature
+    assert loop._observe_sync_failure(unreadable, signature) == signature
     assert len(messages) == 1
 
 
 def test_unreadable_marker_does_not_block_genuine_recovery(monkeypatch):
     messages = []
-    monkeypatch.setattr(watch, "notify", messages.append)
+    monkeypatch.setattr(notify, "notify", messages.append)
     failure = {
         "status": "blocked",
         "kind": "oai_record",
         "error_type": "OAIRecordError",
         "error": "OAI_RECORD_BLOCKED: broken source record",
     }
-    signature = watch._observe_sync_failure(failure, None)
+    signature = loop._observe_sync_failure(failure, None)
     assert signature is not None
     assert len(messages) == 1
 
     # A readable marker with no failure still clears the blockage.
-    assert watch._observe_sync_failure(None, signature) is None
+    assert loop._observe_sync_failure(None, signature) is None
     assert len(messages) == 2
     assert "cleared" in messages[1].lower()
 
 
 def test_parsed_ready_body_without_failure_keys_still_clears(monkeypatch):
     messages = []
-    monkeypatch.setattr(watch, "notify", messages.append)
+    monkeypatch.setattr(notify, "notify", messages.append)
     failure = {
         "status": "blocked",
         "kind": "oai_record",
         "error_type": "OAIRecordError",
         "error": "OAI_RECORD_BLOCKED: broken source record",
     }
-    signature = watch._observe_sync_failure(failure, None)
+    signature = loop._observe_sync_failure(failure, None)
     assert signature is not None
 
     monkeypatch.setattr(
-        watch.urllib.request,
+        probe.urllib.request,
         "urlopen",
         lambda *args, **kwargs: FakeResponse({"status": "ok"}),
     )
 
-    healthy, detail, reported = watch.probe()
+    healthy, detail, reported = probe.probe()
     assert healthy is True
     assert reported is None
 
-    assert watch._observe_sync_failure(reported, signature) is None
+    assert loop._observe_sync_failure(reported, signature) is None
     assert len(messages) == 2
     assert "cleared" in messages[1].lower()
 
@@ -229,13 +229,13 @@ def test_env_seconds_names_the_variable(monkeypatch):
     monkeypatch.setenv("WATCH_INTERVAL_SECONDS", "soon")
 
     with pytest.raises(SystemExit) as excinfo:
-        watch._env_seconds("WATCH_INTERVAL_SECONDS", "30")
+        probe._env_seconds("WATCH_INTERVAL_SECONDS", "30")
 
     assert "WATCH_INTERVAL_SECONDS" in str(excinfo.value)
     assert "soon" in str(excinfo.value)
 
     monkeypatch.delenv("WATCH_INTERVAL_SECONDS", raising=False)
-    assert watch._env_seconds("WATCH_INTERVAL_SECONDS", "30") == 30.0
+    assert probe._env_seconds("WATCH_INTERVAL_SECONDS", "30") == 30.0
 
 
 def test_log_frame_uses_local_time_with_an_offset(monkeypatch, capsys):
@@ -246,8 +246,8 @@ def test_log_frame_uses_local_time_with_an_offset(monkeypatch, capsys):
         def now(tz=None):
             return frozen
 
-    monkeypatch.setattr(watch, "datetime", FrozenDatetime)
-    watch._log("initial state      healthy")
+    monkeypatch.setattr(notify.datetime, "datetime", FrozenDatetime)
+    notify._log("initial state      healthy")
 
     line = capsys.readouterr().out.strip()
     head, message = line.split("] ", 1)
