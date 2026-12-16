@@ -26,18 +26,19 @@ from common.model_window import model_windows
 
 from service import bookkeeping, schemas
 from service.bookkeeping import _last_ingest, _last_oai_sync_failure
-from service.jsonapi.protocol import (
+from service.jsonapi import params as jsonapi_params
+from service.jsonapi.errors import error_response
+from service.jsonapi.media import (
     JSONAPI_MEDIA_TYPE,
     MediaTypeError,
-    _THRESHOLD_DEFAULT as THRESHOLD_DEFAULT,
-    _THRESHOLD_MAX as THRESHOLD_MAX,
-    _THRESHOLD_MIN as THRESHOLD_MIN,
-    bind_journals_params,
     check_media_types,
-    error_response,
-    journal_id,
-    journal_links,
 )
+from service.jsonapi.params import bind_journals_params
+from service.jsonapi.resources import journal_id, journal_links
+
+THRESHOLD_DEFAULT = jsonapi_params._THRESHOLD_DEFAULT
+THRESHOLD_MAX = jsonapi_params._THRESHOLD_MAX
+THRESHOLD_MIN = jsonapi_params._THRESHOLD_MIN
 from service.middleware import (
     media_type_error,
     request_context,

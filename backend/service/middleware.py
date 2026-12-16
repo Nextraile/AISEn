@@ -15,7 +15,8 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from common.log import configure_logging
-from service.jsonapi.protocol import MediaTypeError, error_response
+from service.jsonapi.errors import error_response
+from service.jsonapi.media import MediaTypeError
 
 log = configure_logging("aisen.search")
 

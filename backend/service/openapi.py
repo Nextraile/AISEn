@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 
 from service import examples, schemas
-from service.jsonapi.protocol import JournalParams
+from service.jsonapi.params import JournalParams
 
 
 def _custom_openapi(target_app: FastAPI) -> dict:
