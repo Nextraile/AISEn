@@ -120,7 +120,7 @@ services:
         APP_UID: ${APP_UID:-10001}
         # Serving image: CPU torch, on purpose. See the note on `api`.
         CUDA_TAG: cpu
-        # The serving image omits ingestion/; service/watch.py is stdlib-only, so
+        # The serving image omits ingestion/; service/watch/ is stdlib-only, so
         # this reuses the same image rather than adding a dependency.
         INGEST: "0"
     image: aisen-watch:latest

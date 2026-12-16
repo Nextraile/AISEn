@@ -14,7 +14,7 @@ when something does not cooperate. Written for the prototype as it exists today.
   from**. If you built it on another machine, copy the whole directory.
 - [ ] Start the app once so the embedding model downloads:
   ```bash
-  uvicorn service.app:app --reload --port 8000 --env-file .env
+  uvicorn service.main:app --reload --port 8000 --env-file .env
   ```
   `--env-file` is what actually feeds `GEMINI_API_KEY` / `GEMINI_MODEL` to a local
   run — without it the API quietly degrades to `list_only`.
@@ -47,7 +47,7 @@ when something does not cooperate. Written for the prototype as it exists today.
   with the curl above until the frontend is updated.)
 - [ ] Sanity-check the relevance gate (there is no separate calibration script):
   ```bash
-  python -m ingestion.ingest --query "analisis kualitas air sungai"
+  python -m ingestion --query "analisis kualitas air sungai"
   ```
   Without Python on the host, the `tools` profile runs the same script:
   ```bash
@@ -61,7 +61,7 @@ when something does not cooperate. Written for the prototype as it exists today.
   `"llm_configured": true`, `"metric": "cosine"`, and `"problems": []`.
 - [ ] Sanity-check the relevance gate (there is no separate calibration script):
   ```bash
-  python -m ingestion.ingest --query "analisis kualitas air sungai"
+  python -m ingestion --query "analisis kualitas air sungai"
   ```
   Expect results around 0.66. Then try an off-topic phrase such as
   `resep rendang padang`; it should score about 0.46. If relevant and off-topic
@@ -80,7 +80,7 @@ when something does not cooperate. Written for the prototype as it exists today.
 
 - [ ] Start the server:
   ```bash
-  uvicorn service.app:app --port 8000 --env-file .env
+  uvicorn service.main:app --port 8000 --env-file .env
   ```
   Prefer this over `docker compose` — fewer moving parts and the model cache is
   already warm. If you are showing the UI, start it too, in another terminal:
@@ -141,7 +141,7 @@ Answers that are honest and short. Do not overclaim.
   relevant phrases put the best hit at 0.74–0.84, while off-topic queries top
   out at 0.559. `0.60` sits in that gap, so it keeps real matches and rejects
   noise. You can reproduce the scores with
-  `python -m ingestion.ingest --query "<phrase>" --min-similarity 0`.
+  `python -m ingestion --query "<phrase>" --min-similarity 0`.
 - **Why did "stunting" return nothing?** One word is too vague: it scores 0.53,
   under the bar. Ask for `faktor risiko stunting pada balita` (0.74). An
   empty result is the intended behaviour when the corpus has nothing clear —

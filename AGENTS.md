@@ -32,8 +32,8 @@ so it must be named with `-f` and its paths are relative to that directory:
 ```bash
 cd backend
 pip install -r requirements.txt
-python -m ingestion.ingest --all                     # only when data/vector_db/ is missing
-uvicorn service.app:app --reload --port 8000 --env-file .env
+python -m ingestion --all                     # only when data/vector_db/ is missing
+uvicorn service.main:app --reload --port 8000 --env-file .env
 pytest
 APP_UID=$(id -u) docker compose -f docker/docker-compose.yml --env-file .env up -d --build --wait
 ```
@@ -64,7 +64,7 @@ docker compose up -d --build --wait                       # UI on :3000
 The `ingestion/` package is only in the `tools`-profile image (`INGEST=1`); the serving image
 does not contain it.
 
-Backend commands fail from the monorepo root: `service/app.py` will not be
+Backend commands fail from the monorepo root: `service/main.py` will not be
 importable and the vector DB will not be found. npm commands fail from the root
 because there is no root `package.json`, and fail from the UNC path
 `\\wsl.localhost\...` — run them inside WSL, or use Docker.

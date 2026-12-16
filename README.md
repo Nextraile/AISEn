@@ -133,8 +133,8 @@ Two terminals, backend first.
 cd backend
 pip install -r requirements.txt
 cp .env.example .env                     # fill GEMINI_API_KEY and GEMINI_MODEL
-python -m ingestion.ingest --all                   # only when data/vector_db/ is missing
-uvicorn service.app:app --reload --port 8000 --env-file .env
+python -m ingestion --all                   # only when data/vector_db/ is missing
+uvicorn service.main:app --reload --port 8000 --env-file .env
 ```
 
 To ingest on a GPU here, install a CUDA torch wheel first — `requirements.txt`
@@ -144,7 +144,7 @@ build:
 
 ```bash
 pip install torch --index-url https://download.pytorch.org/whl/cu126   # match your driver
-EMBED_DEVICE=auto python -m ingestion.ingest --all
+EMBED_DEVICE=auto python -m ingestion --all
 ```
 
 ```bash
@@ -223,7 +223,7 @@ create it as root. A fresh clone has no index. Build it with either path:
 
 ```bash
 # local
-cd backend && python -m ingestion.ingest --all
+cd backend && python -m ingestion --all
 
 # Docker (no Python on the host): ingestion ships only in the `tools` profile
 cd backend && docker compose -f docker/docker-compose.yml --env-file .env --profile tools run --rm tools --all
