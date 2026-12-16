@@ -49,7 +49,7 @@ from .journal import _atomic_write, _fsync_directory
 # because it imported `ingestion.ingest` for the side effect). A migration
 # writes its own two files, so it names the helper directly; the artifact is
 # streamed below rather than passed to `_atomic_write` at all.
-from .paths import harvest_paths, pipeline_paths
+from .support.paths import harvest_paths, pipeline_paths
 from .reporting import _utc_now
 from .sync import (
     OAI_SECOND_GRANULARITY, _format_oai_datestamp, _granularity_unit,

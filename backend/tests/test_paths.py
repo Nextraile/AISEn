@@ -4,7 +4,7 @@ import dataclasses
 
 import pytest
 
-from ingestion import paths
+from ingestion.support import paths
 
 
 # ---------- default root ----------

@@ -6,7 +6,8 @@ from contextlib import nullcontext
 import pytest
 
 from ingestion import index as index_module
-from ingestion import ingest, settings as ingestion_settings
+from ingestion import ingest
+from ingestion.support import settings as ingestion_settings
 
 # ---------- main --index / --sync integration ----------
 def test_main_sync_uses_real_upsert_index(tmp_path, monkeypatch, ingest_settings):

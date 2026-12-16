@@ -16,7 +16,8 @@ import sys
 import pytest
 
 from ingestion import harvest as harvest_module
-from ingestion import paths, seed_from_export
+from ingestion import seed_from_export
+from ingestion.support import paths
 
 # `ingestion.ingest` is deliberately not imported. It used to be, purely so
 # `journal._write` could find `_atomic_write`, and that side effect hid the bug

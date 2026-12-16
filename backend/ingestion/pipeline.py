@@ -43,7 +43,7 @@ from common.model_window import model_windows
 
 from .harvest import UNKNOWN_DATE, _as_list, _first
 from .journal import _atomic_write, _fsync_directory
-from .paths import pipeline_paths
+from .support.paths import pipeline_paths
 from .reporting import ProgressReporter
 
 log = logging.getLogger("aisen.ingest")

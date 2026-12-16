@@ -21,8 +21,9 @@ from pathlib import Path
 
 import pytest
 
-from ingestion import harvest, ingest, journal, paths
+from ingestion import harvest, ingest, journal
 from ingestion import pipeline as pipeline_module
+from ingestion.support import paths
 from ingestion.pipeline import (
     NORMALIZE_MAX_ITERATIONS,
     NORMALIZATION_VERSION,

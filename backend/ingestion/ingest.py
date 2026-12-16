@@ -38,12 +38,12 @@ from typing import Sequence
 import chromadb
 from common.log import configure_logging, new_run_id, reset_run_id, set_run_id
 from common.device import resolve_device
-from . import settings
+from .support import settings
 from .harvest import OAIRecordError, _resume_snapshot, harvest
 from .index import build_index, delete_index_records, query_demo, upsert_index
 from .journal import _atomic_write
-from .locking import IngestLocked, ingest_lock
-from .paths import pipeline_paths
+from .support.locking import IngestLocked, ingest_lock
+from .support.paths import pipeline_paths
 from .pipeline import filter_records, filter_status, normalize
 from .reporting import (
     _utc_now, _format_duration, _write_run_summary,

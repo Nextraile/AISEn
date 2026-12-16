@@ -28,10 +28,10 @@ import numpy as np
 from common.device import resolve_device
 from common.model_window import model_windows
 from service.ranking import rank_results
-from . import settings
+from .support import settings
 from .harvest import UNKNOWN_DATE, _as_list, _first
 from .journal import _write
-from .paths import index_state_path, pipeline_paths
+from .support.paths import index_state_path, pipeline_paths
 from .pipeline import filter_version
 from .reporting import ProgressReporter, _format_duration, _utc_now
 

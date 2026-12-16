@@ -13,8 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, Lock, Thread
 
-from . import settings
-from .paths import history_path, run_marker_path
+from .support import settings
+from .support.paths import history_path, run_marker_path
 
 
 class ProgressReporter:

@@ -11,10 +11,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import settings
+from .support import settings
 from .harvest import OAIRecordError
 from .journal import _write
-from .paths import sync_failure_path, sync_pending_path, sync_state_path
+from .support.paths import sync_failure_path, sync_pending_path, sync_state_path
 from .reporting import _utc_now
 
 

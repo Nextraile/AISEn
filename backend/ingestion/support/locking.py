@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Iterator
 
 from . import settings
-from .reporting import _utc_now
+from ..reporting import _utc_now
 
 log = logging.getLogger("aisen.ingest")
 

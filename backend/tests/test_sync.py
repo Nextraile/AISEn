@@ -6,9 +6,8 @@ import pytest
 
 from fakes import make_metadata, write_documents
 from ingestion import harvest as harvest_module
-from ingestion import (
-    ingest, paths, settings as ingestion_settings, sync as sync_module,
-)
+from ingestion import ingest, sync as sync_module
+from ingestion.support import paths, settings as ingestion_settings
 
 # ---------- incremental sync ----------
 class FakeSyncRecord:

@@ -27,9 +27,8 @@ from common.log import EVENT_NAMES, RunIdFilter
 from fakes import FakeRecord, make_metadata, write_documents
 from ingestion import harvest as harvest_module
 from ingestion import index as index_module
-from ingestion import (
-    ingest, journal, locking, paths, reporting, settings as ingestion_settings,
-)
+from ingestion import ingest, journal, reporting
+from ingestion.support import locking, paths, settings as ingestion_settings
 
 # ---------- ingest: build_parser and main sequencing ----------
 def test_parser_accepts_allow_mass_delete():

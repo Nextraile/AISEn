@@ -17,13 +17,13 @@ import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import settings
+from .support import settings
 from .harvest import (
     OAIRecordError, STATE_SCHEMA, _RepairingClient, _dublin_core,
     _harvested_lines, _harvested_record, _page_sha256,
 )
 from .journal import _load_harvest_state, _read_harvested, _write
-from .paths import harvest_paths, pipeline_paths
+from .support.paths import harvest_paths, pipeline_paths
 from .reporting import ProgressReporter, _utc_now
 
 log = logging.getLogger("aisen.ingest")

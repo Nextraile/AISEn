@@ -21,9 +21,9 @@ from typing import Iterable
 
 import requests
 
-from . import settings
+from .support import settings
 from .journal import _load_harvest_state, _read_harvested, _write
-from .paths import harvest_paths, pipeline_paths
+from .support.paths import harvest_paths, pipeline_paths
 from .reporting import ProgressReporter, _utc_now
 
 log = logging.getLogger("aisen.ingest")

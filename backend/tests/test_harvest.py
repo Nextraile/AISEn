@@ -14,7 +14,8 @@ import requests
 
 from fakes import FakeRecord, make_metadata
 from ingestion import harvest as harvest_module
-from ingestion import ingest, journal, paths, reporting
+from ingestion import ingest, journal, reporting
+from ingestion.support import paths
 
 
 DC_FIELDS = {

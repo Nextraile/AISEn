@@ -10,7 +10,7 @@ from google.genai import errors as genai_errors
 
 from common import bookkeeping
 from common.config import SETTINGS
-from ingestion import paths as ingestion_paths
+from ingestion.support import paths as ingestion_paths
 from service import app, watch
 from service.app import app as api
 from service.ratelimit import SlidingWindowLimiter
