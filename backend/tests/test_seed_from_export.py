@@ -19,7 +19,7 @@ from ingestion.harvest import records as harvest_module
 from ingestion import seed_from_export
 from ingestion.support import durable, paths
 
-# `ingestion.ingest` is deliberately not imported. It used to be, purely so
+# `ingestion.cli.main` is deliberately not imported. It used to be, purely so
 # `journal._write` could find `_atomic_write`, and that side effect hid the bug
 # `test_documented_command_*` now guards: the real command failed while every
 # in-process test passed. The subprocess tests run the command as an operator
@@ -73,7 +73,7 @@ def run_seed(tmp_path, *args):
     """`python -m ingestion.seed_from_export` in its own process.
 
     The in-process tests cannot catch a defect in this command: `-m` registers
-    the seed as `__main__` and no `ingestion.ingest` module exists, which is
+    the seed as `__main__` and no `ingestion.cli.main` module exists, which is
     exactly the state that raised `AttributeError: module '__main__' has no
     attribute '_atomic_write'`. Only a real `-m` run reproduces it.
     """

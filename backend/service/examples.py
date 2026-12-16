@@ -3,7 +3,7 @@
 Every ``value`` here is ``model_validate(...).model_dump(mode="json")`` of a
 literal, so a renamed or removed model field fails at import instead of the
 example silently going stale. Only ``typing`` and ``pydantic`` are imported
-transitively via ``service.schemas``; nothing here touches ``service.app``.
+transitively via ``service.schemas``; nothing here touches ``service.main``.
 """
 
 from service.schemas import (

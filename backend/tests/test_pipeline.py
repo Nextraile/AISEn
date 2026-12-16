@@ -21,7 +21,8 @@ from pathlib import Path
 
 import pytest
 
-from ingestion import ingest, journal
+from ingestion import journal
+from ingestion.cli import main as ingest, parser as cli_parser
 from ingestion.filter import ladder, stage as filter_stage, verify, version
 from ingestion.harvest import records as harvest
 from ingestion.normalize import rules, stage as normalize_stage
@@ -558,7 +559,7 @@ def test_limited_normalize_removes_a_full_runs_manifest(tmp_path):
 
 
 def test_cli_target_is_still_the_harvest_target():
-    parser = ingest.build_parser()
+    parser = cli_parser.build_parser()
     args = parser.parse_args(["--harvest", "--target", "7"])
     assert args.target == 7
     # `--target` keeps the `target` dest it always had; `--limit` is separate.

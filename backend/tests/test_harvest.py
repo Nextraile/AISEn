@@ -14,7 +14,8 @@ import requests
 
 from fakes import FakeRecord, make_metadata
 from ingestion.harvest import client, records as records_module, stage, xml
-from ingestion import ingest, journal, reporting
+from ingestion.cli import main as ingest
+from ingestion import journal, reporting
 from ingestion.support import durable, paths
 
 

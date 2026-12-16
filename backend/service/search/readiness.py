@@ -46,7 +46,7 @@ def check_collection(collection) -> CollectionHealth:
     else:
         if documents == 0:
             problems.append(
-                "collection is empty: run `python -m ingestion.ingest --all` (or the tools "
+                "collection is empty: run `python -m ingestion --all` (or the tools "
                 "profile) before serving searches"
             )
         if metadata.get("hnsw:space") != "cosine":
@@ -58,7 +58,7 @@ def check_collection(collection) -> CollectionHealth:
         if recorded_model and recorded_model != SETTINGS.model_name:
             problems.append(
                 f"collection was built with model '{recorded_model}' but "
-                f"EMBEDDING_MODEL is '{SETTINGS.model_name}': re-run 'python -m ingestion.ingest --index'"
+                f"EMBEDDING_MODEL is '{SETTINGS.model_name}': re-run 'python -m ingestion --index'"
             )
     return CollectionHealth(
         documents=documents,

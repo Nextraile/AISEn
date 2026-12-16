@@ -44,7 +44,7 @@ COPY docker/docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x docker-entrypoint.sh
 
 # `ingestion/` is not copied by default: the image only serves. To (re)build the
-# index, run `python -m ingestion.ingest --all` on the host, or use the `tools`
+# index, run `python -m ingestion --all` on the host, or use the `tools`
 # profile in `docker-compose.yml`, which mounts the whole backend directory.
 COPY ingestion/ /tmp/ingestion-src/
 RUN if [ "$INGEST" = "1" ]; then mv /tmp/ingestion-src /app/ingestion; fi \
@@ -60,4 +60,4 @@ EXPOSE 8000
 
 # Guard first: explains a UID/permission mismatch in plain words
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
-CMD ["uvicorn", "service.app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "service.main:app", "--host", "0.0.0.0", "--port", "8000"]

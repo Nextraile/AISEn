@@ -94,7 +94,7 @@ def _log_collection_health(collection, health) -> None:
                 "though the startup checks pass",
                 extra={"event": "service_collection_empty", "extra_data": {
                     "collection": SETTINGS.collection_name,
-                    "fix": "python -m ingestion.ingest --all (or the tools profile)",
+                    "fix": "python -m ingestion --all (or the tools profile)",
                 }},
             )
         elif problem.startswith("collection does not use hnsw:space=cosine"):
@@ -108,7 +108,7 @@ def _log_collection_health(collection, health) -> None:
         elif problem.startswith("collection was built with model"):
             log.warning(
                 "collection was built with a different model, re-run "
-                "`python -m ingestion.ingest --index`",
+                "`python -m ingestion --index`",
                 extra={"event": "service_collection_model_mismatch", "extra_data": {
                     "collection": SETTINGS.collection_name,
                     "built_with": metadata.get("embedding_model"),
@@ -132,7 +132,7 @@ def _open_collection(target_app: FastAPI) -> None:
         raise RuntimeError(
             f"ChromaDB collection '{SETTINGS.collection_name}' was not found in "
             f"'{SETTINGS.db_path}'. Check CHROMA_DB_PATH and run "
-            "`python -m ingestion.ingest --all` first."
+            "`python -m ingestion --all` first."
         ) from exc
 
     collection = target_app.state.collection

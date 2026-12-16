@@ -1,8 +1,8 @@
 """Ranking and result models shared by the search API and the ingestion CLI.
 
-Lives apart from `app.py` so the ingestion CLI can reuse `rank_results` without
+Lives apart from `main.py` so the ingestion CLI can reuse `rank_results` without
 importing the FastAPI application (lifespan, request models, LLM configuration).
-`app.py` imports these names back; nothing here may import `service.app` or
+`main.py` imports these names back; nothing here may import `service.main` or
 `ingestion`.
 """
 

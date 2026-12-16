@@ -20,7 +20,7 @@ point exported and this one lacked, so every run of the documented command raise
 `AttributeError`. This module writes its own two files through
 `support.durable._atomic_write` directly and does not depend on any lookup; the
 artifact is streamed, not handed to it. Do not reintroduce a lookup here, and do
-not "fix" it by importing `ingestion.ingest`, which would load Chroma and torch
+not "fix" it by importing `ingestion.cli.main`, which would load Chroma and torch
 for a migration.
 """
 

@@ -33,7 +33,7 @@ def test_empty_collection_reports_the_empty_problem() -> None:
         documents=0,
         metric="cosine",
         problems=[
-            "collection is empty: run `python -m ingestion.ingest --all` (or the "
+            "collection is empty: run `python -m ingestion --all` (or the "
             "tools profile) before serving searches"
         ],
     )
@@ -60,7 +60,7 @@ def test_model_mismatch_reports_the_model_problem() -> None:
     assert health.problems == [
         f"collection was built with model 'some/other-model' but "
         f"EMBEDDING_MODEL is '{SETTINGS.model_name}': re-run "
-        "'python -m ingestion.ingest --index'"
+        "'python -m ingestion --index'"
     ]
 
 

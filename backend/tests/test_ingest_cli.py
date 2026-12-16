@@ -1,13 +1,13 @@
-"""CLI tests for ingestion.ingest.
+"""CLI tests for ingestion.cli.main.
 
 Four concerns, one subject — the command:
 
-- ingest CLI sequencing: ``build_parser`` and the order ``main`` runs stages in;
+- ingest CLI sequencing: ``parser.build_parser`` and the order ``main`` runs stages in;
 - locking: ``ingest_lock`` makes ``main`` single-writer;
 - reporting: ``_write_run_summary``, called only by ``main``;
 - ``python -m`` resolution: the package finds itself as ``__main__``.
 
-Hazard: these tests patch stage functions as globals of ``ingestion/ingest.py``.
+Hazard: these tests patch stage functions as globals of ``ingestion/cli/main.py``.
 If ``main`` moves, the patches stop biting and the tests stay green while proving
 nothing.
 """
@@ -28,32 +28,34 @@ from fakes import FakeRecord, make_metadata, write_documents
 from ingestion.filter.version import filter_version
 from ingestion.harvest.client import OAIRecordError
 from ingestion.harvest.records import STATE_SCHEMA, UNKNOWN_DATE
-from ingestion import ingest, journal, reporting
+from ingestion.cli import main as ingest
+from ingestion.cli import parser as cli_parser
+from ingestion import journal, reporting
 from ingestion.support import durable, locking, paths, settings as ingestion_settings
 
 # ---------- ingest: build_parser and main sequencing ----------
 def test_parser_accepts_allow_mass_delete():
-    args = ingest.build_parser().parse_args(["--index", "--upsert", "--allow-mass-delete"])
+    args = cli_parser.build_parser().parse_args(["--index", "--upsert", "--allow-mass-delete"])
     assert args.allow_mass_delete is True
     assert args.upsert is True
     # Refused by default: the guard is opt-in, never implicit.
-    assert ingest.build_parser().parse_args(["--upsert"]).allow_mass_delete is False
+    assert cli_parser.build_parser().parse_args(["--upsert"]).allow_mass_delete is False
 
 
 def test_parser_defaults_json_to_the_derived_refined_corpus():
     # `--json` defaults to None so the index can derive `TEMP_DIR/refined.json`;
     # hard-coding a path here would pin it to `documents.json` again.
-    assert ingest.build_parser().parse_args(["--index"]).json is None
+    assert cli_parser.build_parser().parse_args(["--index"]).json is None
 
 
 def test_parser_names_progress_interval_units_explicitly():
-    args = ingest.build_parser().parse_args(
+    args = cli_parser.build_parser().parse_args(
         ["--harvest", "--progress-interval-seconds", "2"]
     )
     assert args.progress_interval_seconds == 2
 
     with pytest.raises(SystemExit) as exc_info:
-        ingest.build_parser().parse_args(["--harvest", "--progress-every", "250"])
+        cli_parser.build_parser().parse_args(["--harvest", "--progress-every", "250"])
     assert exc_info.value.code == 2
 
 
@@ -653,9 +655,9 @@ def test_scratch_temp_dir_neither_reads_nor_consumes_the_default_run_marker(
 # ---------- python -m: the package resolves itself as __main__ ----------
 def test_journal_write_resolves_the_module_under_main(tmp_path):
     # The CLI registers the ingest module as `__main__`, never under its package
-    # name; every other test reaches it through `from ingestion import ingest`,
+    # name; every other test reaches it through `from ingestion.cli import main`,
     # so the suite never saw the `KeyError` this guards. A subprocess is needed
-    # because this process already has `ingestion.ingest` in `sys.modules`, and
+    # because this process already has `ingestion.cli.main` in `sys.modules`, and
     # deleting it here would break the rest of the run.
     #
     # A durable write is read from disk, not from a call log, so a module that
@@ -681,7 +683,7 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
         "import json, sys, types\n"
         "from ingestion.index import build as index\n"
         "from ingestion.support import durable\n"
-        "sys.modules.pop('ingestion.ingest', None)\n"
+        "sys.modules.pop('ingestion.cli.main', None)\n"
         "STORED = []\n"
         "class Model:\n"
         "    def encode(self, texts, **kwargs):\n"
@@ -702,7 +704,7 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
         "        return Collection()\n"
         "    def delete_collection(self, name):\n"
         "        pass\n"
-        # The shape `python -m ingestion.ingest` leaves behind: the module under
+        # The shape `python -m ingestion` leaves behind: the module under
         # `__main__`, the only name the old lookup needed. Nothing reads it now;
         # it stays so the script still mirrors the real run.
         "main = types.ModuleType('__main__')\n"
@@ -740,15 +742,15 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
 
 def test_cli_entry_point_runs_under_python_dash_m():
     # The bug survived six refactor branches because no test ran the command the
-    # way an operator does. Every other test imports `ingestion.ingest`, which
-    # registers it under the package name. `python -m` registers it as `__main__`
-    # and never under the package name, which the removed `journal._write`
-    # lookup needed to find `_atomic_write`. Only a real subprocess reproduces
-    # the registration.
+    # way an operator does. Every other test imports `ingestion.cli.main`, which
+    # registers it under the package name. `python -m` registers the package
+    # under `__main__` and never under the package name, which the removed
+    # `journal._write` lookup needed to find `_atomic_write`. Only a real
+    # subprocess reproduces the registration.
     #
     # The run is done in-process with `runpy._run_module_as_main`, the same helper
-    # CPython's `-m` invokes, so `__main__` is the ingest module itself and
-    # `ingestion.ingest` is absent from `sys.modules` -- exactly the shape that
+    # CPython's `-m` invokes, so `__main__` is the package entry itself and
+    # `ingestion` is absent from `sys.modules` -- exactly the shape that
     # broke. `runpy.run_module` is not used: it does not register the module under
     # `__main__` at all unless `alter_sys=True`, so it cannot reproduce `-m`
     # registration either way. `--help` would also pass without the fallback,
@@ -756,12 +758,12 @@ def test_cli_entry_point_runs_under_python_dash_m():
     # call is the load-bearing part, exercised without network, Chroma or model.
     script = (
         "import sys, types, tempfile, pathlib, shutil, runpy\n"
-        "sys.argv = ['ingestion.ingest']\n"
+        "sys.argv = ['ingestion']\n"
         "try:\n"
-        "    runpy._run_module_as_main('ingestion.ingest', alter_argv=False)\n"
+        "    runpy._run_module_as_main('ingestion', alter_argv=False)\n"
         "except SystemExit:\n"
         "    pass\n"
-        "assert 'ingestion.ingest' not in sys.modules\n"
+        "assert 'ingestion.cli.main' in sys.modules\n"
         "# Precondition for the write below: registered as `__main__` only.\n"
         "from ingestion.support import durable\n"
         "tmpdir = pathlib.Path(tempfile.mkdtemp())\n"
@@ -784,7 +786,7 @@ def test_cli_entry_point_runs_under_python_dash_m():
 
     # The command an operator runs must at least parse.
     help_result = subprocess.run(
-        [sys.executable, "-m", "ingestion.ingest", "--help"],
+        [sys.executable, "-m", "ingestion", "--help"],
         cwd=str(Path(__file__).resolve().parent.parent),
         capture_output=True,
         text=True,

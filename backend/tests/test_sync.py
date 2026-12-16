@@ -7,7 +7,7 @@ import pytest
 from fakes import make_metadata, write_documents
 from ingestion.harvest import client, records as records_module
 from ingestion.harvest.client import OAIRecordError
-from ingestion import ingest
+from ingestion.cli import main as ingest
 from ingestion.sync import stage as sync_module
 from ingestion.support import durable, paths, settings as ingestion_settings
 

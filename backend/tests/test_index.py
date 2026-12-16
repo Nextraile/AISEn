@@ -7,7 +7,7 @@ import pytest
 
 from ingestion.index import backup as backup_module, build, chroma, delete, ids, query, state, upsert, vectors
 from ingestion.filter.version import filter_version
-from ingestion import ingest
+from ingestion.cli import main as ingest
 from ingestion.support import durable, settings as ingestion_settings
 
 # ---------- main --index / --sync integration ----------
