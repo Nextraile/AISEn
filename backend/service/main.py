@@ -48,9 +48,10 @@ from service.openapi import _custom_openapi
 from service.search.ratelimit import SlidingWindowLimiter
 from service.search.ranking import SearchResult, rank_results
 from service.search.readiness import check_collection
-from service.search.summaries import (
-    GeminiSummary, LLMError, SummaryError, build_prompt, log,
-    sanitize_citations, summarize_with_llm, _no_results_hints, _summarize,
+from service.search.gemini import GeminiSummary, summarize_with_llm
+from service.search.hints import GUIDANCE, _no_results_hints, _summarize
+from service.search.prompt import (
+    LLMError, SummaryError, build_prompt, log, sanitize_citations,
 )
 
 # Threshold bounds are re-exported from `service.jsonapi`, where

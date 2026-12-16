@@ -1,11 +1,11 @@
-"""Tests for the summary seam in `service.summaries`.
+"""Tests for the summary seam in `service.search.hints`.
 
 `_summarize` is a pure function of its arguments: the caller passes `top_k`
 and `timeout` and the summariser callable, so these tests drive it with a
 fake summariser and literal values instead of touching `SETTINGS` or the
 real Gemini client.
 
-`service.summaries` is reachable through other tests calling
+`service.search.hints` is reachable through other tests calling
 `importlib.reload`, so the module is looked up per call through the
 `service` package rather than bound at import time.
 """
@@ -17,7 +17,7 @@ import time
 
 import pytest
 
-from service.search import summaries
+from service.search import gemini, hints, prompt
 from service.search.ranking import SearchResult
 
 
@@ -44,7 +44,7 @@ def test_summarize_limits_results_to_top_k():
         return "ringkasan"
 
     out = asyncio.run(
-        summaries._summarize(fake, "q", _results(5), timeout=1.0, top_k=2)
+        hints._summarize(fake, "q", _results(5), timeout=1.0, top_k=2)
     )
 
     assert out == "ringkasan"
@@ -56,24 +56,24 @@ def test_summarize_timeout_becomes_summary_error():
         time.sleep(0.3)
         return "terlambat"
 
-    with pytest.raises(summaries.SummaryError, match="tepat waktu"):
+    with pytest.raises(prompt.SummaryError, match="tepat waktu"):
         asyncio.run(
-            summaries._summarize(slow, "q", _results(1), timeout=0.05, top_k=1)
+            hints._summarize(slow, "q", _results(1), timeout=0.05, top_k=1)
         )
 
 
 def test_summarize_llm_error_becomes_summary_error():
     def broken(query: str, results: list[SearchResult]) -> str:
-        raise summaries.LLMError("Kuota habis.")
+        raise prompt.LLMError("Kuota habis.")
 
-    with pytest.raises(summaries.SummaryError, match="Kuota habis"):
+    with pytest.raises(prompt.SummaryError, match="Kuota habis"):
         asyncio.run(
-            summaries._summarize(broken, "q", _results(1), timeout=1.0, top_k=1)
+            hints._summarize(broken, "q", _results(1), timeout=1.0, top_k=1)
         )
 
 
 def test_gemini_summary_requires_api_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
-    with pytest.raises(summaries.LLMError, match="belum dikonfigurasi"):
-        summaries.GeminiSummary()("x", _results(1))
+    with pytest.raises(prompt.LLMError, match="belum dikonfigurasi"):
+        gemini.GeminiSummary()("x", _results(1))

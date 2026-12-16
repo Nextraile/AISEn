@@ -107,7 +107,7 @@ def test_threshold_bounds_from_environment_are_used(monkeypatch):
 
     from common import config as settings
     from service.jsonapi import params as jsonapi
-    from service.search import summaries
+    from service.search import hints, prompt
 
     monkeypatch.setenv("THRESHOLD_MIN", "0.4")
     monkeypatch.setenv("THRESHOLD_MAX", "0.5")
@@ -119,9 +119,10 @@ def test_threshold_bounds_from_environment_are_used(monkeypatch):
         # `app` does.
         importlib.reload(jsonapi)
         reloaded = importlib.reload(app)
-        # `_summarize` reads `SETTINGS.summary_top_k` from `service.summaries`,
+        # `_summarize` reads `SETTINGS.summary_top_k` from `service.search.hints`,
         # so that module must reload too or it keeps the stale object.
-        importlib.reload(summaries)
+        importlib.reload(hints)
+        importlib.reload(prompt)
         reloaded.app.state.model = FakeModel()
         reloaded.app.state.collection = FakeCollection([0.1])
         reloaded.app.state.summarize = lambda q, r: "Ringkasan [1]"
@@ -146,7 +147,8 @@ def test_threshold_bounds_from_environment_are_used(monkeypatch):
         importlib.reload(settings)
         importlib.reload(jsonapi)  # restore the module to its default state
         importlib.reload(app)  # restore the module to its default state
-        importlib.reload(summaries)
+        importlib.reload(hints)
+        importlib.reload(prompt)
 
 
 def test_n_results_from_environment_is_used(monkeypatch):
