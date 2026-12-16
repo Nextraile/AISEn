@@ -50,8 +50,8 @@ from .reporting import (
     _utc_now, _format_duration, _write_run_summary,
     begin_run, set_run_stage, preserve_failed_run_marker, finish_run,
 )
-from .sync import incremental_harvest
-from .sync_state import (
+from .sync.stage import incremental_harvest
+from .sync.state import (
     _validate_sync_paths, _write_sync_failure, _clear_sync_failure,
     reset_incremental_sync_state,
 )

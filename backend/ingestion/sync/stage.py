@@ -1,4 +1,4 @@
-"""Incremental OAI-PMH sync for stage 1: append the delta to `harvested.jsonl`.
+"""Append the OAI-PMH delta to the stage-1 artifact (`harvested.jsonl`).
 
 The sync is a stage-1 operation, not an indexer. It refetches a date window,
 writes every returned record to `TEMP_DIR/harvested.jsonl` as raw Dublin Core,
@@ -14,163 +14,25 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
-from .support import durable, settings
-from .harvest.client import OAIRecordError, _RepairingClient
-from .harvest.records import (
+from ..support import durable, settings
+from ..harvest.client import OAIRecordError, _RepairingClient
+from ..harvest.records import (
     STATE_SCHEMA, _dublin_core, _harvested_lines, _harvested_record,
 )
-from .harvest.xml import _page_sha256
-from .journal import _load_harvest_state, _read_harvested
-from .support.paths import harvest_paths, pipeline_paths
-from .reporting import ProgressReporter, _utc_now
+from ..harvest.xml import _page_sha256
+from ..journal import _load_harvest_state, _read_harvested
+from ..support.paths import harvest_paths, pipeline_paths
+from ..reporting import ProgressReporter, _utc_now
+from .datestamps import (
+    OAI_DAY_GRANULARITY, OAI_SECOND_GRANULARITY, _format_oai_datestamp,
+    _granularity_unit, _latest_datestamp, _parse_oai_datestamp,
+)
+from .state import _hidden_edits, _resolve_from
 
 log = logging.getLogger("aisen.ingest")
-
-
-# ---- incremental OAI-PMH sync ----------------------------------------------
-OAI_DAY_GRANULARITY = "YYYY-MM-DD"
-OAI_SECOND_GRANULARITY = "YYYY-MM-DDThh:mm:ssZ"
-
-
-def _parse_oai_datestamp(value: str, granularity: str) -> datetime:
-    """Parse a datestamp using the granularity advertised by Identify."""
-    if granularity == OAI_DAY_GRANULARITY:
-        parsed = datetime.strptime(value, "%Y-%m-%d")
-    elif granularity == OAI_SECOND_GRANULARITY:
-        parsed = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
-    else:
-        raise ValueError(f"Unsupported OAI-PMH granularity: {granularity!r}")
-    return parsed.replace(tzinfo=timezone.utc)
-
-
-def _format_oai_datestamp(value: datetime, granularity: str) -> str:
-    """Format an aware datetime as the endpoint's advertised OAI datestamp."""
-    if value.tzinfo is None:
-        raise ValueError("OAI-PMH datestamps must be timezone-aware.")
-    utc_value = value.astimezone(timezone.utc)
-    if granularity == OAI_DAY_GRANULARITY:
-        return utc_value.strftime("%Y-%m-%d")
-    if granularity == OAI_SECOND_GRANULARITY:
-        return utc_value.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
-    raise ValueError(f"Unsupported OAI-PMH granularity: {granularity!r}")
-
-
-def _granularity_unit(granularity: str) -> timedelta:
-    """The one-unit overlap the window uses (`from = last - one unit`)."""
-    if granularity == OAI_DAY_GRANULARITY:
-        return timedelta(days=1)
-    if granularity == OAI_SECOND_GRANULARITY:
-        return timedelta(seconds=1)
-    raise ValueError(f"Unsupported OAI-PMH granularity: {granularity!r}")
-
-
-def _latest_datestamp(items: list[dict], granularity: str) -> datetime | None:
-    """The newest `oai_datestamp` in `items`, or None if none parses.
-
-    A datestamp that does not parse is skipped rather than fatal: the artifact
-    is the input here, and one bad value must not make the window unusable.
-    """
-    latest: datetime | None = None
-    for item in items:
-        value = str(item.get("oai_datestamp") or "").strip()
-        if not value:
-            continue
-        try:
-            parsed = _parse_oai_datestamp(value, granularity)
-        except ValueError:
-            continue
-        if latest is None or parsed > latest:
-            latest = parsed
-    return latest
-
-
-def _hidden_edits(old_items: list[dict], new_items: list[dict]) -> int:
-    """Count records whose `dc_sha256` changed while `oai_datestamp` did not.
-
-    This is the datestamp-blind edit detector: eprints2 can rewrite an
-    abstract without touching the header. Comparison is against the newest old
-    version of each identifier, because that is the copy the snapshot replaces.
-    """
-    latest_old: dict[str, dict] = {}
-    for item in old_items:
-        identifier = str(item.get("oai_identifier") or "")
-        if not identifier:
-            continue
-        current = latest_old.get(identifier)
-        if current is None:
-            latest_old[identifier] = item
-            continue
-        if int(item.get("receipt_index") or -1) >= int(
-            current.get("receipt_index") or -1
-        ):
-            latest_old[identifier] = item
-
-    changed = 0
-    for item in new_items:
-        old = latest_old.get(str(item.get("oai_identifier") or ""))
-        if old is None:
-            continue
-        if str(old.get("oai_datestamp") or "") != str(item.get("oai_datestamp") or ""):
-            continue
-        if old.get("dc_sha256") != item.get("dc_sha256"):
-            changed += 1
-    return changed
-
-
-def _resolve_from(
-    previous_state: dict | None,
-    existing_items: list[dict],
-    granularity: str,
-    earliest_at: datetime,
-    endpoint: str,
-) -> datetime:
-    """Where the delta window starts.
-
-    A completed sync stores the `from` value to reuse, already reduced by one
-    granularity unit. Without one, the artifact's newest datestamp anchors the
-    first sync; a corpus with no usable datestamps falls back to the
-    repository's earliest datestamp (a full re-list, but safe).
-    """
-    saved_from = ""
-    if previous_state:
-        if previous_state.get("endpoint") not in (None, endpoint):
-            raise ValueError(
-                "The saved OAI sync watermark belongs to a different endpoint. "
-                "Review TEMP_DIR/harvest_state.json before changing OAI_ENDPOINT."
-            )
-        saved_from = str(previous_state.get("from") or "").strip()
-        if saved_from:
-            try:
-                return _parse_oai_datestamp(saved_from, granularity)
-            except ValueError:
-                log.warning(
-                    "saved OAI sync watermark is unreadable; re-anchoring the window",
-                    extra={"event": "oai_sync_granularity_changed"},
-                )
-
-    latest = _latest_datestamp(existing_items, granularity)
-    if latest is not None:
-        from_at = latest - _granularity_unit(granularity)
-        log.info(
-            "first OAI sync anchored to harvested datestamps",
-            extra={"event": "oai_sync_baseline_anchored", "extra_data": {
-                "latest_baseline_datestamp": _format_oai_datestamp(
-                    latest, granularity
-                ),
-                "from": _format_oai_datestamp(from_at, granularity),
-            }},
-        )
-        return from_at
-
-    log.warning(
-        "harvested artifact has no usable OAI datestamps; the first OAI sync "
-        "starts at earliestDatestamp",
-        extra={"event": "oai_sync_baseline_datestamps_unavailable"},
-    )
-    return earliest_at
 
 
 def incremental_harvest(

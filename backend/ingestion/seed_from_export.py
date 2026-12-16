@@ -47,7 +47,7 @@ from .support import durable
 # `_atomic_write` at all.
 from .support.paths import harvest_paths, pipeline_paths
 from .reporting import _utc_now
-from .sync import (
+from .sync.datestamps import (
     OAI_SECOND_GRANULARITY, _format_oai_datestamp, _granularity_unit,
     _parse_oai_datestamp,
 )
