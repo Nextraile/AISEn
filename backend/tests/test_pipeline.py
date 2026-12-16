@@ -21,7 +21,8 @@ from pathlib import Path
 
 import pytest
 
-from ingestion import harvest, ingest, journal
+from ingestion import ingest, journal
+from ingestion.harvest import records as harvest
 from ingestion import pipeline as pipeline_module
 from ingestion.support import durable, paths
 from ingestion.pipeline import (

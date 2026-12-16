@@ -39,7 +39,9 @@ import chromadb
 from common.log import configure_logging, new_run_id, reset_run_id, set_run_id
 from common.device import resolve_device
 from .support import settings
-from .harvest import OAIRecordError, _resume_snapshot, harvest
+from .harvest.client import OAIRecordError
+from .harvest.page_state import _resume_snapshot
+from .harvest.stage import harvest
 from .index import build_index, delete_index_records, query_demo, upsert_index
 from .support.locking import IngestLocked, ingest_lock
 from .support.paths import pipeline_paths

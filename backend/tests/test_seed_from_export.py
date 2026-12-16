@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from ingestion import harvest as harvest_module
+from ingestion.harvest import records as harvest_module
 from ingestion import seed_from_export
 from ingestion.support import durable, paths
 

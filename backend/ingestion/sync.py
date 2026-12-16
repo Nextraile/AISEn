@@ -18,10 +18,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .support import durable, settings
-from .harvest import (
-    OAIRecordError, STATE_SCHEMA, _RepairingClient, _dublin_core,
-    _harvested_lines, _harvested_record, _page_sha256,
+from .harvest.client import OAIRecordError, _RepairingClient
+from .harvest.records import (
+    STATE_SCHEMA, _dublin_core, _harvested_lines, _harvested_record,
 )
+from .harvest.xml import _page_sha256
 from .journal import _load_harvest_state, _read_harvested
 from .support.paths import harvest_paths, pipeline_paths
 from .reporting import ProgressReporter, _utc_now

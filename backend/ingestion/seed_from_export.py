@@ -35,7 +35,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .harvest import (
+from .harvest.records import (
     DC_FIELDS, STATE_SCHEMA, _dublin_core, _harvested_record,
 )
 from .support import durable

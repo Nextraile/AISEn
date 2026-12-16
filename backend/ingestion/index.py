@@ -28,7 +28,7 @@ from common.device import resolve_device
 from common.model_window import model_windows
 from service.search.ranking import rank_results
 from .support import durable, settings
-from .harvest import UNKNOWN_DATE, _as_list, _first
+from .harvest.records import UNKNOWN_DATE, _as_list, _first
 from .support.paths import index_state_path, pipeline_paths
 from .pipeline import filter_version
 from .reporting import ProgressReporter, _format_duration, _utc_now

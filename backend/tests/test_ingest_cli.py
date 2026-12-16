@@ -25,7 +25,8 @@ import pytest
 
 from common.log import EVENT_NAMES, RunIdFilter
 from fakes import FakeRecord, make_metadata, write_documents
-from ingestion import harvest as harvest_module
+from ingestion.harvest.client import OAIRecordError
+from ingestion.harvest.records import STATE_SCHEMA, UNKNOWN_DATE
 from ingestion import index as index_module
 from ingestion import ingest, journal, reporting
 from ingestion.support import durable, locking, paths, settings as ingestion_settings
@@ -92,7 +93,7 @@ def test_main_persists_greppable_oai_record_failure(tmp_path, monkeypatch, caplo
     monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
 
     def blocked_sync(**kwargs):
-        raise harvest_module.OAIRecordError(
+        raise OAIRecordError(
             "OAI_RECORD_BLOCKED: record 'oai:test:broken' has no valid metadata"
         )
 

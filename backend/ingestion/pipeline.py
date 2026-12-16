@@ -41,7 +41,7 @@ from pathlib import Path
 
 from common.model_window import model_windows
 
-from .harvest import UNKNOWN_DATE, _as_list, _first
+from .harvest.records import UNKNOWN_DATE, _as_list, _first
 from .support import durable
 from .support.paths import pipeline_paths
 from .reporting import ProgressReporter

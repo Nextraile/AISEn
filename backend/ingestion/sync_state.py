@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from .support import durable, settings
-from .harvest import OAIRecordError
+from .harvest.client import OAIRecordError
 from .support.paths import sync_failure_path, sync_pending_path, sync_state_path
 from .reporting import _utc_now
 

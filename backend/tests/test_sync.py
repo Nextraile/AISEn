@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from fakes import make_metadata, write_documents
-from ingestion import harvest as harvest_module
+from ingestion.harvest import client, records as records_module
+from ingestion.harvest.client import OAIRecordError
 from ingestion import ingest, sync as sync_module
 from ingestion.support import durable, paths, settings as ingestion_settings
 
@@ -50,10 +51,10 @@ class FakeSyncClient:
 # ---------- stage-1 artifact helpers ----------
 def _seed_record(identifier, datestamp, receipt_index=0, title="Judul", deleted=False):
     """One `harvested.jsonl` line, the shape stage 1 writes."""
-    dc = {} if deleted else harvest_module._dublin_core(
+    dc = {} if deleted else records_module._dublin_core(
         make_metadata(title, "abstract " + "x" * 60)
     )
-    return harvest_module._harvested_record(
+    return records_module._harvested_record(
         oai_identifier=identifier,
         oai_datestamp=datestamp,
         deleted=deleted,
@@ -68,7 +69,7 @@ def seed_harvested(temp_dir, records):
     """Write the stage-1 artifact the sync reads as its baseline."""
     harvested = paths.pipeline_paths(temp_dir).harvested
     harvested.parent.mkdir(parents=True, exist_ok=True)
-    harvested.write_text(harvest_module._harvested_lines(records), encoding="utf-8")
+    harvested.write_text(records_module._harvested_lines(records), encoding="utf-8")
     return harvested
 
 
@@ -198,7 +199,7 @@ def test_incremental_harvest_writes_the_artifact_before_the_watermark_on_replay(
     # The interrupted run left an old watermark behind.
     state_path.write_text(
         json.dumps({
-            "schema": harvest_module.STATE_SCHEMA,
+            "schema": records_module.STATE_SCHEMA,
             "from": "2026-11-19",
             "from_granularity": "YYYY-MM-DD",
             "endpoint": ingestion_settings.SETTINGS.oai_endpoint,
@@ -254,7 +255,7 @@ def test_incremental_harvest_does_not_advance_the_watermark_on_a_bad_record(tmp_
             raise RuntimeError("metadata parser failed")
 
     with pytest.raises(
-        harvest_module.OAIRecordError,
+        OAIRecordError,
         match="OAI_RECORD_BLOCKED.*could not process record",
     ) as error:
         sync_module.incremental_harvest(
@@ -393,7 +394,7 @@ def test_incremental_harvest_reuses_the_saved_window(tmp_path):
     state_path = paths.harvest_paths(temp_dir)["state"]
     state_path.write_text(
         json.dumps({
-            "schema": harvest_module.STATE_SCHEMA,
+            "schema": records_module.STATE_SCHEMA,
             "from": "2026-11-25",
             "from_granularity": "YYYY-MM-DD",
             "endpoint": ingestion_settings.SETTINGS.oai_endpoint,
@@ -530,7 +531,7 @@ def test_incremental_harvest_classifies_missing_header_fields_as_blocked(tmp_pat
     ]
 
     for record, message in cases:
-        with pytest.raises(harvest_module.OAIRecordError, match=message):
+        with pytest.raises(OAIRecordError, match=message):
             sync_module.incremental_harvest(
                 temp_dir=temp_dir,
                 sickle_client=FakeSyncClient([record]),
@@ -567,10 +568,10 @@ def test_incremental_sync_bounds_the_oai_request_with_a_timeout(
         now=datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
     )
 
-    assert harvest_module.settings.get().oai_request_timeout_seconds == 60
+    assert client.settings.get().oai_request_timeout_seconds == 60
     assert (
         recorded["kwargs"]["timeout"]
-        == harvest_module.settings.get().oai_request_timeout_seconds
+        == client.settings.get().oai_request_timeout_seconds
     )
 
 

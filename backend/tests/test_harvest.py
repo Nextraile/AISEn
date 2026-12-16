@@ -13,7 +13,7 @@ import pytest
 import requests
 
 from fakes import FakeRecord, make_metadata
-from ingestion import harvest as harvest_module
+from ingestion.harvest import client, records as records_module, stage, xml
 from ingestion import ingest, journal, reporting
 from ingestion.support import durable, paths
 
@@ -33,7 +33,7 @@ RECORD_FIELDS = {
 def harvest_into(tmp_path, **kwargs):
     """Harvest with its resume state confined to `tmp_path`, as production does."""
     kwargs["temp_dir"] = tmp_path / "temp"
-    return harvest_module.harvest(**kwargs)
+    return stage.harvest(**kwargs)
 
 
 def harvested_path(tmp_path):
@@ -137,7 +137,7 @@ def test_page_sha256_is_empty_for_an_injected_stream(tmp_path):
 
 # ---------- dc_sha256 -------------------------------------------------------
 def test_dc_sha256_matches_the_plan_formula(tmp_path):
-    dc = harvest_module._dublin_core(
+    dc = records_module._dublin_core(
         make_metadata("Judul", "Abstrak " + "x" * 60)
     )
     expected = hashlib.sha256(
@@ -146,12 +146,12 @@ def test_dc_sha256_matches_the_plan_formula(tmp_path):
             sort_keys=True, separators=(",", ":"), ensure_ascii=False,
         ).encode("utf-8")
     ).hexdigest()
-    assert harvest_module._dc_sha256(dc, False) == expected
+    assert records_module._dc_sha256(dc, False) == expected
 
 
 def test_dc_sha256_is_stable_for_identical_dc():
     dc = {"title": ["A"], "creator": ["B"]}
-    assert harvest_module._dc_sha256(dc, False) == harvest_module._dc_sha256(
+    assert records_module._dc_sha256(dc, False) == records_module._dc_sha256(
         dict(dc), False
     )
 
@@ -159,14 +159,14 @@ def test_dc_sha256_is_stable_for_identical_dc():
 def test_dc_sha256_changes_when_one_value_changes():
     before = {"title": ["A"], "creator": ["B"]}
     after = {"title": ["A", "C"], "creator": ["B"]}
-    assert harvest_module._dc_sha256(before, False) != harvest_module._dc_sha256(
+    assert records_module._dc_sha256(before, False) != records_module._dc_sha256(
         after, False
     )
 
 
 def test_dc_sha256_includes_the_deleted_flag():
     dc = {"title": ["A"]}
-    assert harvest_module._dc_sha256(dc, False) != harvest_module._dc_sha256(
+    assert records_module._dc_sha256(dc, False) != records_module._dc_sha256(
         dc, True
     )
 
@@ -175,7 +175,7 @@ def test_dc_sha256_includes_the_deleted_flag():
 def test_strip_illegal_xml_chars_removes_ufffe_and_counts_it():
     raw = b"<x>a\xef\xbf\xbeb</x>"
 
-    repaired, removed = harvest_module._strip_illegal_xml_chars(raw)
+    repaired, removed = xml._strip_illegal_xml_chars(raw)
 
     assert removed == [0xFFFE]
     assert b"\xef\xbf\xbe" not in repaired
@@ -184,7 +184,7 @@ def test_strip_illegal_xml_chars_removes_ufffe_and_counts_it():
 
 def test_strip_illegal_xml_chars_leaves_legal_bytes_alone():
     raw = "<x>é &amp; 𝄞</x>".encode("utf-8")
-    repaired, removed = harvest_module._strip_illegal_xml_chars(raw)
+    repaired, removed = xml._strip_illegal_xml_chars(raw)
     assert removed == []
     assert repaired == raw
 
@@ -821,10 +821,10 @@ def test_harvest_bounds_the_oai_request_with_a_timeout(tmp_path, monkeypatch):
     monkeypatch.setattr(sickle, "Sickle", FakeSickle)
     harvest_into(tmp_path, target=1, records=None)
 
-    assert harvest_module.settings.get().oai_request_timeout_seconds == 60
+    assert client.settings.get().oai_request_timeout_seconds == 60
     assert (
         recorded["kwargs"]["timeout"]
-        == harvest_module.settings.get().oai_request_timeout_seconds
+        == client.settings.get().oai_request_timeout_seconds
     )
 
 
@@ -847,7 +847,7 @@ def test_harvest_initial_sickle_request_has_heartbeat(tmp_path, monkeypatch, cap
         assert heartbeat_seen.wait(timeout=1), "initial OAI request had no heartbeat"
         return []
 
-    monkeypatch.setattr(harvest_module, "_default_records", blocked_default_records)
+    monkeypatch.setattr(client, "_default_records", blocked_default_records)
     try:
         with caplog.at_level("INFO"):
             harvest_into(tmp_path, target=1, progress_interval_seconds=0.1)
@@ -903,8 +903,8 @@ def _write_harvested(temp_dir, records):
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = []
     for index, item in enumerate(records):
-        dc = harvest_module._dublin_core(item.metadata)
-        payload = harvest_module._harvested_record(
+        dc = records_module._dublin_core(item.metadata)
+        payload = records_module._harvested_record(
             oai_identifier=item.header.identifier,
             oai_datestamp=item.header.datestamp,
             deleted=False,
@@ -1036,16 +1036,16 @@ def _http_error(status):
 
 def _patch_sleep(monkeypatch):
     delays = []
-    monkeypatch.setattr(harvest_module.time, "sleep", delays.append)
+    monkeypatch.setattr(client.time, "sleep", delays.append)
     return delays
 
 def test_page_fetch_retries_a_connection_error_then_returns_the_page(monkeypatch, caplog):
     _patch_sleep(monkeypatch)
     page = _Page()
-    client = harvest_module._RepairingClient(_PageClient([_connection_error(), page]))
+    wrapper = client._RepairingClient(_PageClient([_connection_error(), page]))
 
     with caplog.at_level("WARNING"):
-        result = client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+        result = wrapper.harvest(verb="ListRecords", metadataPrefix="oai_dc")
 
     assert result is page
     retries = [r for r in caplog.records if r.event == "harvest_page_retry"]
@@ -1058,15 +1058,15 @@ def test_page_fetch_retries_a_connection_error_then_returns_the_page(monkeypatch
 
 def test_page_fetch_raises_after_max_attempts_naming_page_and_count(monkeypatch):
     _patch_sleep(monkeypatch)
-    client = harvest_module._RepairingClient(
-        _PageClient([_connection_error() for _ in range(harvest_module.HARVEST_PAGE_ATTEMPTS)])
+    wrapper = client._RepairingClient(
+        _PageClient([_connection_error() for _ in range(client.HARVEST_PAGE_ATTEMPTS)])
     )
 
     with pytest.raises(RuntimeError) as excinfo:
-        client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+        wrapper.harvest(verb="ListRecords", metadataPrefix="oai_dc")
 
     assert "page 1" in str(excinfo.value)
-    assert f"{harvest_module.HARVEST_PAGE_ATTEMPTS} attempts" in str(excinfo.value)
+    assert f"{client.HARVEST_PAGE_ATTEMPTS} attempts" in str(excinfo.value)
     assert isinstance(excinfo.value.__cause__, requests.exceptions.ConnectionError)
 
 def test_page_fetch_does_not_retry_no_records_match(monkeypatch):
@@ -1074,10 +1074,10 @@ def test_page_fetch_does_not_retry_no_records_match(monkeypatch):
     from sickle.oaiexceptions import NoRecordsMatch
 
     inner = _PageClient([NoRecordsMatch("no records")])
-    client = harvest_module._RepairingClient(inner)
+    wrapper = client._RepairingClient(inner)
 
     with pytest.raises(NoRecordsMatch):
-        client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+        wrapper.harvest(verb="ListRecords", metadataPrefix="oai_dc")
 
     assert inner.calls == 1
 
@@ -1089,36 +1089,36 @@ def test_page_fetch_retries_only_server_errors(monkeypatch, status, calls):
     _patch_sleep(monkeypatch)
     outcomes = [_http_error(status), _Page()]
     inner = _PageClient(outcomes)
-    client = harvest_module._RepairingClient(inner)
+    wrapper = client._RepairingClient(inner)
 
     if calls == 1:
         with pytest.raises(requests.exceptions.HTTPError):
-            client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+            wrapper.harvest(verb="ListRecords", metadataPrefix="oai_dc")
     else:
-        assert client.harvest(verb="ListRecords", metadataPrefix="oai_dc") is not None
+        assert wrapper.harvest(verb="ListRecords", metadataPrefix="oai_dc") is not None
 
     assert inner.calls == calls
 
 def test_page_fetch_success_makes_exactly_one_client_call(monkeypatch):
     delays = _patch_sleep(monkeypatch)
     inner = _PageClient([_Page()])
-    client = harvest_module._RepairingClient(inner)
+    wrapper = client._RepairingClient(inner)
 
-    client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+    wrapper.harvest(verb="ListRecords", metadataPrefix="oai_dc")
 
     assert inner.calls == 1
     assert delays == []
 
 def test_page_fetch_backoff_delays_double(monkeypatch):
     delays = _patch_sleep(monkeypatch)
-    inner = _PageClient([_connection_error() for _ in range(harvest_module.HARVEST_PAGE_ATTEMPTS)])
-    client = harvest_module._RepairingClient(inner)
+    inner = _PageClient([_connection_error() for _ in range(client.HARVEST_PAGE_ATTEMPTS)])
+    wrapper = client._RepairingClient(inner)
 
     with pytest.raises(RuntimeError):
-        client.harvest(verb="ListRecords", metadataPrefix="oai_dc")
+        wrapper.harvest(verb="ListRecords", metadataPrefix="oai_dc")
 
     assert delays == [
-        harvest_module.HARVEST_PAGE_RETRY_INITIAL_S * (2 ** index)
-        for index in range(harvest_module.HARVEST_PAGE_ATTEMPTS - 1)
+        client.HARVEST_PAGE_RETRY_INITIAL_S * (2 ** index)
+        for index in range(client.HARVEST_PAGE_ATTEMPTS - 1)
     ]
 
