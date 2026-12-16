@@ -6,7 +6,7 @@ FastAPI app, and the tests pin the exact problem strings `/ready` emits.
 
 from __future__ import annotations
 
-from service.readiness import CollectionHealth, check_collection
+from service.search.readiness import CollectionHealth, check_collection
 
 
 class _StubCollection:

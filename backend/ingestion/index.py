@@ -27,7 +27,7 @@ import numpy as np
 
 from common.device import resolve_device
 from common.model_window import model_windows
-from service.ranking import rank_results
+from service.search.ranking import rank_results
 from .support import settings
 from .harvest import UNKNOWN_DATE, _as_list, _first
 from .journal import _write

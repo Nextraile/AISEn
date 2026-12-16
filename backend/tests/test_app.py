@@ -13,7 +13,7 @@ from common.config import SETTINGS
 from ingestion.support import paths as ingestion_paths
 from service import app, watch
 from service.app import app as api
-from service.ratelimit import SlidingWindowLimiter
+from service.search.ratelimit import SlidingWindowLimiter
 
 
 class FakeModel:
@@ -105,7 +105,8 @@ def test_threshold_bounds_from_environment_are_used(monkeypatch):
     import importlib
 
     from common import config as settings
-    from service import jsonapi, summaries
+    from service.jsonapi import protocol as jsonapi
+    from service.search import summaries
 
     monkeypatch.setenv("THRESHOLD_MIN", "0.4")
     monkeypatch.setenv("THRESHOLD_MAX", "0.5")

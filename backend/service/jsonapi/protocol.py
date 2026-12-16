@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from common.config import SETTINGS
-from service.ranking import metadata_text
+from service.search.ranking import metadata_text
 
 # Read from `SETTINGS` at import so a module reload with a new environment
 # rebuilds `JournalParams` with the new bounds.

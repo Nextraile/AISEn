@@ -17,8 +17,8 @@ import time
 
 import pytest
 
-from service import summaries
-from service.ranking import SearchResult
+from service.search import summaries
+from service.search.ranking import SearchResult
 
 
 def _results(n: int) -> list[SearchResult]:

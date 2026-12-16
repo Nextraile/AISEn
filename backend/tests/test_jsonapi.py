@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from service.jsonapi import (
+from service.jsonapi.protocol import (
     JSONAPI_MEDIA_TYPE,
     error_response,
     journal_id,

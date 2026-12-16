@@ -1017,7 +1017,7 @@ def test_query_demo_can_be_empty():
 def test_query_demo_matches_api_ranking():
     # The demo must report exactly what GET /api/v1/journals would return, so
     # both go through the same `ranking.rank_results` helper.
-    from service.ranking import rank_results
+    from service.search.ranking import rank_results
 
     raw = FakeQueryCollection().query([], n_results=3, include=[])
     expected = [

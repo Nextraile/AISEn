@@ -29,7 +29,7 @@ from common.device import resolve_device
 from common.model_window import model_windows
 from common.bookkeeping import history_path, sync_failure_path
 from service import examples, schemas
-from service.jsonapi import (
+from service.jsonapi.protocol import (
     JSONAPI_MEDIA_TYPE,
     JournalParams,
     MediaTypeError,
@@ -42,10 +42,10 @@ from service.jsonapi import (
     journal_id,
     journal_links,
 )
-from service.ratelimit import SlidingWindowLimiter
-from service.ranking import SearchResult, metadata_text, rank_results
-from service.readiness import check_collection
-from service.summaries import (
+from service.search.ratelimit import SlidingWindowLimiter
+from service.search.ranking import SearchResult, metadata_text, rank_results
+from service.search.readiness import check_collection
+from service.search.summaries import (
     GUIDANCE, GeminiSummary, LLMError, SummaryError, build_prompt, log,
     sanitize_citations, summarize_with_llm, _no_results_hints, _summarize,
 )

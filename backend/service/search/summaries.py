@@ -14,7 +14,7 @@ from typing import Protocol
 from starlette.concurrency import run_in_threadpool
 
 from common.log import configure_logging
-from service.ranking import SearchResult
+from service.search.ranking import SearchResult
 
 GUIDANCE = [
     "Coba kalimat yang lebih spesifik.",
