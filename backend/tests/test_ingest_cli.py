@@ -27,7 +27,7 @@ from common.log import EVENT_NAMES, RunIdFilter
 from fakes import FakeRecord, make_metadata, write_documents
 from ingestion.harvest.client import OAIRecordError
 from ingestion.harvest.records import STATE_SCHEMA, UNKNOWN_DATE
-from ingestion import index as index_module
+from ingestion import pipeline as pipeline_module
 from ingestion import ingest, journal, reporting
 from ingestion.support import durable, locking, paths, settings as ingestion_settings
 
@@ -665,7 +665,7 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
         "description": "Abstrak",
         "title_normalized": "Judul",
         "description_normalized": "Abstrak",
-        "filter_version": index_module.filter_version(),
+        "filter_version": pipeline_module.filter_version(),
         "creators": ["Penulis"],
         "url": "https://example.test/1",
         "oai_identifier": "oai:probe:1",
@@ -679,7 +679,7 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
     state_path = temp_dir / "index_state.json"
     script = (
         "import json, sys, types\n"
-        "import ingestion.index as index\n"
+        "from ingestion.index import build as index\n"
         "from ingestion.support import durable\n"
         "sys.modules.pop('ingestion.ingest', None)\n"
         "STORED = []\n"

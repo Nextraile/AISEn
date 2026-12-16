@@ -32,17 +32,15 @@ import time
 from pathlib import Path
 from typing import Sequence
 
-# `chromadb` and `resolve_device` are re-exported for the tests, which patch
-# `ingest.chromadb.PersistentClient` and `ingest.resolve_device`; the moved index
-# code resolves both through this module. Do not remove them as unused.
-import chromadb
 from common.log import configure_logging, new_run_id, reset_run_id, set_run_id
-from common.device import resolve_device
 from .support import settings
 from .harvest.client import OAIRecordError
 from .harvest.page_state import _resume_snapshot
 from .harvest.stage import harvest
-from .index import build_index, delete_index_records, query_demo, upsert_index
+from .index.build import build_index
+from .index.delete import delete_index_records
+from .index.query import query_demo
+from .index.upsert import upsert_index
 from .support.locking import IngestLocked, ingest_lock
 from .support.paths import pipeline_paths
 from .pipeline import filter_records, filter_status, normalize
