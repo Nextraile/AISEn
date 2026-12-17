@@ -1,15 +1,20 @@
 """Tests for `service.search.prompt`: prompt text, citations and the summary error type."""
 
-from service.search import prompt as prompt_module
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from service.search import hints, prompt as prompt_module
+from service.search.ranking import SearchResult
 from tests.support.service_fakes import _no_history
 
 __all__ = ["_no_history"]
 
 
-def _results():
-    from service.search.ranking import SearchResult
-
-    return [
+def _results(n=2):
+    out = [
         SearchResult(
             rank=1,
             score=0.9,
@@ -29,6 +34,7 @@ def _results():
             date="2021",
         ),
     ]
+    return out[:n]
 
 
 def test_combined_citations_are_split():
@@ -45,3 +51,13 @@ def test_prompt_contains_citation_rule_and_sources():
     assert "[1]" in prompt and "[2]" in prompt
     assert "180 kata" in prompt
     assert "jangan digabung" in prompt
+
+
+def test_summarize_llm_error_becomes_summary_error():
+    def broken(query: str, results: list[SearchResult]) -> str:
+        raise prompt_module.LLMError("Kuota habis.")
+
+    with pytest.raises(prompt_module.SummaryError, match="Kuota habis"):
+        asyncio.run(
+            hints._summarize(broken, "q", _results(1), timeout=1.0, top_k=1)
+        )

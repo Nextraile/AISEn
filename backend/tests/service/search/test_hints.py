@@ -1,8 +1,32 @@
 """Guidance and no-results tests for `service.search.hints`."""
 
+from __future__ import annotations
+
+import asyncio
+from threading import Event
+
+import pytest
+
+from service.search import hints, prompt
+from service.search.ranking import SearchResult
 from tests.support.service_fakes import _no_history, make_client
 
 __all__ = ["_no_history"]
+
+
+def _results(n: int) -> list[SearchResult]:
+    return [
+        SearchResult(
+            rank=i,
+            score=0.9,
+            title=f"J{i}",
+            authors="A",
+            abstract="d",
+            url="u",
+            date="2021",
+        )
+        for i in range(1, n + 1)
+    ]
 
 def test_no_result_includes_guidance():
     r = make_client([0.9, 0.8]).get(
@@ -41,3 +65,31 @@ def test_full_result_leaves_best_score_empty():
         "/api/v1/journals", params={"filter[q]": "x"}
     ).json()
     assert body["meta"]["best_score"] is None
+
+
+def test_summarize_limits_results_to_top_k():
+    seen: dict[str, list[int]] = {}
+
+    def fake(query: str, results: list[SearchResult]) -> str:
+        seen["ranks"] = [r.rank for r in results]
+        return "ringkasan"
+
+    out = asyncio.run(
+        hints._summarize(fake, "q", _results(5), timeout=1.0, top_k=2)
+    )
+
+    assert out == "ringkasan"
+    assert seen["ranks"] == [1, 2]
+
+
+def test_summarize_timeout_becomes_summary_error():
+    never_set = Event()
+
+    def slow(query: str, results: list[SearchResult]) -> str:
+        never_set.wait(timeout=5)
+        return "terlambat"
+
+    with pytest.raises(prompt.SummaryError, match="tepat waktu"):
+        asyncio.run(
+            hints._summarize(slow, "q", _results(1), timeout=0.05, top_k=1)
+        )

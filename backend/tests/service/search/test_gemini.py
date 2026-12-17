@@ -4,6 +4,7 @@ import pytest
 from google.genai import errors as genai_errors
 
 from service import main as app
+from service.search import gemini, prompt
 from tests.support.service_fakes import _no_history
 
 __all__ = ["_no_history"]
@@ -88,3 +89,10 @@ def test_llm_success_and_invalid_citations_dropped(monkeypatch):
     out = app.summarize_with_llm("x", _results(2))
     assert "[1]" in out and "[2]" in out
     assert "[7]" not in out
+
+
+def test_gemini_summary_requires_api_key(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    with pytest.raises(prompt.LLMError, match="belum dikonfigurasi"):
+        gemini.GeminiSummary()("x", _results(1))
