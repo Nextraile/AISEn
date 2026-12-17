@@ -601,11 +601,13 @@ def test_ready_hides_underlying_collection_exception_text():
     assert any("unavailable" in problem for problem in response.json()["problems"])
 
 
-def test_ready_rejects_an_empty_or_non_cosine_index():
+def test_ready_rejects_an_empty_collection():
     empty = make_client([]).get("/ready")
     assert empty.status_code == 503
     assert any("empty" in problem for problem in empty.json()["problems"])
 
+
+def test_ready_rejects_a_non_cosine_index():
     class WrongMetric(FakeCollection):
         metadata = {"hnsw:space": "l2"}
 
@@ -759,12 +761,7 @@ def test_ready_reports_last_ingest_wherever_history_path_points(tmp_path, monkey
 
 
 # ---------- the sync-failure marker end to end ----------
-def test_real_marker_file_drives_ready_and_watcher_end_to_end(tmp_path, monkeypatch):
-    # commit 1c02f30 moved `oai_sync_failure.json` from the ingest JSON's parent
-    # to `TEMP_DIR`, behind `common/bookkeeping.py`. Nothing proved afterwards
-    # that the file the CLI writes is the one `/ready` reads and the watcher
-    # alerts on: every watcher test handed a dict straight to
-    # `_observe_sync_failure`. This drives a real file through the chain.
+def _write_sync_failure_marker(tmp_path, monkeypatch):
     temp_dir = tmp_path / "temp"
     temp_dir.mkdir()
     monkeypatch.setattr(app, "BOOKKEEPING_DIR", temp_dir)
@@ -781,10 +778,25 @@ def test_real_marker_file_drives_ready_and_watcher_end_to_end(tmp_path, monkeypa
         "occurred_at": "2026-12-01T00:00:00+00:00",
     }
     marker.write_text(json.dumps(written, indent=2) + "\n", encoding="utf-8")
+    return marker, written
+
+
+def test_real_marker_file_surfaces_on_ready(tmp_path, monkeypatch):
+    # commit 1c02f30 moved `oai_sync_failure.json` from the ingest JSON's parent
+    # to `TEMP_DIR`, behind `common/bookkeeping.py`. Nothing proved afterwards
+    # that the file the CLI writes is the one `/ready` reads and the watcher
+    # alerts on: every watcher test handed a dict straight to
+    # `_observe_sync_failure`. This drives a real file through the chain.
+    _marker, written = _write_sync_failure_marker(tmp_path, monkeypatch)
 
     body = make_client([0.1]).get("/ready").json()
     assert body["problems"] == []
     assert body["oai_sync_failure"] == written
+
+
+def test_real_marker_file_notifies_the_watcher(tmp_path, monkeypatch):
+    _write_sync_failure_marker(tmp_path, monkeypatch)
+    body = make_client([0.1]).get("/ready").json()
 
     messages = []
     monkeypatch.setattr(notify, "notify", messages.append)
@@ -793,12 +805,24 @@ def test_real_marker_file_drives_ready_and_watcher_end_to_end(tmp_path, monkeypa
     assert signature is not None
     assert len(messages) == 1 and "BLOCKED" in messages[0]
 
+
+def test_unlinking_the_marker_clears_it_from_ready(tmp_path, monkeypatch):
     # A successful sync unlinks the marker (`_clear_sync_failure`).
+    marker, _written = _write_sync_failure_marker(tmp_path, monkeypatch)
+
     marker.unlink()
     body = make_client([0.1]).get("/ready").json()
     assert body["oai_sync_failure"] is None
 
-    assert loop._observe_sync_failure(body["oai_sync_failure"], signature) is None
+
+def test_cleared_marker_stops_the_watcher(tmp_path, monkeypatch):
+    _marker, _written = _write_sync_failure_marker(tmp_path, monkeypatch)
+    body = make_client([0.1]).get("/ready").json()
+    messages = []
+    monkeypatch.setattr(notify, "notify", messages.append)
+    signature = loop._observe_sync_failure(body["oai_sync_failure"], None)
+
+    assert loop._observe_sync_failure(None, signature) is None
     assert len(messages) == 2 and "cleared" in messages[1].lower()
 
 
@@ -1102,18 +1126,17 @@ def _resource_segment(self_link):
     return self_link.split(marker, 1)[1]
 
 
-def test_journals_links_have_the_right_shape():
-    metadatas = [
+def _journals_fixture_metadatas():
+    return [
         {"title": f"Judul {i}", "oai_identifier": f"oai:eprints2.undip.ac.id:{i}"}
         for i in range(5)
     ]
-    client = make_client([0.01 * i for i in range(5)], metadatas=metadatas)
-    params = {"filter[q]": "x", "page[size]": 2}
 
+
+def test_journals_collection_self_link_addresses_the_route():
+    client = make_client([0.01 * i for i in range(5)], metadatas=_journals_fixture_metadatas())
+    params = {"filter[q]": "x", "page[size]": 2}
     first = client.get("/api/v1/journals", params=params).json()
-    last = client.get(
-        "/api/v1/journals", params={**params, "page[number]": 3}
-    ).json()
 
     links = first["links"]
     # The collection self link addresses the route, never the resource route.
@@ -1122,12 +1145,32 @@ def test_journals_links_have_the_right_shape():
         "/api/v1/journals?" in links["self"]
     )
     assert "filter[q]" in links["self"]
+
+
+def test_journals_collection_links_carry_first_last_prev_next_and_boundary_nulls():
+    client = make_client([0.01 * i for i in range(5)], metadatas=_journals_fixture_metadatas())
+    params = {"filter[q]": "x", "page[size]": 2}
+    first = client.get("/api/v1/journals", params=params).json()
+    last = client.get(
+        "/api/v1/journals", params={**params, "page[number]": 3}
+    ).json()
+
+    links = first["links"]
     for key in ("first", "last", "prev", "next"):
         assert key in links
     assert links["prev"] is None
     assert links["next"] is not None
     assert last["links"]["next"] is None
     assert last["links"]["prev"] is not None
+
+
+def test_journals_resource_self_links_carry_percent_encoded_id():
+    client = make_client([0.01 * i for i in range(5)], metadatas=_journals_fixture_metadatas())
+    params = {"filter[q]": "x", "page[size]": 2}
+    first = client.get("/api/v1/journals", params=params).json()
+    last = client.get(
+        "/api/v1/journals", params={**params, "page[number]": 3}
+    ).json()
 
     for page in (first, last):
         for resource in page["data"]:
@@ -1138,6 +1181,8 @@ def test_journals_links_have_the_right_shape():
             assert "/" not in segment
             assert unquote(segment) == resource["id"]
 
+
+def test_journals_url_identity_is_raw_in_id_and_percent_encoded_in_self_link():
     # A URL identity (the identity chain's last resort) is the url's last path
     # segment with its extension stripped, so it stays raw in `id` and is
     # percent-encoded in the self link, keeping the resource addressable.
