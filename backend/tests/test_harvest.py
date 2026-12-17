@@ -84,7 +84,7 @@ def test_harvested_line_has_exactly_the_plan_fields(tmp_path):
     assert set(entry["dc"]) == DC_FIELDS
 
 
-def test_harvest_writes_raw_dublin_core_without_derived_fields(tmp_path):
+def test_harvest_writes_raw_dublin_core_and_drops_unmapped_fields(tmp_path):
     metadata = make_metadata("Judul Asli", "Abstrak asli " + "x" * 60)
     metadata["subject"] = ["Teknik", "Air"]
     metadata["language"] = ["id"]
@@ -103,7 +103,13 @@ def test_harvest_writes_raw_dublin_core_without_derived_fields(tmp_path):
     assert entry["dc"]["language"] == ["id"]
     assert entry["dc"]["rights"] == []
     assert "unmapped_field" not in entry["dc"]
+
+
+def test_harvest_omits_derived_display_fields(tmp_path):
     # No derived display fields are added at stage 1.
+    harvest_into(tmp_path, target=10, records=[record("oai:1")])
+
+    entry = read_lines(tmp_path)[0]
     assert "title" not in entry
     assert "url" not in entry
     assert "date" not in entry

@@ -282,7 +282,7 @@ def _write_json(tmp_path, n=3):
     return json_path
 
 
-def test_build_index_cosine_batches_and_metadata(tmp_path):
+def test_build_index_creates_cosine_collection_and_deletes_old_one(tmp_path):
     json_path = _write_json(tmp_path)
 
     client = FakeClient()
@@ -293,9 +293,29 @@ def test_build_index_cosine_batches_and_metadata(tmp_path):
     assert total == 3
     assert client.deleted == ingestion_settings.SETTINGS.collection_name
     assert client.created_metadata["hnsw:space"] == "cosine"
+
+
+def test_build_index_records_model_id_scheme_and_corpus_hash(tmp_path):
+    json_path = _write_json(tmp_path)
+
+    client = FakeClient()
+    build.build_index(
+        json_path=json_path, batch_size=2, model=FakeModel(), client=client, backup=False
+    )
+
     assert client.created_metadata["embedding_model"] == ingestion_settings.SETTINGS.model_name
     assert client.created_metadata["id_scheme"] == ids.INDEX_ID_SCHEME
     assert client.created_metadata["corpus_hash"]
+
+
+def test_build_index_inserts_in_batches_of_configured_size(tmp_path):
+    json_path = _write_json(tmp_path)
+
+    client = FakeClient()
+    build.build_index(
+        json_path=json_path, batch_size=2, model=FakeModel(), client=client, backup=False
+    )
+
     assert [len(b["ids"]) for b in client.collection.batches] == [2, 1]
     assert client.collection.batches[0]["metadatas"][0]["creators"] == "A, B"
     assert client.collection.batches[0]["documents"][0] == "Judul 0. abstrak"
@@ -453,7 +473,7 @@ class CountingClient(FakeClient):
         return Guarded()
 
 
-def test_index_resume_skips_rows_already_stored(tmp_path):
+def test_index_crash_leaves_a_resumable_partial_collection(tmp_path):
     json_path = _write_json(tmp_path, n=4)
     temp = tmp_path / "temp"
 
@@ -469,6 +489,22 @@ def test_index_resume_skips_rows_already_stored(tmp_path):
     )
     assert first.deleted == ingestion_settings.SETTINGS.collection_name
     assert first.collection.count() == 2
+
+
+def test_index_resume_skips_rows_already_stored(tmp_path):
+    json_path = _write_json(tmp_path, n=4)
+    temp = tmp_path / "temp"
+
+    # First run dies after storing 2 of the 4 rows.
+    first = CountingClient(fail_after=2)
+    with pytest.raises(KeyboardInterrupt):
+        build.build_index(
+            json_path=json_path,
+            model=FakeModel(),
+            client=first,
+            batch_size=2,
+            temp_dir=temp, backup=False
+    )
 
     # Second run: same corpus, so it continues. The collection survives and only
     # the missing rows are embedded and added.
@@ -690,7 +726,7 @@ def test_build_index_skips_an_identical_stable_corpus(tmp_path):
     assert client.deleted is None
 
 
-def test_upsert_index_updates_only_changed_and_new_records(tmp_path):
+def test_upsert_index_reembeds_only_the_changed_record(tmp_path):
     json_path = _write_json(tmp_path, n=3)
     client = FakeClient()
     build.build_index(json_path=json_path, model=FakeModel(), client=client, backup=False)
@@ -698,6 +734,34 @@ def test_upsert_index_updates_only_changed_and_new_records(tmp_path):
 
     data = json.loads(json_path.read_text(encoding="utf-8"))
     data[0]["description_normalized"] = "abstrak yang telah diperbarui"
+    json_path.write_text(json.dumps(data), encoding="utf-8")
+
+    model = CountingModel()
+    stats = {}
+    updated = upsert.upsert_index(
+        json_path=json_path,
+        model=model,
+        client=client,
+        batch_size=10,
+        stats=stats,
+    )
+
+    assert updated == 1
+    assert model.calls == [["Judul 0. abstrak yang telah diperbarui"]]
+    assert stats["updated"] == 1
+    assert stats["unchanged"] == 2
+    assert client.collection.records[original_ids[0]]["document"] == (
+        "Judul 0. abstrak yang telah diperbarui"
+    )
+
+
+def test_upsert_index_inserts_only_the_new_record(tmp_path):
+    json_path = _write_json(tmp_path, n=3)
+    client = FakeClient()
+    build.build_index(json_path=json_path, model=FakeModel(), client=client, backup=False)
+    original_ids = list(client.collection.records)
+
+    data = json.loads(json_path.read_text(encoding="utf-8"))
     data.append(_refined(
         "Judul baru",
         "abstrak baru",
@@ -719,18 +783,10 @@ def test_upsert_index_updates_only_changed_and_new_records(tmp_path):
         stats=stats,
     )
 
-    assert updated == 2
-    assert len(model.calls) == 1
-    assert model.calls[0] == [
-        "Judul 0. abstrak yang telah diperbarui",
-        "Judul baru. abstrak baru",
-    ]
+    assert updated == 1
+    assert model.calls == [["Judul baru. abstrak baru"]]
     assert client.collection.count() == 4
-    assert stats["updated"] == 2
-    assert stats["unchanged"] == 2
-    assert client.collection.records[original_ids[0]]["document"] == (
-        "Judul 0. abstrak yang telah diperbarui"
-    )
+    assert client.collection.records[original_ids[0]]["document"] == "Judul 0. abstrak"
 
 
 def test_upsert_index_refreshes_corpus_hash_for_following_full_index(tmp_path):
@@ -1053,8 +1109,8 @@ class ReopenClient(CountingClient):
         return self.collection
 
 
-def _completed(tmp_path, n=3, mutate=None):
-    """A finished build: its JSON, its collection, and a client reopened on it."""
+def _build_finished_collection(tmp_path, n=3):
+    """A finished build: refined.json in tmp_path plus the client that built it."""
     json_path = _write_json(tmp_path, n=n)
     first = CountingClient()
     build.build_index(
@@ -1064,6 +1120,13 @@ def _completed(tmp_path, n=3, mutate=None):
         batch_size=2,
         temp_dir=tmp_path / "temp", backup=False
     )
+    return first
+
+
+def _completed(tmp_path, n=3, mutate=None):
+    """A finished build: its JSON, its collection, and a client reopened on it."""
+    first = _build_finished_collection(tmp_path, n=n)
+    json_path = tmp_path / "refined.json"
     collection = StampCollection(first.created_metadata)
     collection.batches = [dict(batch) for batch in first.collection.batches]
     collection.records = {
@@ -1076,7 +1139,10 @@ def _completed(tmp_path, n=3, mutate=None):
 
 
 def test_unchanged_corpus_does_not_encode_or_insert(tmp_path):
-    json_path, collection, client = _completed(tmp_path, n=3)
+    first = _build_finished_collection(tmp_path, n=3)
+    json_path = tmp_path / "refined.json"
+    collection = first.collection
+    client = ReopenClient(collection=collection)
     model = CountingModel()
     original_batches = list(collection.batches)
 
@@ -1089,7 +1155,9 @@ def test_unchanged_corpus_does_not_encode_or_insert(tmp_path):
 
 
 def test_up_to_date_logs_one_line(tmp_path, caplog):
-    json_path, _, client = _completed(tmp_path, n=3)
+    first = _build_finished_collection(tmp_path, n=3)
+    json_path = tmp_path / "refined.json"
+    client = ReopenClient(collection=first.collection)
 
     with caplog.at_level("INFO"):
         build.build_index(
