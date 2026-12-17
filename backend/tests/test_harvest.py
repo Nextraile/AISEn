@@ -12,7 +12,7 @@ import json
 import pytest
 import requests
 
-from fakes import FakeRecord, make_metadata
+from tests.support.fakes import FakeRecord, make_metadata
 from ingestion.harvest import client, records as records_module, stage, xml
 from ingestion.cli import main as ingest
 from ingestion import journal, reporting

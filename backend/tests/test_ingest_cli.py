@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 from common.log import EVENT_NAMES, RunIdFilter
-from fakes import FakeRecord, make_metadata, write_documents
+from tests.support.fakes import FakeRecord, make_metadata, write_documents
 from ingestion.filter.version import filter_version
 from ingestion.harvest.client import OAIRecordError
 from ingestion.harvest.records import STATE_SCHEMA, UNKNOWN_DATE

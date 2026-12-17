@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from fakes import make_metadata, write_documents
+from tests.support.fakes import make_metadata, write_documents
 from ingestion.harvest import client, records as records_module
 from ingestion.harvest.client import OAIRecordError
 from ingestion.cli import main as ingest
