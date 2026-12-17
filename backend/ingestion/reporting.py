@@ -88,12 +88,14 @@ class ProgressReporter:
     def heartbeat(
         self,
         snapshot: Callable[[], tuple[int, dict[str, object]]],
+        wait: Callable[[float], bool] | None = None,
     ) -> Iterator[None]:
         """Keep emitting progress while one blocking operation is in flight."""
         stop = Event()
 
         def pulse() -> None:
-            while not stop.wait(self.interval_s):
+            pause = stop.wait if wait is None else wait
+            while not pause(self.interval_s):
                 try:
                     done, extra = snapshot()
                     self.report(done, extra=extra)
