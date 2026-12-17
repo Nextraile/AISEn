@@ -78,10 +78,10 @@ def run_seed(tmp_path, *args):
     attribute '_atomic_write'`. Only a real `-m` run reproduces it.
     """
     env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
-    env["PYTHONPATH"] = str(pathlib.Path(__file__).resolve().parent.parent)
+    env["PYTHONPATH"] = str(pathlib.Path(__file__).resolve().parents[2])
     return subprocess.run(
         [sys.executable, "-m", "ingestion.seed_from_export", *args],
-        cwd=str(pathlib.Path(__file__).resolve().parent.parent),
+        cwd=str(pathlib.Path(__file__).resolve().parents[2]),
         capture_output=True,
         text=True,
         env=env,
