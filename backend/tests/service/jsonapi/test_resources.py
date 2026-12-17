@@ -2,6 +2,9 @@
 
 from urllib.parse import unquote
 
+import pytest
+
+from service.jsonapi.resources import journal_id
 from tests.support.service_fakes import _no_history, make_client
 
 __all__ = ["_no_history"]
@@ -107,3 +110,21 @@ def test_journals_url_identity_distinct_last_segments_are_distinct_ids():
     ids = [resource["id"] for resource in body["data"]]
     assert ids == ["first", "second"]
     assert len(set(ids)) == 2
+
+
+@pytest.mark.parametrize(
+    "metadata, expected",
+    [
+        ({"oai_identifier": "oai:eprints2.undip.ac.id:12345"}, "12345"),
+        ({"oai_identifier": "other-id"}, "other-id"),
+        ({"url": "https://eprints2.undip.ac.id/id/eprint/9/"}, "9"),
+        ({"url": "http://what.ever.it.is/file.pdf"}, "file"),
+    ],
+)
+def test_journal_id_resolves_each_branch(metadata, expected):
+    assert journal_id(metadata) == expected
+
+
+def test_journal_id_without_identity_raises():
+    with pytest.raises(ValueError):
+        journal_id({"title": "only title"})
