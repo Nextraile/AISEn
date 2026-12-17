@@ -848,6 +848,21 @@ def test_harvest_initial_sickle_request_has_heartbeat(tmp_path, monkeypatch, cap
         assert heartbeat_seen.wait(timeout=1), "initial OAI request had no heartbeat"
         return []
 
+    original_heartbeat = reporting.ProgressReporter.heartbeat
+    pulses = 0
+
+    def pulsing_heartbeat(self, snapshot, wait=None):
+        nonlocal pulses
+        self.last_logged -= 1.0
+
+        def on_demand(_seconds):
+            nonlocal pulses
+            pulses += 1
+            return pulses > 2
+
+        return original_heartbeat(self, snapshot, wait=on_demand)
+
+    monkeypatch.setattr(reporting.ProgressReporter, "heartbeat", pulsing_heartbeat)
     monkeypatch.setattr(client, "_default_records", blocked_default_records)
     try:
         with caplog.at_level("INFO"):
@@ -939,14 +954,32 @@ def test_atomic_write_fsyncs_the_directory(tmp_path, monkeypatch):
     assert durable._fsync_directory(tmp_path / "does-not-exist") is None
 
 
-def test_progress_reporter_heartbeat_runs_during_a_blocked_iterator(caplog):
+def test_progress_reporter_heartbeat_runs_during_a_blocked_iterator(caplog, monkeypatch):
     import logging
     from threading import Event
 
     progress = reporting.ProgressReporter(
         "test", total=10, interval_s=0.1, message="blocked iterator progress"
     )
+    progress.last_logged -= 1.0
     second_heartbeat = Event()
+    pulses = 0
+
+    def on_demand(_seconds):
+        nonlocal pulses
+        pulses += 1
+        return pulses > 2
+
+    original_heartbeat = reporting.ProgressReporter.heartbeat
+
+    def heartbeat(self, snapshot, wait=None):
+        def pulsing_snapshot():
+            self.last_logged -= 1.0
+            return snapshot()
+
+        return original_heartbeat(self, pulsing_snapshot, wait=on_demand)
+
+    monkeypatch.setattr(reporting.ProgressReporter, "heartbeat", heartbeat)
 
     class SecondHeartbeatHandler(logging.Handler):
         def __init__(self):

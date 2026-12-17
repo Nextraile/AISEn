@@ -13,7 +13,7 @@ real Gemini client.
 from __future__ import annotations
 
 import asyncio
-import time
+from threading import Event
 
 import pytest
 
@@ -52,8 +52,10 @@ def test_summarize_limits_results_to_top_k():
 
 
 def test_summarize_timeout_becomes_summary_error():
+    never_set = Event()
+
     def slow(query: str, results: list[SearchResult]) -> str:
-        time.sleep(0.3)
+        never_set.wait(timeout=5)
         return "terlambat"
 
     with pytest.raises(prompt.SummaryError, match="tepat waktu"):

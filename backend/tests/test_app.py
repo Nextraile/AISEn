@@ -1,5 +1,4 @@
 import json
-import time
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -416,16 +415,18 @@ def test_llm_timeout(monkeypatch):
     # `Settings` is frozen, so the timeout is changed through the environment
     # and a reload rather than by mutating the shared object.
     import importlib
+    from threading import Event
 
     from common import config as settings
 
+    never_set = Event()
     monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "0.05")
     try:
         importlib.reload(settings)
         reloaded = importlib.reload(app)
 
         def slow(q, r):
-            time.sleep(0.3)
+            never_set.wait(timeout=5)
             return "terlambat"
 
         reloaded.app.state.model = FakeModel()

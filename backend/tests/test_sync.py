@@ -618,12 +618,32 @@ def test_sync_initial_oai_requests_have_heartbeats(tmp_path, monkeypatch):
     import dataclasses
     import logging
     from threading import Event
+    from ingestion.reporting import ProgressReporter
     monkeypatch.setattr(
         ingestion_settings, "_current",
         dataclasses.replace(ingestion_settings.get(), progress_interval_seconds=0.1),
     )
     identify_seen = Event()
     list_records_seen = Event()
+    pulses = 0
+    original_heartbeat = ProgressReporter.heartbeat
+
+    def pulsing_heartbeat(self, snapshot, wait=None):
+        nonlocal pulses
+        pulses = 0
+
+        def pulsing_snapshot():
+            self.last_logged -= 1.0
+            return snapshot()
+
+        def on_demand(_seconds):
+            nonlocal pulses
+            pulses += 1
+            return pulses > 1
+
+        return original_heartbeat(self, pulsing_snapshot, wait=on_demand)
+
+    monkeypatch.setattr(ProgressReporter, "heartbeat", pulsing_heartbeat)
     class Handler(logging.Handler):
         def emit(self, record):
             if record.getMessage() == "OAI Identify request progress":
