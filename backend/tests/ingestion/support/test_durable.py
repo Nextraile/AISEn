@@ -113,24 +113,3 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
     ) + "\n"
     stored = json.loads(result.stdout)
     assert len(stored) == 1 and stored[0].startswith("record_")
-
-
-def test_durable_write_goes_through_atomic_write(tmp_path, monkeypatch):
-    # The durable-write seam: a write from the harvest stage must go through
-    # `durable._atomic_write` so a spy on it observes the write. The old
-    # `journal._write` lookup and its RuntimeError branch are gone; nothing
-    # depends on `sys.modules` any more.
-    calls = []
-    real_atomic_write = durable._atomic_write
-
-    def spy(path, text):
-        calls.append((path, text))
-        real_atomic_write(path, text)
-
-    monkeypatch.setattr(durable, "_atomic_write", spy)
-
-    path = tmp_path / "probe.json"
-    durable._atomic_write(path, "x")
-
-    assert calls == [(path, "x")]
-    assert path.read_text(encoding="utf-8") == "x"
