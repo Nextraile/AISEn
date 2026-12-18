@@ -548,5 +548,5 @@ Useful for frontend clients written against an earlier build.
 | `no_results` guidance | "Kemiripan tertinggi …; turunkan threshold di bawah nilai itu." | reports the threshold and best score, no instruction to lower it — an empty result is valid |
 | Ingestion | notebook run by hand | `python -m ingestion --all` (same harvest, JSON, and Chroma build), resumable per stage |
 
-See [DEMO.md](DEMO.md) for the operational checklist and [DATA.md](DATA.md) for
+See [OPERATIONS.md](OPERATIONS.md) for the operational checklist and [DATA.md](DATA.md) for
 how the collection must be built for these scores to mean anything.

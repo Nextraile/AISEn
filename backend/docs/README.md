@@ -10,7 +10,7 @@ Where each document lives, who it is for, and which file's code it must match.
 | Calling the API from a client | [API.md](API.md) |
 | Building or repairing the data pipeline | [DATA.md](DATA.md) |
 | Changing backend code | [ARCHITECTURE.md](ARCHITECTURE.md), [TESTING.md](TESTING.md), [CONTRIBUTING.md](CONTRIBUTING.md) |
-| Presenting a demo | [DEMO.md](DEMO.md) |
+| Operating backend | [OPERATIONS.md](OPERATIONS.md) |
 | Working as an AI agent | [backend/AGENTS.md](../AGENTS.md) |
 
 ## Rule: one fact, one home

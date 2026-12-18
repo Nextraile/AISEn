@@ -682,7 +682,7 @@ data/                      generated and git-ignored, except .gitkeep which keep
 tests/                     mirrors the package tree: common/, service/{,jsonapi,search,watch}/,
                            ingestion/{,cli,filter,harvest,index,normalize,support,sync}/,
                            support/ (shared fakes and helpers)
-docs/                      API.md, DATA.md, DEMO.md
+docs/                      API.md, DATA.md, OPERATIONS.md
 pyproject.toml             pytest configuration (pythonpath, testpaths). No
                            [build-system] on purpose: nothing is packaged or
                            installed — the image binds the sources — so an

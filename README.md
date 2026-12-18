@@ -205,7 +205,7 @@ shows guidance instead of a list.
 | [backend/README.md](backend/README.md) | architecture, configuration, why the default threshold is 0.60, known limitations |
 | [backend/docs/API.md](backend/docs/API.md) | request/response contract, all three statuses, errors |
 | [backend/docs/DATA.md](backend/docs/DATA.md) | OAI-PMH harvest, embedding, metadata contract, rebuild steps |
-| [backend/docs/DEMO.md](backend/docs/DEMO.md) | pre-demo checklist and talking points |
+| [backend/docs/OPERATIONS.md](backend/docs/OPERATIONS.md) | running, verifying, monitoring and recovering backend |
 | [backend/AGENTS.md](backend/AGENTS.md) | backend internals and invariants |
 | [backend/docs/README.md](backend/docs/README.md) | index all backend docs, reader and ownership |
 | [frontend/README.md](frontend/README.md) | UI structure, configuration, the nginx container |
