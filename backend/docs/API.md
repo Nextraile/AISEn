@@ -362,11 +362,9 @@ every LLM failure are handled and do **not** produce a 500.
 - **LLM input.** Query text plus title and abstract of the top 5 results. The
   prompt instructs the model to answer only from those sources and to cite each
   claim as `[n]`.
-- **Logging.** Exactly one line per request:
-  `search request_id=<id> status=<status> count=<n> threshold=<t> duration_ms=<ms>`,
-  plus a `request request_id=<id> method=… path=… status=… duration_ms=…` line
-  from the middleware. `X-Request-ID` is accepted from the caller or generated
-  and always echoed in the response.
+- **Logging.** `X-Request-ID` is accepted from the caller or generated and
+  always echoed in the response. The log lines are in
+  [README.md](../README.md#observability).
 - **Concurrency.** Endpoint is `async`; encoding and the Chroma query run in a
   threadpool, so a slow query does not block the event loop.
 

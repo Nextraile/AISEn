@@ -97,7 +97,7 @@ python -m ingestion --upsert
 
 `--upsert` writes in place, so stop the API first. The guard rules
 (`filter_version` refusal, 10% mass-delete, `--allow-mass-delete`) are in
-[DATA.md](DATA.md#upsert-re-embed-metadata-only-and-delete).
+[DATA.md](DATA.md#--upsert-re-embed-metadata-only-and-delete).
 
 Incremental changes from the OAI feed:
 
@@ -151,7 +151,7 @@ when a collector reads the logs.
 Two records drive `/ready`: `history.json` (`last_ingest`, appended once per
 successful run) and the sync failure marker (`oai_sync_failure`). Their paths
 live under `TEMP_DIR`; see
-[What `TEMP_DIR` relocates](DATA.md#what-tempdir-relocates). A failed run
+[What `TEMP_DIR` relocates](DATA.md#what-temp_dir-relocates). A failed run
 appends no history entry.
 
 ## Scheduled sync (opt-in)
@@ -200,7 +200,7 @@ allow a cross-origin client. Details in [docs/API.md#cors](API.md#cors).
 | Data directory not writable | The entrypoint prints the owner UID, container UID and the `chown` fix |
 | `/ready` 503 | The `problems` list names which of the four checks failed |
 | Model mismatch warning | Collection built with a different model; re-run `python -m ingestion --index` |
-| `status=list_only` | The `meta.summary_error` message table under [Example: `list_only` (LLM failed)](API.md#example-listonly-llm-failed) |
+| `status=list_only` | The `meta.summary_error` message table under [Example: `list_only` (LLM failed)](API.md#example-list_only-llm-failed) |
 | `429` | Per-IP request limit; respect `Retry-After` |
 | Sync blocked | [Blocked incremental syncs](DATA.md#blocked-incremental-syncs) |
 

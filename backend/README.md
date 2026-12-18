@@ -167,7 +167,7 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
 An unchanged record is skipped. A metadata-only change updates Chroma metadata
 without re-embedding the abstract. Guard rules (`filter_version` refusal, 10%
 mass-delete, `--allow-mass-delete`) and the missing-collection rebuild case are
-in [DATA.md](docs/DATA.md#upsert-re-embed-metadata-only-and-delete).
+in [DATA.md](docs/DATA.md#--upsert-re-embed-metadata-only-and-delete).
 
 ### Incremental OAI-PMH sync
 
@@ -467,8 +467,7 @@ hang:
   null, alongside known counters such as `kept` and `dropped`. Resume lines
   use the same fields and include `reused`.
 - **Stage timing and outcomes.** Each `stage complete` line reports its own
-  `duration_s`; the final `ingest complete` line reports `run_duration_s`
-  separately, plus `stage_durations_s`. Successful runs persist both to
+  `duration_s`; the final line is `ingest complete | run_duration_s=…` (plus `stage_durations_s`) or, on failure, `INGEST FAILED | stage=…, error="<Type>: <msg>"`. Successful runs persist both timings to
   `data/history.json`. A failed OAI sync reports the scanned/kept counts and
   dropped reasons, including the record that blocked the checkpoint, without
   advancing that checkpoint.
@@ -642,54 +641,28 @@ Modules are grouped by role. Imports are top-level (`from common.config import
 SETTINGS`), so every command runs from `backend/`.
 
 ```
-common/
-  config.py                every configurable value, read once from the environment
-  bookkeeping.py           run-bookkeeping filenames (history, marker, sync failure)
-  device.py                resolves EMBED_DEVICE into the concrete torch device
-  log.py                   text/json/file logging shared by the API and the ingester
-service/
-  main.py                  the service: lifespan, /api/v1/journals, /health, /ready
-  middleware.py            request-id middleware, security headers, 500 handler
-  openapi.py               custom OpenAPI document
-  bookkeeping.py           run history and blocked-sync marker read for the API
-  schemas.py, examples.py  response models and OpenAPI examples
-  jsonapi/                 JSON:API protocol: errors, media types, params, resources
-  search/                  ranking, Gemini summary (prompt/gemini/hints), rate limit, readiness
-  watch/                   /ready poller: probe, notify, loop
-ingestion/
-  cli/                     CLI: build_parser, main, and stage sequencing
-  harvest/                 OAI-PMH harvesting and resumable record checkpoints
-  normalize/               stage 2: text cleanup and keyword audit
-  filter/                  stage 3: version ladder, refine, verify, status
-  index/                   Chroma collection build, full rebuild and upsert
-  sync/                    incremental OAI-PMH update and deletion application
-  support/                 paths, settings, locking, durable writes
-  journal.py               harvest journal snapshot
-  reporting.py             timestamps, durations, and per-run history entry
-  seed_from_export.py      builds a collection from an exported records dump
-docker/
-  Dockerfile               CPU-only image, non-root user, INGEST arg for the tools image
-  docker-compose.yml       aisen-api, `watch` service, `tools` ingest profile, model cache
-  docker-entrypoint.sh     UID/writability guard, checked before the server starts
-  .dockerignore            keeps .env, data/, and caches out of the build context
-data/                      generated and git-ignored, except .gitkeep which keeps
-                           the directory itself tracked (Docker would create a
-                           missing bind-mount source as root)
-tests/                     mirrors the package tree: common/, service/{,jsonapi,search,watch}/,
-                           ingestion/{,cli,filter,harvest,index,normalize,support,sync}/,
-                           support/ (shared fakes and helpers)
-docs/                      API.md, DATA.md, OPERATIONS.md
-pyproject.toml             pytest configuration (pythonpath, testpaths). No
-                           [build-system] on purpose: nothing is packaged or
-                           installed — the image binds the sources — so an
-                           install step would misrepresent the deployment
-.env.example               full configuration inventory
+common/          config.py, bookkeeping.py, device.py, log.py, model_window.py
+service/         main.py, middleware.py, openapi.py, bookkeeping.py, schemas.py,
+                 examples.py, jsonapi/, search/, watch/
+ingestion/       cli/, harvest/, normalize/, filter/, index/, sync/, support/,
+                 journal.py, reporting.py, seed_from_export.py
+docker/          Dockerfile, docker-compose.yml, docker-entrypoint.sh, .dockerignore
+data/            generated and git-ignored, except .gitkeep which keeps
+                 the directory itself tracked (Docker would create a
+                 missing bind-mount source as root)
+tests/           mirrors package tree — see [docs/TESTING.md](docs/TESTING.md#layout)
+docs/            API.md, DATA.md, OPERATIONS.md, ARCHITECTURE.md, TESTING.md,
+                 CONTRIBUTING.md, README.md
+pyproject.toml   pytest configuration (pythonpath, testpaths). No
+                 [build-system] on purpose: nothing is packaged or
+                 installed — the image binds the sources — so an
+                 install step would misrepresent the deployment
+.env.example     full configuration inventory
 ```
 
-Modules are grouped by role, and the grouping carries one rule: `service/`
-never imports `ingestion/`. The API does not need to harvest, and the ingester
-reuses `service.search.ranking.rank_results` rather than the reverse, so the dependency
-only ever points one way.
+Per-module map: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#package-map).
+
+The import rule and one cross edge in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#dependency-rule).
 
 Compose lives in `docker/`, so its paths are relative to that directory and the
 file has to be named when running a command:
@@ -746,7 +719,7 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
 - **One-time stable-ID migration.** An older positional-ID Chroma collection
   must be rebuilt with `--index` before `--upsert` or `--sync` can update it.
 - **One process, one worker.** The model is loaded once per process.
-- **No linter or lockfile.** Dependencies range-pinned only. CI runs `python -m pytest -q` `backend/` (`.github/workflows/tests.yml`).
+- **No linter or lockfile.** Dependencies are range-pinned only; the CI command and the test-only toolchain are in [docs/TESTING.md](docs/TESTING.md#running-suite).
 
 ## Data source and credits
 

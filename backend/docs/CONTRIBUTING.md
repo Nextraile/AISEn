@@ -5,12 +5,8 @@ This page covers the sequence a backend maintainer follows when changing code: w
 ## Before you change anything
 
 - Read [backend/AGENTS.md](../AGENTS.md) — the constraints that apply to every backend change.
-- Check the dependency rule in [ARCHITECTURE.md](ARCHITECTURE.md#dependency-rule): `service/` never imports `ingestion/`, and the only cross edge is `ingestion/index/query.py` → `service.search.ranking.rank_results`.
-- Run the suite once to know your baseline:
-
-  ```bash
-  cd backend && pytest -q
-  ```
+- Check the dependency rule in [ARCHITECTURE.md](ARCHITECTURE.md#dependency-rule).
+- Run the suite once to know your baseline — see [TESTING.md](TESTING.md#running-suite).
 
 ## Adding a pipeline stage
 
@@ -47,8 +43,8 @@ When a response field comes from Chroma metadata, the seam is two-sided; see [AR
 
 ## Adding or moving a module
 
-- The test path mirrors the module path: `backend/<path>/<name>.py` gets `backend/tests/<path>/test_<name>.py`. The one exception is `tests/support/`, which holds shared fakes and has no source counterpart.
-- Respect the import rule in [ARCHITECTURE.md](ARCHITECTURE.md#dependency-rule). A new module under `service/` must not import `ingestion/`; a new module under `common/` must not import either.
+- The test path mirrors the module path — see [TESTING.md](TESTING.md#layout).
+- The import rule and one cross edge in [ARCHITECTURE.md](ARCHITECTURE.md#dependency-rule).
 - Add the module to the package map in [ARCHITECTURE.md](ARCHITECTURE.md#package-map).
 - A module docstring may point at the page that owns its contract; do not copy the contract text into the docstring.
 
@@ -61,10 +57,5 @@ When a response field comes from Chroma metadata, the seam is two-sided; see [AR
 
 ## Checks
 
-Run the suite from `backend/`:
-
-```bash
-cd backend && pytest -q
-```
-
-CI runs the same suite in `backend/` as `python -m pytest -q` (`.github/workflows/tests.yml`). No linter, formatter, or typechecker is configured — `pytest` is the only configured tool. See [TESTING.md](TESTING.md) for the fixtures and how the suite is run.
+How the suite is run, the CI command, and the configured tools are in
+[TESTING.md](TESTING.md#running-suite); the fixtures are in [TESTING.md](TESTING.md).
