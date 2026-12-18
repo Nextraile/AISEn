@@ -2,7 +2,6 @@
 
 import ast
 import json
-import subprocess
 import sys
 import types
 from contextlib import nullcontext
@@ -17,6 +16,7 @@ from ingestion.index import build, chroma, ids
 from ingestion.support import paths
 from ingestion.support import settings as ingestion_settings
 from tests.support.filter_fixtures import normalized_record, write_normalized
+from tests.support.subprocess_env import run_python
 from tests.support.index_fakes import (
     FakeClient,
     FakeEmbeddings,
@@ -799,23 +799,11 @@ def test_cli_entry_point_runs_under_python_dash_m():
         "    shutil.rmtree(tmpdir, ignore_errors=True)\n"
         "print('ok')\n"
     )
-    result = subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=str(Path(__file__).resolve().parent.parent),
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    result = run_python("-c", script, timeout=60)
     assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
 
     # The command an operator runs must at least parse.
-    help_result = subprocess.run(
-        [sys.executable, "-m", "ingestion", "--help"],
-        cwd=str(Path(__file__).resolve().parent.parent),
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    help_result = run_python("-m", "ingestion", "--help", timeout=60)
     assert help_result.returncode == 0, (
         f"stdout:\n{help_result.stdout}\nstderr:\n{help_result.stderr}"
     )

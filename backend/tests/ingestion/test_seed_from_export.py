@@ -10,14 +10,13 @@ never touched.
 import json
 import os
 import pathlib
-import subprocess
-import sys
 
 import pytest
 
 from ingestion.harvest import records as harvest_module
 from ingestion import seed_from_export
 from ingestion.support import durable, paths
+from tests.support.subprocess_env import run_python
 
 # `ingestion.cli.main` is deliberately not imported. It used to be, purely so
 # `journal._write` could find `_atomic_write`, and that side effect hid the bug
@@ -77,14 +76,8 @@ def run_seed(tmp_path, *args):
     exactly the state that raised `AttributeError: module '__main__' has no
     attribute '_atomic_write'`. Only a real `-m` run reproduces it.
     """
-    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
-    env["PYTHONPATH"] = str(pathlib.Path(__file__).resolve().parents[2])
-    return subprocess.run(
-        [sys.executable, "-m", "ingestion.seed_from_export", *args],
-        cwd=str(pathlib.Path(__file__).resolve().parents[2]),
-        capture_output=True,
-        text=True,
-        env=env,
+    return run_python(
+        "-m", "ingestion.seed_from_export", *args,
         timeout=300,
     )
 

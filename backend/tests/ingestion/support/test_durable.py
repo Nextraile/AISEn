@@ -1,12 +1,11 @@
 """`ingestion.support.durable`: atomic writes that survive a crash."""
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 from ingestion.filter.version import filter_version
 from ingestion.support import durable
+from tests.support.subprocess_env import run_python
 
 
 def test_atomic_write_fsyncs_the_directory(tmp_path, monkeypatch):
@@ -100,12 +99,7 @@ def test_journal_write_resolves_the_module_under_main(tmp_path):
         ")\n"
         "print(json.dumps(STORED))\n"
     )
-    result = subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=str(Path(__file__).resolve().parent.parent),
-        capture_output=True,
-        text=True,
-    )
+    result = run_python("-c", script)
     assert result.returncode == 0, result.stderr
     assert journal_path.read_text(encoding="utf-8") == json.dumps(
         {"oai_identifier": "oai:probe:1", "title": "Judul"},
