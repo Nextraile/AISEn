@@ -281,7 +281,7 @@ There is no automatic retry. The client decides whether to retry.
 }
 ```
 
-`meta.best_score` lets a UI explain the miss without a second request. The
+`meta.best_score` lets a client explain the miss without a second request. The
 guidance is diagnostic: it reports why the list is empty and how far the best
 candidate was. It deliberately does not tell the user to lower the threshold,
 because the threshold is the relevance guarantee — an empty answer is correct

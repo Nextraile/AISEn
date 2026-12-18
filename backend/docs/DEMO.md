@@ -34,17 +34,6 @@ when something does not cooperate. Written for the prototype as it exists today.
   docker run --rm -v aisen_model_cache:/model-cache busybox chown -R "$(id -u):$(id -g)" /model-cache
   ```
   (`docker compose -f docker/docker-compose.yml --env-file .env down -v` also unblocks it, but pays the ~470 MB download.)
-- [ ] If the audience sees the UI rather than Swagger, start it from `frontend/`
-  and confirm the nginx proxy reaches the API:
-  ```bash
-  cd ../frontend && docker compose up -d --build --wait   # http://localhost:3000
-  curl -G http://localhost:8000/api/v1/journals \
-    --data-urlencode "filter[q]=analisis kualitas air sungai"
-  ```
-  The UI needs no CORS setup: the browser calls `/api` on its own origin and
-  nginx proxies it to `aisen-api:8000` on the shared `aisen_default` network.
-  (The frontend bundle still posts to the old `/search`; drive the API directly
-  with the curl above until the frontend is updated.)
 - [ ] Sanity-check the relevance gate (there is no separate calibration script):
   ```bash
   python -m ingestion --query "analisis kualitas air sungai"
@@ -73,8 +62,7 @@ when something does not cooperate. Written for the prototype as it exists today.
   path works.
 - [ ] Take a screenshot of a successful `full` response.
 - [ ] Decide what the audience sees: Swagger UI at `/docs` (zero setup, shows the
-  whole contract, good for a technical audience) or the UI at
-  `http://localhost:3000` (what the project is actually about).
+  whole contract, good for a technical audience).
 
 ## On the day
 
@@ -83,11 +71,7 @@ when something does not cooperate. Written for the prototype as it exists today.
   uvicorn service.main:app --port 8000 --env-file .env
   ```
   Prefer this over `docker compose` — fewer moving parts and the model cache is
-  already warm. If you are showing the UI, start it too, in another terminal:
-  ```bash
-  cd frontend && docker compose up -d --build --wait
-  ```
-  then open `http://localhost:3000`.
+  already warm.
 - [ ] Warm up with one request before anyone is watching (first request loads
   nothing new, but it shakes out any environment surprise):
   ```bash
@@ -145,7 +129,7 @@ Answers that are honest and short. Do not overclaim.
 - **Why did "stunting" return nothing?** One word is too vague: it scores 0.53,
   under the bar. Ask for `faktor risiko stunting pada balita` (0.74). An
   empty result is the intended behaviour when the corpus has nothing clear —
-  lower the slider only if you accept noisier matches. The `guidance` field
+  lower the threshold only if you accept noisier matches. The `guidance` field
   reports both the threshold and the best score found.
 - **Why did the default change from 0.53?** It was measured on a 1,000-record
   sample. On the full corpus that number let food-adjacent noise through — a

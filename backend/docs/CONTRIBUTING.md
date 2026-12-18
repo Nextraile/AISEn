@@ -57,7 +57,7 @@ When a response field comes from Chroma metadata, the seam is two-sided: the wri
 - One concern per commit. Plain ASCII subject; no body needed.
 - Do not force-push a shared branch.
 - Line endings are LF, enforced by `.gitattributes` (`* text=auto eol=lf`). Do not commit CRLF.
-- Never commit `backend/.env`, `backend/data/` (except the tracked `data/.gitkeep`), `frontend/.env`, `node_modules/`, or `dist/`.
+- Never commit `backend/.env`, `backend/data/` (except the tracked `data/.gitkeep`), `backend/node_modules/`, or `backend/dist/`.
 
 ## Checks
 
