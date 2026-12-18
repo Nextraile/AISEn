@@ -37,7 +37,8 @@ requests by default, so set `CORS_ALLOW_ORIGINS=http://localhost:5173` in
 `backend/.env` for the dev server to reach it.
 
 `.env` is per-checkout and git-ignored. Without it the app falls back to the
-values in `src/app/config.ts`, which match `.env.example` — including
+values in `src/app/config.ts` (connection) and `src/config/search.ts` (UI
+tuning), which match `.env.example` — including
 `VITE_API_BASE_URL`, which falls back to `http://localhost:8000` so the dev
 server reaches the backend on :8000 without a proxy. Copy the file anyway: it is
 where you point the UI at another host or change the UI tuning values.
@@ -70,8 +71,10 @@ Runtime only, read by nginx at container start:
 |---|---|---|
 | `API_UPSTREAM` | `http://aisen-api:8000` | Where `/api/*` is proxied. Point it at `http://host.docker.internal:8000` to use a backend outside this Compose project, with no rebuild. |
 
-`src/app/config.ts` is the only place `import.meta.env` is read; it applies the
-fallbacks above and clamps the presets to the backend's `0.1..0.9` range.
+`import.meta.env` is read in exactly two places: `src/app/config.ts` for the
+connection settings and `src/config/search.ts` for the UI tuning values. Both
+apply the fallbacks above, and the search config clamps the presets to the
+backend's `0.1..0.9` range.
 
 ## How the container is built
 
@@ -103,22 +106,32 @@ The upstream is held in a variable so nginx resolves it per request. A literal
 ## Structure
 
 ```
-src/app/config.ts               the only environment reader (fallbacks + clamping)
-src/app/api/                    fetch wrapper: timeouts, abort, typed errors (see its README)
-src/features/search/            SearchBar, SearchResults, cards, useSearchDocuments, searchApi
-src/pages/SearchPage.tsx        the screen
-src/App.tsx                     routing: "/" and "/search" both render SearchPage
-src/app/router.tsx              unused second router; App.tsx owns routing
+src/app/                        network layer only: fetch client, request state, typed
+                                errors, connection config (see its README)
+src/animations/                 GSAP (useGSAP) hooks: page entrance, dropdown, result stagger
+src/assets/                     static assets bundled by Vite (currently empty)
+src/components/feedback/        ApiStatusBanner, EmptyState, ErrorBoundary, ErrorNotice, LoadingState
+src/components/search/          SearchBar, OptionsMenu, AiSummary, results, pagination
+src/config/search.ts            static search-UI values (threshold presets, page size, debounce)
+src/hooks/                      useSearchDocuments, useRequestState, useApiStatus, useDebouncedValue
+src/layouts/                    AppLayout (routes + API banner), SearchLayout (page chrome)
+src/pages/SearchPage.tsx        the screen: URL query, state and section composition
+src/services/searchService.ts   the single HTTP entry point for the search feature
+src/styles/                     one CSS file per component; design tokens in base.css
+src/types/search.ts             wire-format types for the search feature
+src/utils/                      logging, date range, match percentage, citation scrolling
+src/index.css                   manifest: Tailwind plus imports of styles/
 ```
 
-`src/app/router.tsx` defines a `createBrowserRouter` that nothing imports. It is
-harmless but do not extend it — add routes to `App.tsx`.
+Every module is imported through the `@` alias (`@/components/...`), configured
+in both `vite.config.ts` and `tsconfig.app.json`; no file uses `./` or `../`
+imports. `src/app/` holds only the backend connection layer.
 
 ## Notes
 
 - The UI sends `max_threshold`, the deprecated alias the backend still accepts.
   It is a **minimum similarity**: higher is stricter, and an empty result is a
   valid answer, not an error to work around.
-- The relevance slider is clamped to the backend's advertised range
+- The relevance presets are clamped to the backend's advertised range
   (`THRESHOLD_MIN`/`MAX`, default `0.1..0.9`) so the UI cannot send a request the
   API will reject.

@@ -2,7 +2,8 @@
 
 /**
  * Variabel `VITE_*` yang dikenali. Semua opsional: kalau tidak diisi, nilai
- * bawaannya ada di `src/app/config.ts`. Dokumentasinya di `.env.example`.
+ * bawaannya ada di `src/app/config.ts` (koneksi) dan `src/config/search.ts`
+ * (tampilan pencarian). Dokumentasinya di `.env.example`.
  *
  * Ingat: Vite meng-inline nilai ini saat build, jadi mengubahnya butuh build
  * ulang, bukan sekadar restart dev server.

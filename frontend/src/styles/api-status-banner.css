@@ -1,0 +1,20 @@
+.api-status-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: baseline;
+  padding: 12px 24px;
+  color: var(--on-primary);
+  background: var(--primary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.api-status-banner-title {
+  font-weight: 700;
+}
+
+.api-status-banner-detail {
+  font-family: var(--font-display);
+  opacity: 0.85;
+}

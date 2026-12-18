@@ -1,0 +1,211 @@
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --surface: #f7f5ef;
+  --on-surface: #172b3a;
+  --surface-variant: #eeece4;
+  --on-surface-variant: #555b60;
+
+  /* Not in the example: elevated surfaces and muted text */
+  --surface-container: #fffefa;
+  --surface-container-hover: #f5f2e9;
+  --on-surface-muted: #85877f;
+
+  /* Inverse */
+  --inverse-surface: #142a39;
+  --inverse-on-surface: #fffefa;
+  --inverse-primary: #e9dcc1;
+
+  /* Primary: burgundy */
+  --primary: #803f48;
+  --on-primary: #fffefa;
+  --primary-container: #f1eadc;
+  --on-primary-container: #803f48;
+
+  /* Secondary: navy */
+  --secondary: #20394a;
+  --on-secondary: #fffefa;
+  --secondary-container: #e1e7ea;
+  --on-secondary-container: #142a39;
+
+  /* Tertiary: forest */
+  --tertiary: #456b58;
+  --on-tertiary: #fffefa;
+  --tertiary-container: #edf3ed;
+  --on-tertiary-container: #2f4d3f;
+
+  /* Error */
+  --error: #b91c1c;
+  --on-error: #ffffff;
+  --error-container: #fef2f2;
+  --on-error-container: #dc2626;
+  --error-outline: #fecaca;
+
+  /* Outline and shadow */
+  --outline: #d3cbb9;
+  --outline-variant: #e5e0d4;
+  --shadow: #202a2f;
+
+  /* Not in the example: warm accent and elevation */
+  --gold: #b18b50;
+  --gold-light: #e9dcc1;
+  --shadow-sm: 0 2px 8px color-mix(in srgb, var(--shadow) 4%, transparent);
+  --shadow-md: 0 10px 30px color-mix(in srgb, var(--shadow) 8%, transparent);
+  --shadow-lg: 0 18px 50px color-mix(in srgb, var(--shadow) 12%, transparent);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --surface: #141518;
+  --on-surface: #f0ede4;
+  --surface-variant: #24262b;
+  --on-surface-variant: #c8c4b9;
+
+  /* Not in the example: elevated surfaces and muted text */
+  --surface-container: #1c1e22;
+  --surface-container-hover: #26282d;
+  --on-surface-muted: #a39f92;
+
+  /* Inverse */
+  --inverse-surface: #f0ede4;
+  --inverse-on-surface: #1c1e22;
+  --inverse-primary: #803f48;
+
+  /* Primary: burgundy */
+  --primary: #e8a6ad;
+  --on-primary: #4c1a22;
+  --primary-container: #5d2b33;
+  --on-primary-container: #ffdadf;
+
+  /* Secondary: navy */
+  --secondary: #a8c4d4;
+  --on-secondary: #0e2a38;
+  --secondary-container: #2a4050;
+  --on-secondary-container: #d3e6f2;
+
+  /* Tertiary: forest */
+  --tertiary: #a6cbb5;
+  --on-tertiary: #12301f;
+  --tertiary-container: #2c4938;
+  --on-tertiary-container: #c6ecd5;
+
+  /* Error */
+  --error: #ffb4ab;
+  --on-error: #690005;
+  --error-container: #93000a;
+  --on-error-container: #ffdad6;
+  --error-outline: #5c1a14;
+
+  /* Outline and shadow */
+  --outline: #8f8a7d;
+  --outline-variant: #3b3931;
+  --shadow: #000000;
+
+  /* Not in the example: warm accent and elevation */
+  --gold: #d4b078;
+  --gold-light: #6d5836;
+  --shadow-sm: 0 2px 8px color-mix(in srgb, var(--shadow) 30%, transparent);
+  --shadow-md: 0 10px 30px color-mix(in srgb, var(--shadow) 45%, transparent);
+  --shadow-lg: 0 18px 50px color-mix(in srgb, var(--shadow) 55%, transparent);
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    min-width: 320px;
+    min-height: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply font-sans antialiased;
+
+    background: var(--surface);
+    color: var(--on-surface);
+
+    transition:
+      background-color 2000ms ease,
+      color 2000ms ease;
+
+    margin: 0;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-display;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  code, pre, kbd, samp {
+    @apply font-mono;
+    color: var(--on-error-container);
+    background-color: var(--error-container);
+  }
+
+  button,
+  input {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  ::selection {
+    color: var(--on-primary);
+    background: var(--primary);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--gold);
+    outline-offset: 3px;
+  }
+
+  #root {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-height: 100vh;
+    text-align: left;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/*
+ * @font-face blocks for Space Grotesk, Inter and JetBrains Mono live here once
+ * the woff2 files exist under `assets/fonts/`; until then the families below
+ * fall back to the generic ones.
+ */
+
+@theme {
+  --font-display: "Space Grotesk", sans-serif;
+  --font-sans: "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}

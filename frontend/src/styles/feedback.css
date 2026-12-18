@@ -1,0 +1,88 @@
+/* Placeholder for "nothing searched yet" and "nothing found". */
+.empty-state {
+  padding: 64px 24px;
+  text-align: center;
+}
+
+.empty-state-icon {
+  display: flex;
+  justify-content: center;
+  color: var(--outline);
+}
+
+.empty-state-icon svg {
+  width: 32px;
+  height: 32px;
+}
+
+.empty-state-title {
+  margin-top: 20px;
+  color: var(--on-surface);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.empty-state-description {
+  max-width: 28rem;
+  margin: 8px auto 0;
+  color: var(--on-surface-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* In-flight search. */
+.loading-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 64px 0;
+}
+
+.loading-state-icon {
+  width: 32px;
+  height: 32px;
+  color: var(--primary);
+  animation: loading-state-spin 1s linear infinite;
+}
+
+.loading-state-text {
+  margin-top: 16px;
+  color: var(--on-surface-muted);
+  font-size: 14px;
+}
+
+@keyframes loading-state-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Failed search. */
+.error-notice {
+  padding: 20px;
+  border: 1px solid var(--error-outline);
+  border-radius: 12px;
+  background: var(--error-container);
+}
+
+.error-notice-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--error);
+}
+
+.error-notice-header svg {
+  width: 20px;
+  height: 20px;
+}
+
+.error-notice-title {
+  font-weight: 600;
+}
+
+.error-notice-message {
+  margin-top: 8px;
+  color: var(--on-error-container);
+  font-size: 14px;
+}

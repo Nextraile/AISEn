@@ -1,0 +1,10 @@
+.search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.search-results-item:focus {
+  outline: 2px solid var(--gold);
+  outline-offset: 5px;
+}
