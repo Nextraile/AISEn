@@ -357,7 +357,7 @@ as a recommendation.
 
 ## Metadata contract
 
-`ingestion/index/ids.py` owns the metadata shape (`_index_payload`); `service/search/ranking.py` (through `metadata_text`) and `service/jsonapi/resources.py` read it. Change both together.
+Metadata ownership and the change-together rule: [ARCHITECTURE.md](ARCHITECTURE.md#metadata-shape).
 
 | Chroma metadata key | Source | Returned as | Notes |
 |---|---|---|---|

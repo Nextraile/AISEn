@@ -398,7 +398,7 @@ built without the overlay encodes on the CPU, because `tools` still says `cpu`.
 |---|---|
 | `GET /api/v1/journals` | JSON:API semantic search over the indexed papers, with optional AI summary |
 | `GET /health` | Liveness only: process is up, version and uptime. No database work |
-| `GET /ready` | Readiness: collection open, non-empty, cosine, model matched; `503` with `problems` otherwise |
+| `GET /ready` | Readiness: see [docs/API.md](docs/API.md#get-ready) |
 
 Full contract — every field, every status, every error, and the
 distance-vs-similarity rule that trips everyone up — is in
@@ -634,10 +634,8 @@ HEALTH_START_PERIOD=120s
 - `EMBED_DEVICE` is one of `auto`, `cpu`, `cuda`
 - `TZ`, when set, is an IANA zone name (`Asia/Jakarta`); empty is allowed
 
-`THRESHOLD_DEFAULT` is **not** a sizing knob. It is measured on the full corpus
-(relevant 0.74–0.84, noise ≤ 0.559); lowering it on a small machine to "get more
-results" is the 0.53 bug that leaked food-adjacent noise. A smaller
-`SEARCH_N_RESULTS` can legitimately return fewer results — that is a valid
+`THRESHOLD_DEFAULT` is **not** a sizing knob — [Why default 0.60](#why-the-default-is-060).
+A smaller `SEARCH_N_RESULTS` can legitimately return fewer results — that is a valid
 answer, not a reason to loosen the threshold.
 
 ## Project structure

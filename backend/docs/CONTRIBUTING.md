@@ -43,7 +43,7 @@ The search endpoint is `@app.get("/api/v1/journals")` at `service/main.py:305`. 
 6. `docs/API.md` — the wire contract, which is owned by the code it describes.
 7. `tests/service/` — the endpoint test.
 
-When a response field comes from Chroma metadata, the seam is two-sided: the write side is `ingestion/index/ids.py::_index_payload` and the read side is `service/search/ranking.py::metadata_text` (plus `service/jsonapi/resources.py` for `oai_identifier` and `url`). Change both together; see [ARCHITECTURE.md](ARCHITECTURE.md#metadata-shape).
+When a response field comes from Chroma metadata, the seam is two-sided; see [ARCHITECTURE.md](ARCHITECTURE.md#metadata-shape).
 
 ## Adding or moving a module
 

@@ -59,11 +59,8 @@ A missing Gemini key or model is not fatal: the service starts and logs
 | `GET /docs` | Interactive docs | Swagger UI |
 | `GET /openapi.json` | Machine-readable schema | `app.openapi()` |
 
-`/ready` returns `200` with `{status, documents, metric, model, max_seq_length,
-max_position_embeddings, version, uptime_s, llm_configured, last_ingest,
-oai_sync_failure, problems}` when the collection is open, non-empty, built with
-`hnsw:space=cosine`, and the recorded model matches `EMBEDDING_MODEL`; otherwise
-`503` with a `problems` list. The four problem strings are:
+Readiness fields and the `503` conditions are in
+[API.md](API.md#get-ready). The four problem strings are:
 
 - `collection unavailable`
 - collection is empty: ``run `python -m ingestion --all` (or the tools profile) before serving searches``
