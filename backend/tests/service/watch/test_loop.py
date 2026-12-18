@@ -63,7 +63,7 @@ def test_watch_alerts_once_for_persistent_oai_sync_failure_and_on_recovery(monke
 def test_unreadable_failure_marker_does_not_alert(monkeypatch):
     messages = []
     monkeypatch.setattr(notify, "notify", messages.append)
-    # `app.py` synthesises this when the marker file exists but cannot be read
+    # `service/main.py` synthesises this when the marker file exists but cannot be read
     # or parsed. It carries the raw OSError text, so it changes on every poll.
     unreadable = {
         "status": "unknown",

@@ -1,8 +1,8 @@
 """The effective truncation window and the encoder's positional budget.
 
 One pair of numbers, four call sites: three model-loading paths in
-`ingestion/index.py`, `service/app.py`'s `_load_model`, and
-`ingestion/pipeline.py`. They all need the same answer, so it lives here, in
+`ingestion/index/build.py`, `service/main.py`'s `_load_model`, and
+`ingestion/normalize/stage.py` and `ingestion/filter/stage.py`. They all need the same answer, so it lives here, in
 `common/`, which both images copy -- the serving image ships no `ingestion/`
 package.
 

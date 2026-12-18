@@ -3,7 +3,7 @@
 The checkpoint, the pending journal, and the blocked-record marker all live
 here because `--sync` refuses to advance one without the others; keeping them
 in a module of their own makes that coupling visible instead of scattered
-through `ingest.py`.
+through `ingestion/cli/main.py`.
 """
 
 from __future__ import annotations

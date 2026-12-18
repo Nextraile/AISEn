@@ -22,7 +22,7 @@ class SearchResult(BaseModel):
 def metadata_text(metadata: dict | None, key: str) -> str:
     """Read one metadata field as a string, never raising.
 
-    The metadata shape belongs to `ingestion/index.py` (see `_index_payload`); a single document missing a key,
+    The metadata shape belongs to `ingestion/index/ids.py` (see `_index_payload`); a single document missing a key,
     or carrying a non-string value, must not turn the whole search into a 500.
     """
     if not metadata:  # None or {} (document stored without metadata)

@@ -1,8 +1,8 @@
 """Environment-backed configuration shared by the API and the ingestion script.
 
-Every value defaults to what used to be hardcoded in `app.py` / `ingest.py`, so
+Every value defaults to what used to be hardcoded in `service/main.py` / `ingestion/cli/main.py`, so
 an empty environment reproduces the previous behaviour exactly. The module is
-read once at import (`SETTINGS`), which is what keeps the API and `ingest.py`
+read once at import (`SETTINGS`), which is what keeps the API and `ingestion/cli/main.py`
 from disagreeing about the model, the database path, or the threshold.
 
 Run the service from `backend/` and pass the file with `uvicorn --env-file .env`

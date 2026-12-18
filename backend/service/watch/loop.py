@@ -34,7 +34,7 @@ def _observe_sync_failure(
         return previous_signature
 
     if isinstance(failure, dict) and failure.get("status") == "unknown":
-        # `app.py` synthesises this dict when the marker file exists but cannot
+        # `service/main.py` synthesises this dict when the marker file exists but cannot
         # be read or parsed, and its `error` carries whichever underlying
         # `OSError` text occurred. That is absence of information, not an
         # observation of a blockage, and the varying text would otherwise read

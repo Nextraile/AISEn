@@ -39,7 +39,7 @@ def sync_pending_path(temp_dir: str | Path | None = None) -> Path:
 
 def sync_failure_path(temp_dir: str | Path | None = None) -> Path:
     """Where the most recent blocked OAI sync is exposed to the API watcher."""
-    # Shared with `service/app.py`; see `common/bookkeeping.py` for the owner.
+    # Shared with `service/main.py`; see `common/bookkeeping.py` for the owner.
     return bookkeeping.sync_failure_path(temp_dir or settings.get().temp_dir)
 
 
@@ -48,7 +48,7 @@ def sync_failure_path(temp_dir: str | Path | None = None) -> Path:
 # bookkeeping, not pipeline output, so they follow `TEMP_DIR` like every other
 # file a run writes: a scratch `TEMP_DIR` must not append to the live history
 # or consume the live marker. `common/bookkeeping.py` owns the three filenames
-# so `service/app.py` (which has no `ingestion/` package) imports the same one.
+# so `service/main.py` (which has no `ingestion/` package) imports the same one.
 def history_path(temp_dir: str | Path | None = None) -> Path:
     """The append-only JSONL that records every successful run."""
     return bookkeeping.history_path(temp_dir or settings.get().temp_dir)
