@@ -2,7 +2,7 @@
 
 ## What this repo is
 
-One small service: FastAPI semantic search over harvested Universitas Diponegoro (Undip) eprints. Modules are grouped by role (`common/`, `service/`, `ingestion/`, `docker/`) with top-level imports, no CI, no lockfile. Tests live in `tests/` (pytest, fake model/collection, no model download). Python 3.11.
+One small service: FastAPI semantic search over harvested Universitas Diponegoro (Undip) eprints. Modules are grouped by role (`common/`, `service/`, `ingestion/`, `docker/`) with top-level imports, no lockfile; CI runs `python -m pytest -q` `backend/`. Tests live in `tests/` (pytest, fake model/collection, no model download). Python 3.11.
 
 - `service/main.py` — the service (also what the Dockerfile serves: `CMD uvicorn service.main:app`): async endpoint, embedding/query offloaded via `run_in_threadpool`, explicit `RuntimeError` at startup when the Chroma collection is missing, Gemini summary with citations and fallback to list-only. Adds a request-id middleware (`service/middleware.py`) and a catch-all 500 handler.
 - `service/jsonapi/` — the JSON:API protocol for the journals collection: error envelope (`errors.py`), media-type negotiation (`415`/`406`, `media.py`), query-parameter binding (`filter[...]`, `page[...]`, `params.py`), resource id and page links (`resources.py`). Routes in `service/main.py` call it; the package imports nothing from `service.main`.

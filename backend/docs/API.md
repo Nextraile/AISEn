@@ -66,7 +66,7 @@ A JSON:API 1.1 collection endpoint. The response `Content-Type` is always
 
 | Parameter | Type | Required | Constraints | Notes |
 |---|---|---|---|---|
-| `filter[q]` | string | yes | at least 1 character **after** trimming | Leading/trailing whitespace is stripped, so `"   "` is rejected. No maximum length. Indonesian and English both work. |
+| `filter[q]` | string | yes | at least 1 character **after** trimming | Leading/trailing whitespace is stripped, so `"   "` is rejected. Maximum length 512 characters. Indonesian and English both work. |
 | `filter[threshold]` | number | no | `0.1 ≤ threshold ≤ 0.9` by default | Default `0.60`. Minimum similarity; higher is stricter. The accepted range and default are deployment settings: `THRESHOLD_MIN` / `THRESHOLD_MAX` / `THRESHOLD_DEFAULT` (see [Configuration](../README.md#configuration)). The default is measured on the shipped corpus; see [Why the default is 0.60](../README.md#why-the-default-is-060). |
 | `page[size]` | integer | no | `1 ≤ size ≤ 100`, default `10` | Upper bound is `SEARCH_N_RESULTS` (100). |
 | `page[number]` | integer | no | `≥ 1`, default `1` | 1-based page index into the filtered set. |
@@ -341,6 +341,7 @@ Errors use the JSON:API error document, also with
 | `415` | `unsupported_media_type` | Request `Content-Type` is `application/vnd.api+json` but carries a parameter other than `ext` or `profile` |
 | `406` | `not_acceptable` | No usable media type in `Accept` (`application/vnd.api+json`, `application/json`, `*/*` are all usable) |
 | `422` | `invalid_query_parameter` | A query parameter failed validation (missing/blank `filter[q]`, threshold or page out of bounds) |
+| `429` | `rate_limited` | Per client IP request budget (`RATE_LIMIT_PER_MINUTE`, default 60) exceeded; carries `Retry-After` header |
 | `500` | `missing_identity` | A matching row had neither an `oai_identifier` nor a `url` to form an id |
 
 `422` is returned before any embedding, search, or LLM call. `missing_identity`
@@ -499,6 +500,8 @@ frontend runs on the same origin behind the nginx proxy. For a cross-origin clie
 `CORS_ALLOW_ORIGINS` to the real frontend origin(s), comma-separated, e.g.
 `CORS_ALLOW_ORIGINS=https://aisen.example.com`. `CORS_ALLOW_ORIGINS=*` allows every origin.
 
+Every response also carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Content-Security-Policy` header (`service/middleware.py`). docs paths `/docs`, `/redoc`, and `/openapi.json` receive relaxed CSP so Swagger UI and ReDoc can load CDN assets.
+
 ---
 
 ## Limits and timing
@@ -510,8 +513,10 @@ frontend runs on the same origin behind the nginx proxy. For a cross-origin clie
 | `page[size]` range | 1 - 100, default 10 | `JournalParams` |
 | Results sent to the LLM | 5 | `SUMMARY_TOP_K` |
 | LLM wait before fallback | 15 s | `LLM_TIMEOUT_SECONDS` |
-| `filter[q]` minimum length | 1 character after trim | `JournalParams` |
+| `filter[q]` minimum length | 1–512 characters after trim | `JournalParams` |
 | `filter[threshold]` range | 0.1 - 0.9, default 0.60 | `THRESHOLD_MIN/MAX/DEFAULT` |
+| Requests per minute per IP | 60 | `RATE_LIMIT_PER_MINUTE` |
+| LLM summary calls per minute per IP | 10 | `RATE_LIMIT_LLM_PER_MINUTE` |
 | Cold start (first boot) | minutes | embedding-model download |
 | Warm start | seconds | model + DB load |
 | Typical search latency | dominated by the LLM; retrieval is tens of ms | — |
