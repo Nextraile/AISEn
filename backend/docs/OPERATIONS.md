@@ -75,8 +75,8 @@ curl http://localhost:8000/ready
 # 200: "status":"ok", "documents":<count>, "metric":"cosine", "problems":[]
 ```
 
-A failed ingest does not fail readiness; a blocked OAI sync is reported in
-`oai_sync_failure` without turning a healthy search index into a `503`.
+A failed ingest does not fail readiness: see
+[GET /ready](API.md#get-ready).
 
 ## Ingesting and updating
 
@@ -95,11 +95,9 @@ Updating an existing index in place, after the records change:
 python -m ingestion --upsert
 ```
 
-`--upsert` writes in place, so stop the API first. It refuses a collection whose
-`filter_version` differs from the corpus's; rebuild with `--index` after a
-filter change. A deletion set larger than 10% of the collection is refused
-unless `--allow-mass-delete` is passed, so a truncated corpus cannot empty the
-index in one run.
+`--upsert` writes in place, so stop the API first. The guard rules
+(`filter_version` refusal, 10% mass-delete, `--allow-mass-delete`) are in
+[DATA.md](DATA.md#upsert-re-embed-metadata-only-and-delete).
 
 Incremental changes from the OAI feed:
 
@@ -108,10 +106,8 @@ python -m ingestion --sync
 ```
 
 `--sync` applies OAI-PMH updates and deletion headers, a checkpoint and pending
-journal shared under `TEMP_DIR`. It refuses `--json` and `--db` overrides
-(message starts `--sync must use configured INGEST_JSON_PATH and
-CHROMA_DB_PATH`) because the checkpoint is bound to the configured corpus and
-database. See [Blocked incremental syncs](DATA.md#blocked-incremental-syncs).
+journal shared under `TEMP_DIR`. It refuses `--json` and `--db` overrides; see
+[Blocked incremental syncs](DATA.md#blocked-incremental-syncs).
 
 Other flags: `--query TEXT` runs the same `rank_results` API and prints
 `[rank] score title`; `--status` prints per-stage counts and hashes; `--fresh`
@@ -188,15 +184,10 @@ them, `SEARCH_N_RESULTS >= 1`, `SUMMARY_TOP_K` between 1 and `SEARCH_N_RESULTS`,
 table of every variable is in
 [../README.md#configuration](../README.md#configuration).
 
-Rate limits are per client IP:
-
-- `RATE_LIMIT_PER_MINUTE` (default 60) — exceeded returns `429` `rate_limited`
-  with `Retry-After`
-  (see [docs/API.md#limits-and-timing](API.md#limits-and-timing)).
-- `RATE_LIMIT_LLM_PER_MINUTE` (default 10) — exceeded returns `list_only` with
-  `summary_error`, not `429`.
-
-`<= 0` disables either limit.
+Rate limits are per client IP; values and defaults are in
+[../README.md#configuration](../README.md#configuration), responses in
+[API.md#errors](API.md#errors) and
+[API.md#limits-and-timing](API.md#limits-and-timing).
 
 CORS: no allowed origins by default (`CORS_ALLOW_ORIGINS` empty); set it to
 allow a cross-origin client. Details in [docs/API.md#cors](API.md#cors).

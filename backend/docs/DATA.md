@@ -484,11 +484,11 @@ directory:
    # status == "ok", documents == number of harvested records, metric == "cosine"
    ```
 
-   Every *successful* run appends one entry to `data/temp/history.json`
-   (append-only JSONL) with the stage, timings, counts, skipped-record count, and
-   `resume_from`. `/ready` reports the last entry as `last_ingest`. A failed run
-   appends nothing — it produced no data — and is reported by the final
-   `INGEST FAILED | stage=…, error="…"` line instead.
+   Every *successful* run appends one entry to `data/temp/history.json`;
+   `/ready` reports the last entry as `last_ingest`. A failed run appends
+   nothing and is reported by the final `INGEST FAILED | stage=…, error="…"`
+   line instead. Entry fields and append-only contract:
+   [backend/README.md](../README.md#observability).
 
 4. Re-check the threshold on the new data with `python -m ingestion --query "<phrase>"`
    (see the measured table in the README). If relevant and off-topic scores no

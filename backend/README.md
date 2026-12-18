@@ -165,11 +165,9 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
 ```
 
 An unchanged record is skipped. A metadata-only change updates Chroma metadata
-without re-embedding the abstract. A deletion set larger than 10% of the
-collection is refused unless `--allow-mass-delete` is passed, so a truncated
-corpus cannot wipe the index in one run. `--upsert` refuses when the
-collection's `filter_version` differs from the corpus's; rebuild with `--index`
-after a filter change.
+without re-embedding the abstract. Guard rules (`filter_version` refusal, 10%
+mass-delete, `--allow-mass-delete`) and the missing-collection rebuild case are
+in [DATA.md](docs/DATA.md#upsert-re-embed-metadata-only-and-delete).
 
 ### Incremental OAI-PMH sync
 
@@ -316,11 +314,11 @@ need. `.env.example` is the full inventory with the reasoning for each value.
 Ingestion flags (`--target`, `--endpoint`, `--json`, `--db`, `--progress-interval-seconds`,
 `--embed-chunk-size`, `--fresh`) still override the corresponding variables for a
 single run. The `--upsert` flag selects the incremental index-update path; it
-requires an index previously built with stable OAI record IDs. Unlike the other
-commands, `--sync` refuses per-run `--json` or `--db` overrides: its checkpoint
-and pending journal are shared under `TEMP_DIR` and must stay bound to the
-configured `INGEST_JSON_PATH` and `CHROMA_DB_PATH`. Change those environment
-settings and use a separate `TEMP_DIR` when intentionally changing the sync target. `--fresh` is also the only flag without an environment equivalent:
+requires an index previously built with stable OAI record IDs. `--sync` refuses
+per-run `--json` or `--db` overrides: see
+[Blocked incremental syncs](docs/DATA.md#blocked-incremental-syncs). Change the
+environment settings and use a separate `TEMP_DIR` when intentionally changing
+the sync target. `--fresh` is also the only flag without an environment equivalent:
 it exists to discard `TEMP_DIR`, so it is a per-run decision, not configuration.
 
 Invalid combinations stop the process at import time with a message naming the
