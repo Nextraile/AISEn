@@ -207,6 +207,7 @@ shows guidance instead of a list.
 | [backend/docs/DATA.md](backend/docs/DATA.md) | OAI-PMH harvest, embedding, metadata contract, rebuild steps |
 | [backend/docs/DEMO.md](backend/docs/DEMO.md) | pre-demo checklist and talking points |
 | [backend/AGENTS.md](backend/AGENTS.md) | backend internals and invariants |
+| [backend/docs/README.md](backend/docs/README.md) | index all backend docs, reader and ownership |
 | [frontend/README.md](frontend/README.md) | UI structure, configuration, the nginx container |
 | [frontend/src/app/api/README.md](frontend/src/app/api/README.md) | the frontend's HTTP client wrapper |
 | [backend/.env.example](backend/.env.example) | every backend setting, with defaults |
