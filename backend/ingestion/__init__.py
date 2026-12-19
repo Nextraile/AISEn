@@ -1,4 +1,4 @@
-"""Data ingestion for the AISEn backend, run as `python -m ingestion.ingest`.
+"""Data ingestion for the AISEn backend, run as `python -m ingestion`.
 
 The package writes all four stages: `harvest.py` writes
 `data/temp/harvested.jsonl`, `pipeline.py` normalizes and filters it into

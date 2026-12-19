@@ -1,81 +1,18 @@
-"""Durable writes and the stage-1 artifact reader.
+"""The stage-1 artifact reader.
 
-`_atomic_write` lives here rather than beside one of its consumers because the
-harvest stage and the incremental sync stage both need it, and naming the module
-after either would force the other to import across a responsibility boundary.
-`_read_harvested` sits here for the same reason: both stage 1 and its sync read
-`harvested.jsonl`.
+`_read_harvested` sits here because both stage 1 and its sync read
+`harvested.jsonl`. Durable writes live in `support/durable.py`.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import os
-import sys
 from pathlib import Path
 
 from .reporting import ProgressReporter
 
 log = logging.getLogger("aisen.ingest")
-
-
-def _fsync_directory(directory: Path) -> None:
-    """Make a rename durable. Best effort: POSIX only, silent where unsupported."""
-    try:
-        fd = os.open(directory, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    """Replace `path` in one step, so a crash never leaves it half-written."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with tmp.open("w", encoding="utf-8") as handle:
-        handle.write(text)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(tmp, path)
-    _fsync_directory(path.parent)
-
-
-def _write(path: Path, text: str) -> None:
-    """Call the ingest module's `_atomic_write` so tests can substitute it.
-
-    Deliberate. `tests/test_ingest.py` assigns `ingest._atomic_write` directly and
-    asserts on what it observes; resolving the module-local name here would
-    leave those spies dead and the tests would pass while observing nothing.
-    Do not "clean this up" into a direct call. Every ingestion module that
-    persists durable state -- `harvest.py`, `sync.py`, `sync_state.py`,
-    `index.py` and this one -- routes the write through it for that reason.
-
-    The lookup covers both ways the module can be registered. The suite does
-    `from ingestion import ingest`, which registers `ingestion.ingest`; the
-    production entry point is `python -m ingestion.ingest`, which registers the
-    module as `__main__` and never under its package name. Keying only on
-    `__package__ + ".ingest"` therefore raised `KeyError` on every durable write
-    the CLI attempted.
-
-    When both lookups miss -- the module registered under some other name -- this
-    raises rather than returning `None`. Returning `None` turned the failure into
-    an `AttributeError: 'NoneType' object has no attribute '_atomic_write'` from
-    inside the write path, after the harvest had already done its work; the error
-    here names the entry point.
-    """
-    module = sys.modules.get(__package__ + ".ingest") or sys.modules.get("__main__")
-    if module is None:
-        raise RuntimeError(
-            "ingestion.journal cannot resolve the `ingest` module; run the CLI "
-            "as `python -m ingestion.ingest` or import `ingestion.ingest` first"
-        )
-    return module._atomic_write(path, text)
 
 
 def _load_harvest_state(path: Path) -> dict | None:

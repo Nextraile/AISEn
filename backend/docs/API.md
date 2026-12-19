@@ -1,7 +1,7 @@
 # API Reference
 
 Complete contract for the Undip Research Semantic Search API. Every field,
-status, and error below matches `service/app.py` (app version `0.3.0`).
+status, and error below matches `service/main.py` (app version `0.3.0`).
 
 - Base URL (local): `http://localhost:8000`
 - Media type: `application/vnd.api+json` for search responses (JSON:API 1.1); `application/json` for `/health` and `/ready`
@@ -448,7 +448,7 @@ The `503` cases, all reported in `problems`:
 - `documents: 0` → ingestion never ran; every search will be `no_results`.
 - `metric` not `"cosine"` → stored vectors were built with a different distance
   function; `score` is not a similarity and the 0.1–0.9 threshold is meaningless.
-- collection model differs from `EMBEDDING_MODEL` → re-run `python -m ingestion.ingest --index`.
+- collection model differs from `EMBEDDING_MODEL` → re-run `python -m ingestion --index`.
 
 A failed ingest does **not** by itself fail search readiness: `data/history.json`
 only ever gains an entry for a successful run, so `last_ingest` always describes
@@ -541,7 +541,7 @@ Useful for frontend clients written against an earlier build.
 | LLM timeout | 20 s → 8 s | 15 s (measured: real calls run 1–7 s with a tail past 8 s) |
 | Default threshold | `0.5` (a guess) | `0.53`, then `0.60` once measured on the full 47,993-record corpus (noise ≤ 0.559, relevant phrases ≥ 0.74) |
 | `no_results` guidance | "Kemiripan tertinggi …; turunkan threshold di bawah nilai itu." | reports the threshold and best score, no instruction to lower it — an empty result is valid |
-| Ingestion | notebook run by hand | `python -m ingestion.ingest --all` (same harvest, JSON, and Chroma build), resumable per stage |
+| Ingestion | notebook run by hand | `python -m ingestion --all` (same harvest, JSON, and Chroma build), resumable per stage |
 
 See [DEMO.md](DEMO.md) for the operational checklist and [DATA.md](DATA.md) for
 how the collection must be built for these scores to mean anything.

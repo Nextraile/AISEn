@@ -14,14 +14,13 @@ It converts already-parsed JSON, so it exercises none of stage 1's `U+FFFE`
 repair, none of `sickle` and none of `_page_cursor`. A seeded run proves stages
 2-4 and nothing about stage 1.
 
-Run under `-m`, this file *is* `__main__`, while `journal._write` looks for the
-`ingest` module to reach `_atomic_write` -- a name the real entry point exports
-and this one used to lack, so every run of the documented command raised
-`AttributeError` (the suite passed only because it imported `ingestion.ingest`
-for that side effect). This module writes its own two files, so it calls
-`journal._atomic_write` directly and does not depend on that lookup; the
-artifact is streamed, not handed to it. Do not reintroduce `_write` here, and do
-not "fix" it by importing `ingestion.ingest`, which would load Chroma and torch
+Run under `-m`, this file *is* `__main__`. The old `journal._write` indirection
+looked for the `ingest` module to reach `_atomic_write` -- a name the real entry
+point exported and this one lacked, so every run of the documented command raised
+`AttributeError`. This module writes its own two files through
+`support.durable._atomic_write` directly and does not depend on any lookup; the
+artifact is streamed, not handed to it. Do not reintroduce a lookup here, and do
+not "fix" it by importing `ingestion.cli.main`, which would load Chroma and torch
 for a migration.
 """
 
@@ -36,22 +35,19 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .harvest import (
+from .harvest.records import (
     DC_FIELDS, STATE_SCHEMA, _dublin_core, _harvested_record,
 )
-from .journal import _atomic_write, _fsync_directory
+from .support import durable
 
-# Not `journal._write`: that indirection exists so the suite can substitute
-# `ingest._atomic_write`, and it resolves the `ingest` module at call time. Under
-# `python -m ingestion.seed_from_export` no `ingest` module is loaded and
-# `__main__` is this file, so the lookup found no `_atomic_write` and every run
-# of the documented command raised `AttributeError` (the suite only passed
-# because it imported `ingestion.ingest` for the side effect). A migration
-# writes its own two files, so it names the helper directly; the artifact is
-# streamed below rather than passed to `_atomic_write` at all.
-from .paths import harvest_paths, pipeline_paths
+# Durable writes go through `support.durable._atomic_write` directly. The old
+# `journal._write` indirection resolved the `ingest` module at call time, which
+# failed under `python -m ingestion.seed_from_export`. A migration writes its
+# own two files; the artifact is streamed below rather than passed to
+# `_atomic_write` at all.
+from .support.paths import harvest_paths, pipeline_paths
 from .reporting import _utc_now
-from .sync import (
+from .sync.datestamps import (
     OAI_SECOND_GRANULARITY, _format_oai_datestamp, _granularity_unit,
     _parse_oai_datestamp,
 )
@@ -220,7 +216,7 @@ def seed(
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp_path, harvested_path)
-        _fsync_directory(harvested_path.parent)
+        durable._fsync_directory(harvested_path.parent)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise
@@ -247,7 +243,7 @@ def seed(
             extra={"event": "seed_watermark_unavailable"},
         )
 
-    _atomic_write(state_path, json.dumps({
+    durable._atomic_write(state_path, json.dumps({
         "schema": STATE_SCHEMA,
         "from": from_at,
         "from_granularity": _DUMP_GRANULARITY,

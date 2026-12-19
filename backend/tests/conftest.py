@@ -34,7 +34,7 @@ class _FakeCollection:
 @pytest.fixture
 def make_api_client(monkeypatch, tmp_path):
     """Return a factory building a TestClient with fake state and sandboxed paths."""
-    from service import app
+    from service import main as app
 
     bookkeeping = tmp_path / "temp"
     monkeypatch.setattr(app, "BOOKKEEPING_DIR", bookkeeping)
@@ -57,7 +57,7 @@ def ingest_settings(monkeypatch):
     """Redirect ingestion at a sandbox: replace the active Settings object."""
     def _set(**overrides):
         import dataclasses
-        from ingestion import settings as ingestion_settings
+        from ingestion.support import settings as ingestion_settings
         current = dataclasses.replace(ingestion_settings.get(), **overrides)
         monkeypatch.setattr(ingestion_settings, "_current", current)
         return current

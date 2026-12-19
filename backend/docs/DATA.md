@@ -1,13 +1,13 @@
 # Data Pipeline
 
 How the vector database gets built, and the contract the service depends on.
-Everything here happens in the `ingestion/` package, driven by `python -m ingestion.ingest`.
+Everything here happens in the `ingestion/` package, driven by `python -m ingestion`.
 
 > The app reads `./data/vector_db` and refuses to start without it. That
 > directory, `data/temp/` (including the `history.json`, `ingest_in_progress.json`
 > and `oai_sync_failure.json` written inside it) and `data/backups/` are
 > git-ignored, so a fresh clone has no data until you run
-> `python -m ingestion.ingest --all`.
+> `python -m ingestion --all`.
 >
 > `data/` itself *is* tracked (an empty directory via `data/.gitkeep`). That
 > matters for Docker: a missing bind-mount source gets created as root, which
@@ -112,7 +112,7 @@ run stops with a message naming the page, the attempt count and the last error.
 
 ## Stage 2 — Normalize
 
-`python -m ingestion.ingest --normalize` reads `data/temp/harvested.jsonl` and
+`python -m ingestion --normalize` reads `data/temp/harvested.jsonl` and
 writes `data/temp/normalized.jsonl` plus `data/temp/normalize_manifest.json`.
 Nothing is dropped: every harvested record becomes one normalized line in file
 order, so `record_count` in the manifest, the lines read and the lines written
@@ -158,7 +158,7 @@ feeding it, so two machines running the same code stamp the same value.
 
 ## Stage 3 — Filter
 
-`python -m ingestion.ingest --filter` reads `data/temp/normalized.jsonl` and
+`python -m ingestion --filter` reads `data/temp/normalized.jsonl` and
 writes `data/temp/filtered.jsonl` (one verdict per record) and
 `data/temp/refined.json` (the kept records, as a JSON array). `--all` runs it
 after normalize and before index; `--filter` alone runs just this stage.
@@ -272,7 +272,7 @@ API serves stale results with no error. The procedure is an operator's, a
 stop-swap-start:
 
 1. Build into a new directory, so the live one is never written:
-   `python -m ingestion.ingest --index --db data/vector_db.new`.
+   `python -m ingestion --index --db data/vector_db.new`.
 2. Stop the API process. It holds handles into `data/vector_db`.
 3. `mv data/vector_db data/vector_db.old`
 4. `mv data/vector_db.new data/vector_db`
@@ -283,7 +283,7 @@ The search API is unavailable for the duration of steps 3–4 and the restart, o
 the order of seconds. If step 5 fails, `data/vector_db.old` is intact and can be
 renamed back.
 
-**`ingestion/locking.py` takes a single writer lock** and records its progress under
+**`ingestion/support/locking.py` takes a single writer lock** and records its progress under
 `data/temp/`, so both stages are resumable:
 
 | Stage | State it keeps | What a rerun does |
@@ -357,7 +357,7 @@ as a recommendation.
 
 ## Metadata contract
 
-`ingestion/index.py` owns the metadata shape (`_index_payload`); `service/app.py` reads it. Change both together.
+`ingestion/index/ids.py` owns the metadata shape (`_index_payload`); `service/search/ranking.py` (through `metadata_text`) and `service/jsonapi/resources.py` read it. Change both together.
 
 | Chroma metadata key | Source | Returned as | Notes |
 |---|---|---|---|
@@ -424,7 +424,7 @@ except the index itself**. Moving it isolates a run completely:
 - Sync bookkeeping: `oai_sync_pending.json`.
 - Run bookkeeping: `history.json`, `ingest_in_progress.json`, and
   `oai_sync_failure.json`. Their filenames live in `common/bookkeeping.py`,
-  imported by both `ingestion/paths.py` and `service/app.py`, so the CLI and
+  imported by both `ingestion/support/paths.py` and `service/main.py`, so the CLI and
   the serving image (which ships no `ingestion/` package) agree on one
   definition.
 
@@ -435,7 +435,7 @@ Two consequences worth knowing before you point `TEMP_DIR` at a scratch
 directory:
 
 1. `GET /ready` reads `history.json` and `oai_sync_failure.json` from
-   `TEMP_DIR` too (`service/app.py` derives both from `settings.temp_dir`), so
+   `TEMP_DIR` too (`service/bookkeeping.py` derives both from `settings.temp_dir`; `service/main.py` calls `bookkeeping.resolve_paths()`), so
    a scratch run's `last_ingest` is only visible to an API started with the
    same `TEMP_DIR`. In Compose both the API and CLI get `TEMP_DIR` from the
    same `.env` and bind-mount the whole of `../data`, so they agree by default.
@@ -449,7 +449,7 @@ directory:
 2. From `backend/`, run the whole pipeline:
 
    ```bash
-   python -m ingestion.ingest --all
+   python -m ingestion --all
    ```
 
    That harvests `eprints2` into `data/temp/harvested.jsonl`, normalizes and
@@ -490,7 +490,7 @@ directory:
    appends nothing — it produced no data — and is reported by the final
    `INGEST FAILED | stage=…, error="…"` line instead.
 
-4. Re-check the threshold on the new data with `python -m ingestion.ingest --query "<phrase>"`
+4. Re-check the threshold on the new data with `python -m ingestion --query "<phrase>"`
    (see the measured table in the README). If relevant and off-topic scores no
    longer separate, fix retrieval; do not invent a threshold.
 
@@ -502,12 +502,12 @@ covers harvesting as well as serving.
 - The harvested JSON and the vector DB are both git-ignored. Rebuilding requires
   network access to the Undip OAI endpoint, which is outside this repository's
   control.
-- Every ingestion module reads `common.config.SETTINGS` through `ingestion/settings.py`, and
-  `service/app.py` reads the same object, so ingestion and serving cannot drift
+- Every ingestion module reads `common.config.SETTINGS` through `ingestion/support/settings.py`, and
+  `service/main.py` reads the same object, so ingestion and serving cannot drift
   onto a different model, database path, or collection name.
 - The collection stores the model it was built with and the corpus hash in its
   metadata (`embedding_model`, `corpus_hash`). Changing `EMBEDDING_MODEL`
-  without re-running `python -m ingestion.ingest --index` logs a warning at
+  without re-running `python -m ingestion --index` logs a warning at
   startup; the scores would otherwise be meaningless without any error.
 - The embedding model is referenced by name, not by revision. An upstream model
   update would silently produce vectors that no longer match queries.
@@ -520,10 +520,10 @@ covers harvesting as well as serving.
 | Harvest logs an exception and stops | OAI endpoint unreachable or rate-limited | Retry later; the run resumes from its cursor. Check the endpoint in a browser |
 | `harvest skipped record` warnings | Records whose fields cannot be parsed | Expected in small numbers; the count is in `data/temp/history.json` as `records_skipped` |
 | Harvest saved fewer records than `--target` | The OAI stream ended before the target | Read the log; the count is not a filter problem |
-| `data/temp/harvested.jsonl` missing after an error | The first page never completed | Re-run `python -m ingestion.ingest --harvest`; it resumes from the stored cursor |
+| `data/temp/harvested.jsonl` missing after an error | The first page never completed | Re-run `python -m ingestion --harvest`; it resumes from the stored cursor |
 | Chroma rejects an insert batch | Batch over the ~5,461 cap | Keep the 1,000-record batching |
-| `documents: 0` in `/ready` after ingest | Wrong `CHROMA_DB_PATH` (relative to CWD) | Run `ingestion/ingest.py` and the server from `backend/` |
-| Search results look random | Collection not built with `hnsw:space=cosine` | Recreate it with `python -m ingestion.ingest --index` |
+| `documents: 0` in `/ready` after ingest | Wrong `CHROMA_DB_PATH` (relative to CWD) | Run `python -m ingestion` and the server from `backend/` |
+| Search results look random | Collection not built with `hnsw:space=cosine` | Recreate it with `python -m ingestion --index` |
 | Docker sees no data | `./data/vector_db` missing on the host | Build it on the host; compose bind-mounts `./data` |
 | Container exits with `attempt to write a readonly database` | The bind-mounted `./data` is owned by your UID, the image runs as a different UID | Build with `APP_UID=$(id -u) docker compose -f docker/docker-compose.yml --env-file .env up -d --build`; a root-owned `./data` (delete-and-recreate without the `.gitkeep`) needs `sudo chown -R "$(id -u):$(id -g)" data` |
 | `APP_UID` changed but the container still fails | The `model_cache` volume is owned by the previous UID | Give it to the new user and keep the cached model: `docker run --rm -v aisen_model_cache:/model-cache busybox chown -R <uid>:<uid> /model-cache`. `docker compose -f docker/docker-compose.yml --env-file .env down -v` also works but redownloads ~470 MB |

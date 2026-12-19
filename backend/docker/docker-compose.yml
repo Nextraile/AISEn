@@ -100,9 +100,9 @@ services:
       # host. `--query` therefore needs no extra mount.
       - ..:/app
       - model_cache:/model-cache
-    # `python -m ingestion.ingest ...` instead of uvicorn; the writability guard is
+    # `python -m ingestion ...` instead of uvicorn; the writability guard is
     # for the server, and here the mount is meant to be written.
-    entrypoint: ["python", "-m", "ingestion.ingest"]
+    entrypoint: ["python", "-m", "ingestion"]
     logging:
       driver: json-file
       options:
@@ -120,7 +120,7 @@ services:
         APP_UID: ${APP_UID:-10001}
         # Serving image: CPU torch, on purpose. See the note on `api`.
         CUDA_TAG: cpu
-        # The serving image omits ingestion/; service/watch.py is stdlib-only, so
+        # The serving image omits ingestion/; service/watch/ is stdlib-only, so
         # this reuses the same image rather than adding a dependency.
         INGEST: "0"
     image: aisen-watch:latest
@@ -166,7 +166,7 @@ services:
       ofelia.enabled: "true"
       ofelia.job-run.aisen-incremental-sync.schedule: "${OFELIA_SYNC_SCHEDULE:-0 0 2 * * *}"
       ofelia.job-run.aisen-incremental-sync.image: "aisen-tools:latest"
-      ofelia.job-run.aisen-incremental-sync.command: "python -m ingestion.ingest --sync"
+      ofelia.job-run.aisen-incremental-sync.command: "python -m ingestion --sync"
       # Mount only data/, not the whole backend: this preserves the image's
       # /app/docker-entrypoint.sh while sharing Chroma, documents, and checkpoints.
       ofelia.job-run.aisen-incremental-sync.volume: >-

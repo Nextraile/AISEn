@@ -55,8 +55,8 @@ The service never fails a search because the LLM failed: the worst case is
 ```bash
 cp .env.example .env                      # fill in both Gemini values
 pip install -r requirements.txt
-python -m ingestion.ingest --all                    # only if data/vector_db/ is missing
-uvicorn service.app:app --reload --port 8000 --env-file .env
+python -m ingestion --all                    # only if data/vector_db/ is missing
+uvicorn service.main:app --reload --port 8000 --env-file .env
 ```
 
 `--env-file` is required locally: the app reads plain environment variables and
@@ -88,7 +88,7 @@ cp .env.example .env   # docker compose fails without this file
 APP_UID=$(id -u) docker compose -f docker/docker-compose.yml --env-file .env up -d --build --wait
 ```
 
-This builds and serves `service/app.py` on <http://localhost:8000>, and returns only once
+This builds and serves `service/main.py` on <http://localhost:8000>, and returns only once
 the container is healthy. Override the published port with `API_PORT` (Compose
 maps `${API_PORT:-8000}:8000`) and the first-start grace period with
 `HEALTH_START_PERIOD` (default `120s`).
@@ -119,7 +119,7 @@ docker/docker-compose.yml up` always starts the guard path rather than depending
 on the host UID.
 
 The collection has to exist before the server starts: build it on the host with
-`python -m ingestion.ingest --all`, or use the Docker-only path below.
+`python -m ingestion --all`, or use the Docker-only path below.
 
 The embedding model is cached in the `model_cache` volume, prefixed with the
 Compose project name (`aisen_model_cache`). Renaming the project starts from an
@@ -347,7 +347,7 @@ ingestion is either a host-side run:
 
 ```bash
 pip install torch --index-url https://download.pytorch.org/whl/cu126  # match your driver
-EMBED_DEVICE=auto python -m ingestion.ingest --index
+EMBED_DEVICE=auto python -m ingestion --index
 ```
 
 or the same `tools` image built with a CUDA wheel and given the card. `CUDA_TAG`
@@ -448,7 +448,7 @@ of lowering the bar — and accept an empty list when the corpus genuinely has
 nothing.
 
 If you change the corpus, the model, or the ingestion code, **re-measure before
-trusting the constant**: run `python -m ingestion.ingest --query "<phrase>" --min-similarity 0`
+trusting the constant**: run `python -m ingestion --query "<phrase>" --min-similarity 0`
 for a few relevant and off-topic phrases and compare the reported similarities.
 If the bands overlap, fix retrieval rather than inventing a threshold.
 
@@ -648,24 +648,29 @@ SETTINGS`), so every command runs from `backend/`.
 ```
 common/
   config.py                every configurable value, read once from the environment
+  bookkeeping.py           run-bookkeeping filenames (history, marker, sync failure)
   device.py                resolves EMBED_DEVICE into the concrete torch device
   log.py                   text/json/file logging shared by the API and the ingester
 service/
-  app.py                   the service: lifespan, schemas, /api/v1/journals, /health, /ready
-  ranking.py               rank_results and the similarity filter shared by callers
-  summaries.py             Gemini summary, citations, no-results guidance
-  watch.py                 /ready poller that logs state changes and optionally alerts
+  main.py                  the service: lifespan, /api/v1/journals, /health, /ready
+  middleware.py            request-id middleware, security headers, 500 handler
+  openapi.py               custom OpenAPI document
+  bookkeeping.py           run history and blocked-sync marker read for the API
+  schemas.py, examples.py  response models and OpenAPI examples
+  jsonapi/                 JSON:API protocol: errors, media types, params, resources
+  search/                  ranking, Gemini summary (prompt/gemini/hints), rate limit, readiness
+  watch/                   /ready poller: probe, notify, loop
 ingestion/
-  harvest.py               OAI-PMH harvesting and resumable record checkpoints
-  index.py                 Chroma collection build, full rebuild and upsert
-  ingest.py                CLI: build_parser, main, and stage sequencing
-  journal.py               _atomic_write and harvest journal snapshot
-  locking.py               ingest_lock: single-writer flock guard for the CLI
-  paths.py                 resolved filesystem paths derived from the settings
+  cli/                     CLI: build_parser, main, and stage sequencing
+  harvest/                 OAI-PMH harvesting and resumable record checkpoints
+  normalize/               stage 2: text cleanup and keyword audit
+  filter/                  stage 3: version ladder, refine, verify, status
+  index/                   Chroma collection build, full rebuild and upsert
+  sync/                    incremental OAI-PMH update and deletion application
+  support/                 paths, settings, locking, durable writes
+  journal.py               harvest journal snapshot
   reporting.py             timestamps, durations, and per-run history entry
-  settings.py              ingestion-specific option and environment handling
-  sync.py                  incremental OAI-PMH update and deletion application
-  sync_state.py            persisted sync cursor, pending changes and failures
+  seed_from_export.py      builds a collection from an exported records dump
 docker/
   Dockerfile               CPU-only image, non-root user, INGEST arg for the tools image
   docker-compose.yml       aisen-api, `watch` service, `tools` ingest profile, model cache
@@ -705,17 +710,17 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
 | `RuntimeError: ChromaDB collection 'undip_research_search' was not found` | Database missing, or uvicorn started from the wrong directory | Build the DB ([docs/DATA.md](docs/DATA.md)) and run from `backend/` |
 | Startup hangs at "Waiting for application startup" with no further output | The repo sits on a network path (`\\wsl.localhost\...`, a share); SQLite blocks on it | Run uvicorn inside WSL, or copy the repo and the DB to a local disk |
 | Startup takes minutes | First-time embedding-model download (~470 MB) | Wait once; the HuggingFace cache (or `model_cache` volume) is reused |
-| `/ready` shows `"documents": 0` | Empty collection | Run `python -m ingestion.ingest --all` |
+| `/ready` shows `"documents": 0` | Empty collection | Run `python -m ingestion --all` |
 | `docker compose -f docker/docker-compose.yml --env-file .env up` logs `the data directory is not writable by this container` | Bind-mounted `./data` owned by a UID other than `APP_UID` (usually root, from Docker creating it) | The container prints the fix. On a fresh clone this should not happen: `data/.gitkeep` keeps the directory in git, owned by you. If it was deleted, `mkdir -p data && sudo chown -R "$(id -u):$(id -g)" data` |
-| `/ready` shows `"metric": null` or something other than `cosine` | Collection built without `hnsw:space=cosine` | Rebuild the collection with `python -m ingestion.ingest --index`; scores are meaningless otherwise |
+| `/ready` shows `"metric": null` or something other than `cosine` | Collection built without `hnsw:space=cosine` | Rebuild the collection with `python -m ingestion --index`; scores are meaningless otherwise |
 | An interrupted ingest left a partial corpus | The run was killed mid-stage | Re-run the same command; it resumes. Add `--fresh` to discard the state and start over |
 | `status=list_only`, message "belum dikonfigurasi" | Gemini variables empty — often uvicorn started without `--env-file .env` | Set them, restart with `--env-file .env` |
 | `status=list_only`, message about quota | Gemini 429 / rate limit | Wait, or raise the quota |
 | `status=list_only`, message "Model LLM '...' tidak ditemukan" | Wrong `GEMINI_MODEL` | Use a currently available model name |
 | `status=list_only`, message "tidak merespons tepat waktu" | Gemini was slower than 15 s | Retry; if it happens often, check quota and network |
 | `status=no_results` on a one-word query | Short queries score much lower than phrases (one word `stunting` 0.53 vs 0.74–0.84 for phrases) | Ask in a phrase with more context; do not lower the threshold just to fill the list |
-| `status=no_results` every time | Threshold too strict, or the corpus genuinely has no match | Score a phrase with `python -m ingestion.ingest --query "<phrase>"`; if nothing is close, the retrieval is the problem, not the threshold |
-| `status=no_results`, `guidance` says "Belum ada dokumen" | Collection is empty | Run `python -m ingestion.ingest --all` |
+| `status=no_results` every time | Threshold too strict, or the corpus genuinely has no match | Score a phrase with `python -m ingestion --query "<phrase>"`; if nothing is close, the retrieval is the problem, not the threshold |
+| `status=no_results`, `guidance` says "Belum ada dokumen" | Collection is empty | Run `python -m ingestion --all` |
 | `docker compose -f docker/docker-compose.yml --env-file .env logs -f` shows an old traceback after a successful restart | `-f` replays the whole history, including the previous failed attempt | Use `docker compose -f docker/docker-compose.yml --env-file .env logs --tail 40 aisen-api`, and confirm with `docker inspect aisen-api --format '{{.State.Health.Status}}'` |
 | `422 Unprocessable Content` | Empty/whitespace `query`, or `threshold` outside 0.1–0.9 | Fix the request body |
 | Browser CORS error | Expected when `CORS_ALLOW_ORIGINS` is unset (no origins allowed by default) | Set `CORS_ALLOW_ORIGINS` to the browser origin and confirm the response carries `access-control-allow-origin` |

@@ -13,8 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, Lock, Thread
 
-from . import settings
-from .paths import history_path, run_marker_path
+from .support import settings
+from .support.paths import history_path, run_marker_path
 
 
 class ProgressReporter:
@@ -88,12 +88,14 @@ class ProgressReporter:
     def heartbeat(
         self,
         snapshot: Callable[[], tuple[int, dict[str, object]]],
+        wait: Callable[[float], bool] | None = None,
     ) -> Iterator[None]:
         """Keep emitting progress while one blocking operation is in flight."""
         stop = Event()
 
         def pulse() -> None:
-            while not stop.wait(self.interval_s):
+            pause = stop.wait if wait is None else wait
+            while not pause(self.interval_s):
                 try:
                     done, extra = snapshot()
                     self.report(done, extra=extra)

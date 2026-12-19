@@ -1,10 +1,9 @@
 """Pydantic v2 response models for the API's OpenAPI document.
 
-These models describe bodies the service already returns; nothing here is
-imported by the running code. They exist so the OpenAPI hook in
-``service/app.py`` can reference named components instead of emitting inline
-schemas. Deliberately imports only ``typing`` and ``pydantic`` so this module
-stays free of ``service.app`` and ``common.config``.
+These models are used by the routes to build responses and by the OpenAPI hook
+in ``service/main.py`` so it can reference named components instead of emitting
+inline schemas. Deliberately imports only ``typing`` and ``pydantic`` so this module
+stays free of ``service.main`` and ``common.config``.
 """
 
 from typing import Literal
@@ -122,8 +121,12 @@ class JSONAPIErrorSource(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    pointer: str | None = Field(description="JSON pointer to the offending value.")
-    header: str | None = Field(description="Name of the offending header.")
+    pointer: str | None = Field(
+        default=None, description="JSON pointer to the offending value."
+    )
+    header: str | None = Field(
+        default=None, description="Name of the offending header."
+    )
 
 
 class JSONAPIErrorMeta(BaseModel):
@@ -143,8 +146,12 @@ class JSONAPIError(BaseModel):
     code: str = Field(description="Machine-readable error code.")
     title: str = Field(description="Short human-readable summary.")
     detail: str = Field(description="Human-readable explanation.")
-    source: JSONAPIErrorSource = Field(description="Where the error originated.")
-    meta: JSONAPIErrorMeta | None = Field(description="Error metadata, or null.")
+    source: JSONAPIErrorSource | None = Field(
+        default=None, description="Where the error originated, or null."
+    )
+    meta: JSONAPIErrorMeta | None = Field(
+        default=None, description="Error metadata, or null."
+    )
 
 
 class JSONAPIErrorResponse(BaseModel):
