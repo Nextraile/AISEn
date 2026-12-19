@@ -2,7 +2,7 @@ import { useGSAP } from "@gsap/react";
 import { gsap } from "gsap";
 import { useMemo, type RefObject } from "react";
 
-import type { SearchResult } from "@/types/search";
+import type { JournalResource } from "@/types/search";
 
 /**
  * Reveal animation: staggered entrance for the result cards.
@@ -11,10 +11,10 @@ import type { SearchResult } from "@/types/search";
  */
 export function useRevealAnimation(
   containerRef: RefObject<HTMLDivElement | null>,
-  results: SearchResult[]
+  results: JournalResource[]
 ) {
   const resultKey = useMemo(
-    () => results.map((result) => result.peringkat).join(","),
+    () => results.map((result) => result.meta.rank).join(","),
     [results]
   );
 

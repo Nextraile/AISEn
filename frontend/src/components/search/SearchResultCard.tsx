@@ -1,28 +1,29 @@
 import { ExternalLink, FileText } from "lucide-react";
 
-import type { SearchResult } from "@/types/search";
+import type { JournalResource } from "@/types/search";
 import { toMatchPercentage } from "@/utils/number";
 
 interface SearchResultCardProps {
-  result: SearchResult;
+  result: JournalResource;
 }
 
 /** One journal match: title, authors, date, abstract and source link. */
 export default function SearchResultCard({ result }: SearchResultCardProps) {
-  const title = result.judul?.trim() || "Judul tidak tersedia";
-  const authors = result.penulis?.trim() || "Penulis tidak tersedia";
-  const description = result.deskripsi?.trim() || "Deskripsi tidak tersedia";
-  const date = result.date?.trim() || "Tanggal tidak tersedia";
-  const url = result.url?.trim();
+  const { attributes, meta } = result;
+  const title = attributes.title?.trim() || "Judul tidak tersedia";
+  const authors = attributes.authors?.trim() || "Penulis tidak tersedia";
+  const description = attributes.abstract?.trim() || "Deskripsi tidak tersedia";
+  const date = attributes.date?.trim() || "Tanggal tidak tersedia";
+  const url = attributes.url?.trim();
   const hasPublicationUrl = Boolean(url && /^https?:\/\//i.test(url));
-  const matchPercentage = toMatchPercentage(result.skor);
+  const matchPercentage = toMatchPercentage(meta.score);
 
   return (
     <article className="search-result-card">
       <div className="search-result-card-header">
         <div className="search-result-card-label">
           <FileText />
-          <span>Dokumen #{result.peringkat}</span>
+          <span>Dokumen #{meta.rank}</span>
         </div>
 
         {matchPercentage !== null && (

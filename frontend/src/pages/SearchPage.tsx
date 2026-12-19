@@ -47,8 +47,11 @@ function SearchPageContent() {
   const loading = state.status === "loading";
   const error = state.status === "error" ? state.error.message : null;
   const response = state.status === "success" ? state.data : null;
-  const results = response?.results ?? [];
-  const journalYearRange = getJournalYearRange(results);
+  const results = response?.data ?? [];
+  const meta = response?.meta;
+  const journalYearRange = getJournalYearRange(
+    results.map((result) => result.attributes)
+  );
   const totalPages = Math.max(1, Math.ceil(results.length / searchConfig.resultsPerPage));
   const pageStart = (page - 1) * searchConfig.resultsPerPage;
   const paginatedResults = results.slice(pageStart, pageStart + searchConfig.resultsPerPage);
@@ -124,17 +127,17 @@ function SearchPageContent() {
             onClear={handleClearSearch}
           />
 
-          {response?.status === "full" && response.ringkasan && (
+          {meta?.status === "full" && meta.summary && (
             <AiSummary
-              summary={response.ringkasan}
+              summary={meta.summary}
               resultCount={results.length}
               yearRange={journalYearRange}
               onCitationClick={handleCitationClick}
             />
           )}
 
-          {response?.status === "list_only" && response.ringkasan_error && (
-            <AiNotice message={response.ringkasan_error} />
+          {meta?.status === "list_only" && meta.summary_error && (
+            <AiNotice message={meta.summary_error} />
           )}
         </div>
       </section>
@@ -168,7 +171,7 @@ function SearchPageContent() {
                 icon={<Search />}
                 title="Tidak ada dokumen ditemukan"
                 description={
-                  response?.arahan?.join(" ") ||
+                  meta?.guidance?.join(" ") ||
                   "Coba gunakan kata kunci atau deskripsi yang berbeda."
                 }
               />

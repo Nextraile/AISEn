@@ -5,7 +5,7 @@ relevance gate, and read ranked Undip eprints — with a Gemini summary when the
 backend is configured for one.
 
 React 19 + TypeScript + Vite 6 + Tailwind 4. One screen, one endpoint
-(`POST /search`).
+(`GET /api/v1/journals`, JSON:API 1.1).
 
 ## Quick start (Docker)
 

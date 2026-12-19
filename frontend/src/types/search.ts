@@ -1,42 +1,81 @@
 /**
  * Data contract for the search feature.
  *
- * Source: the backend's documented `POST /search` response (FastAPI +
- * ChromaDB). Field names follow the wire format (snake_case) unchanged.
+ * Source: the backend's `GET /api/v1/journals` JSON:API 1.1 document
+ * (`backend/service/schemas.py`). Field names follow the wire format
+ * unchanged.
  */
 
-export interface SearchResult {
-  /** Position of the document in the search result (1-based). */
-  peringkat: number;
-  /** Relevance score against the query. */
-  skor: number;
-  judul: string;
-  penulis: string;
-  deskripsi: string;
-  /** Link to the source document. */
+export interface JsonApiVersion {
+  version: string;
+}
+
+/** The `attributes` object of a `journals` resource. */
+export interface JournalAttributes {
+  title: string;
+  authors: string;
+  abstract: string;
   url: string;
-  /** Publication date (the backend owns the format). */
   date: string;
 }
 
-/** `POST /search` request body. */
-export interface SearchRequestBody {
-  query: string;
-  max_threshold: number;
+/** The `meta` object of a `journals` resource. */
+export interface JournalResourceMeta {
+  /** Dense rank in the whole filtered set, continuing across pages. */
+  rank: number;
+  /** Similarity score; higher means closer. */
+  score: number;
+}
+
+export interface JournalResourceLinks {
+  self: string;
+}
+
+/** One `journals` resource in the `data` array. */
+export interface JournalResource {
+  type: "journals";
+  id: string;
+  attributes: JournalAttributes;
+  meta: JournalResourceMeta;
+  links: JournalResourceLinks;
+}
+
+/** The top-level `links` object of the collection document. */
+export interface CollectionLinks {
+  self: string;
+  first: string;
+  last: string;
+  prev: string | null;
+  next: string | null;
+}
+
+/** The `page` object inside `meta`. */
+export interface PageMeta {
+  size: number;
+  number: number;
+  total: number;
 }
 
 export type SearchStatus = "full" | "list_only" | "no_results";
 
-/** `POST /search` 200 response. */
-export interface SearchResponse {
+/** The top-level `meta` object of the journals collection. */
+export interface JournalsMeta {
   query: string;
-  max_threshold: number;
-  count: number;
-  results: SearchResult[];
+  threshold: number;
   status: SearchStatus;
-  ringkasan: string | null;
-  ringkasan_error: string | null;
-  arahan: string[];
+  summary: string | null;
+  summary_error: string | null;
+  best_score: number | null;
+  guidance: string[];
+  page: PageMeta;
+}
+
+/** `GET /api/v1/journals` 200 response. */
+export interface SearchResponse {
+  jsonapi: JsonApiVersion;
+  links: CollectionLinks;
+  meta: JournalsMeta;
+  data: JournalResource[];
 }
 
 export interface SearchDocumentsParams {

@@ -13,6 +13,7 @@
 const FALLBACK = {
   defaultThreshold: 0.60,
   resultsPerPage: 10,
+  resultsFetchSize: 100,
   searchDebounceMs: 350,
   relevanceLow: 0.4,
   relevanceMedium: 0.5,
@@ -79,6 +80,13 @@ export const searchConfig = {
     "VITE_DEFAULT_THRESHOLD"
   ),
   resultsPerPage: toInteger(import.meta.env.VITE_RESULTS_PER_PAGE, FALLBACK.resultsPerPage, 1),
+  /**
+   * Rows one request asks for (`page[size]`). The backend caps this at
+   * `SEARCH_N_RESULTS` (100 by default) and caps the filtered result set at
+   * the same number, so one request brings every match and the UI paginates
+   * locally.
+   */
+  resultsFetchSize: FALLBACK.resultsFetchSize,
   searchDebounceMs: toInteger(
     import.meta.env.VITE_SEARCH_DEBOUNCE_MS,
     FALLBACK.searchDebounceMs,

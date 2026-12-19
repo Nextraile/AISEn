@@ -2,10 +2,10 @@ import { useRef } from "react";
 
 import { useRevealAnimation } from "@/animations/reveal";
 import SearchResultCard from "@/components/search/SearchResultCard";
-import type { SearchResult } from "@/types/search";
+import type { JournalResource } from "@/types/search";
 
 interface SearchResultsProps {
-  results: SearchResult[];
+  results: JournalResource[];
 }
 
 /** The result list; each card is a focus target for citation jumps. */
@@ -17,8 +17,8 @@ export default function SearchResults({ results }: SearchResultsProps) {
     <div ref={containerRef} className="search-results">
       {results.map((result) => (
         <div
-          key={result.peringkat}
-          id={`document-${result.peringkat}`}
+          key={result.meta.rank}
+          id={`document-${result.meta.rank}`}
           tabIndex={-1}
           className="search-results-item"
         >
