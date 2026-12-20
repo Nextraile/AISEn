@@ -127,6 +127,24 @@ function SearchPageContent() {
             onClear={handleClearSearch}
           />
 
+          {loading && (
+            <div className="ai-summary-skeleton" aria-hidden="true">
+              <div className="ai-summary-skeleton-header">
+                <span className="skeleton-line skeleton-icon" />
+                <div className="ai-summary-skeleton-heading">
+                  <span className="skeleton-line skeleton-eyebrow" />
+                  <span className="skeleton-line skeleton-title" />
+                  <span className="skeleton-line skeleton-subtitle" />
+                </div>
+              </div>
+              <div className="ai-summary-skeleton-body">
+                <span className="skeleton-line" />
+                <span className="skeleton-line" />
+                <span className="skeleton-line skeleton-short" />
+              </div>
+            </div>
+          )}
+
           {meta?.status === "full" && meta.summary && (
             <AiSummary
               summary={meta.summary}
