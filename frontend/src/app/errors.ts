@@ -34,6 +34,8 @@ export interface ApiErrorInit {
   readonly code?: string;
   /** Body error mentah dari server. */
   readonly details?: unknown;
+  /** Detik dari header `Retry-After` saat respons 429. */
+  readonly retryAfterSeconds?: number;
   readonly cause?: unknown;
 }
 
@@ -43,6 +45,7 @@ export class ApiError extends Error {
   readonly detail: string | undefined;
   readonly code: string | undefined;
   readonly details: unknown;
+  readonly retryAfterSeconds: number | undefined;
 
   constructor(init: ApiErrorInit) {
     super(init.message, { cause: init.cause });
@@ -52,6 +55,7 @@ export class ApiError extends Error {
     this.detail = init.detail;
     this.code = init.code;
     this.details = init.details;
+    this.retryAfterSeconds = init.retryAfterSeconds;
   }
 
   /** True jika ini hanya pembatalan request, bukan kegagalan nyata. */

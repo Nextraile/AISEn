@@ -143,6 +143,11 @@
 }
 
 .ai-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
   margin-top: 24px;
   padding: 14px 18px;
   border: 1px solid var(--gold-light);
@@ -152,4 +157,37 @@
   color: var(--on-surface-muted);
   font-size: 13px;
   line-height: 1.6;
+}
+
+.ai-notice-action {
+  display: flex;
+}
+
+.ai-notice-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  background: var(--surface-container);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ai-notice-retry:hover {
+  border-color: var(--gold);
+}
+
+.ai-notice-retry:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.ai-notice-retry svg {
+  width: 13px;
+  height: 13px;
 }

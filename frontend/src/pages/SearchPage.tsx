@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 
@@ -43,9 +43,10 @@ function SearchPageContent() {
 
   useEntranceAnimation(pageRef);
 
-  const { state } = useSearchDocuments(query, debouncedRelevance);
+  const { state, refetch } = useSearchDocuments(query, debouncedRelevance);
   const loading = state.status === "loading";
-  const error = state.status === "error" ? state.error.message : null;
+  const apiError = state.status === "error" ? state.error : null;
+  const error = apiError?.message ?? null;
   const response = state.status === "success" ? state.data : null;
   const results = response?.data ?? [];
   const meta = response?.meta;
@@ -137,7 +138,18 @@ function SearchPageContent() {
           )}
 
           {meta?.status === "list_only" && meta.summary_error && (
-            <AiNotice message={meta.summary_error} />
+            <AiNotice
+              message={meta.summary_error}
+              action={
+                <button
+                  type="button"
+                  className="ai-notice-retry"
+                  onClick={refetch}
+                >
+                  <RefreshCw /> Coba buat ringkasan lagi
+                </button>
+              }
+            />
           )}
         </div>
       </section>
@@ -164,7 +176,15 @@ function SearchPageContent() {
 
             {loading && <LoadingState />}
 
-            {!loading && error && <ErrorNotice message={error} />}
+            {!loading && apiError && (
+              <ErrorNotice
+                key={`${apiError.status ?? "x"}-${apiError.retryAfterSeconds ?? 0}-${apiError.message}`}
+                message={apiError.message}
+                status={apiError.status}
+                retryAfterSeconds={apiError.retryAfterSeconds}
+                onRetry={refetch}
+              />
+            )}
 
             {!loading && !error && results.length === 0 && (
               <EmptyState

@@ -324,22 +324,46 @@ async function createHttpError(
 
   const parsed = parseErrorBody(bodyText);
   const detail = truncate(parsed.detail ?? bodyText) || undefined;
+  const retryAfterSeconds =
+    status === 429 ? parseRetryAfter(response.headers.get("Retry-After")) : undefined;
 
   return new ApiError({
     kind,
-    message: resolveUserMessage(kind, parsed.message),
+    message: resolveUserMessage(kind, parsed.message, status),
     detail,
     status,
     code: parsed.code,
     details: parsed.details,
+    retryAfterSeconds,
   });
+}
+
+/** `Retry-After` can be a number of seconds or an HTTP date. */
+function parseRetryAfter(raw: string | null): number | undefined {
+  if (!raw) return undefined;
+  const seconds = Number(raw.trim());
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.ceil(seconds);
+  }
+  const date = Date.parse(raw);
+  if (!Number.isNaN(date)) {
+    return Math.max(0, Math.ceil((date - Date.now()) / 1000));
+  }
+  return undefined;
 }
 
 /**
  * `validation` memakai pesan server bila ada, diframe ulang agar jelas
  * (mis. "Permintaan tidak valid: query: Field required"); sisanya pesan default.
  */
-function resolveUserMessage(kind: ApiErrorKind, serverMessage?: string): string {
+function resolveUserMessage(
+  kind: ApiErrorKind,
+  serverMessage?: string,
+  status?: number
+): string {
+  if (status === 429) {
+    return "Terlalu banyak pencarian dalam waktu singkat. Tunggu sebentar lalu coba lagi.";
+  }
   if (kind === "validation" && serverMessage && serverMessage.trim().length > 0) {
     return `Permintaan tidak valid: ${serverMessage.trim()}`;
   }
