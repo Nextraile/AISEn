@@ -78,14 +78,17 @@ export default function OptionsMenu({
                     aria-pressed={active}
                     className={optionClass}
                   >
-                    {option.label}
+                    <span className="options-menu-relevance-label">{option.label}</span>
+                    <span className="options-menu-relevance-value">
+                      {option.value.toFixed(2)}
+                    </span>
                   </button>
                 );
               })}
             </div>
 
             <p className="options-menu-hint">
-              Hasil diperbarui otomatis saat relevansi diubah.
+              Nilai lebih tinggi = hasil lebih ketat. Diperbarui otomatis.
             </p>
           </div>
 

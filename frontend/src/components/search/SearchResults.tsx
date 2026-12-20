@@ -6,10 +6,11 @@ import type { JournalResource } from "@/types/search";
 
 interface SearchResultsProps {
   results: JournalResource[];
+  query: string;
 }
 
 /** The result list; each card is a focus target for citation jumps. */
-export default function SearchResults({ results }: SearchResultsProps) {
+export default function SearchResults({ results, query }: SearchResultsProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   useRevealAnimation(containerRef, results);
 
@@ -22,7 +23,7 @@ export default function SearchResults({ results }: SearchResultsProps) {
           tabIndex={-1}
           className="search-results-item"
         >
-          <SearchResultCard result={result} />
+          <SearchResultCard result={result} query={query} />
         </div>
       ))}
     </div>

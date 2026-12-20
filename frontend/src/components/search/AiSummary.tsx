@@ -1,12 +1,16 @@
-import { BookOpen } from "lucide-react";
+import { BookOpen, Copy } from "lucide-react";
+import { useState } from "react";
 
 import SummaryText from "@/components/search/SummaryText";
+import type { CitationSource } from "@/components/search/SummaryText";
 import { SUMMARY_SOURCE_LIMIT } from "@/config/search";
+import { copyText } from "@/utils/format";
 
 interface AiSummaryProps {
   summary: string;
   resultCount: number;
   yearRange: string | null;
+  sources: CitationSource[];
   onCitationClick: (rank: number) => void;
 }
 
@@ -15,8 +19,11 @@ export default function AiSummary({
   summary,
   resultCount,
   yearRange,
+  sources,
   onCitationClick,
 }: AiSummaryProps) {
+  const [copied, setCopied] = useState(false);
+
   const sections = summary
     .split(/\n{2,}/)
     .map((section) => section.trim())
@@ -24,6 +31,13 @@ export default function AiSummary({
 
   const sourceCount = Math.min(resultCount, SUMMARY_SOURCE_LIMIT);
   const rangeLabel = yearRange ? ` · ${yearRange}` : "";
+
+  async function handleCopy() {
+    const ok = await copyText(summary);
+    if (!ok) return;
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  }
 
   return (
     <section className="ai-summary" aria-labelledby="ai-summary-title">
@@ -41,19 +55,33 @@ export default function AiSummary({
             Berdasarkan {sourceCount} jurnal paling relevan{rangeLabel}
           </p>
         </div>
+
+        <button
+          type="button"
+          className="ai-summary-copy"
+          onClick={() => void handleCopy()}
+        >
+          <Copy />
+          {copied ? "Tersalin" : "Salin ringkasan"}
+        </button>
       </div>
 
       <div className="ai-summary-content">
         {sections.map((section, index) => (
           <p key={`${index}-${section.slice(0, 24)}`}>
-            <SummaryText text={section} onCitationClick={onCitationClick} />
+            <SummaryText
+              text={section}
+              sources={sources}
+              onCitationClick={onCitationClick}
+            />
           </p>
         ))}
       </div>
 
       <div className="ai-summary-footer">
         <span className="ai-summary-source-dot" aria-hidden="true" />
-        Referensi [n] merujuk ke nomor dokumen pada hasil pencarian.
+        Referensi [n] merujuk ke nomor dokumen pada hasil pencarian. Arahkan
+        kursor ke [n] untuk melihat detailnya.
       </div>
     </section>
   );

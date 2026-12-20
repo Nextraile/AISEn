@@ -12,3 +12,6 @@
 @import "@/styles/search-result-card.css";
 @import "@/styles/pagination.css";
 @import "@/styles/feedback.css";
+@import "@/styles/search-suggestions.css";
+@import "@/styles/results-toolbar.css";
+@import "@/styles/scroll-to-top.css";

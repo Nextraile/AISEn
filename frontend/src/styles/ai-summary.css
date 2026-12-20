@@ -1,6 +1,6 @@
 .ai-summary {
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   margin-top: 24px;
   margin-bottom: -32px;
   padding: 28px;
@@ -16,6 +16,7 @@
   right: 0;
   left: 0;
   height: 3px;
+  border-radius: 14px 14px 0 0;
   content: "";
   background: linear-gradient(90deg, var(--primary), var(--gold), var(--gold-light));
 }
@@ -75,6 +76,40 @@
   font-size: 12px;
 }
 
+.ai-summary-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 7px 10px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  background: var(--surface-container-hover);
+  color: var(--on-surface-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.ai-summary-copy:hover {
+  border-color: var(--gold);
+  color: var(--primary);
+}
+
+.ai-summary-copy:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.ai-summary-copy svg {
+  width: 13px;
+  height: 13px;
+}
+
 .ai-summary-content {
   width: 100%;
   color: var(--on-surface-variant);
@@ -93,6 +128,11 @@
 
 .ai-summary-content em {
   color: var(--tertiary);
+}
+
+.ai-summary-citation-wrap {
+  position: relative;
+  display: inline-block;
 }
 
 .ai-summary-citation {
@@ -120,6 +160,43 @@
 .ai-summary-citation:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
+}
+
+.ai-summary-citation-preview {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 260px;
+  padding: 12px 14px;
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  background: var(--surface-container);
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--inverse-surface) 18%, transparent);
+  color: var(--on-surface);
+  font-size: 12px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.ai-summary-citation-preview-label {
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ai-summary-citation-preview-title {
+  font-weight: 700;
+}
+
+.ai-summary-citation-preview-meta {
+  color: var(--on-surface-muted);
+  font-size: 11px;
 }
 
 .ai-summary-footer {
