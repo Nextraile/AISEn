@@ -1,5 +1,7 @@
-import { BookOpen } from "lucide-react";
+﻿import { BookOpen } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
+
+import AppFooter from "@/components/layout/AppFooter";
 
 interface SearchLayoutProps {
   children: ReactNode;
@@ -31,6 +33,7 @@ export default function SearchLayout({ children, pageRef }: SearchLayoutProps) {
       </header>
 
       {children}
+      <AppFooter />
     </main>
   );
 }
