@@ -1,0 +1,123 @@
+﻿.app-footer {
+  margin-top: auto;
+  border-top: 1px solid var(--outline-variant);
+  background: var(--surface-container);
+}
+
+.app-footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px 32px;
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: 20px 24px 14px;
+}
+
+.app-footer-brand {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.app-footer-mark {
+  display: flex;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--gold-light);
+  border-radius: 8px;
+  background: var(--surface-container-hover);
+  color: var(--primary);
+}
+
+.app-footer-mark svg {
+  width: 15px;
+  height: 15px;
+}
+
+.app-footer-brand-text {
+  min-width: 0;
+}
+
+.app-footer-title {
+  display: block;
+  color: var(--on-surface);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.app-footer-tagline {
+  margin: 3px 0 0;
+  color: var(--on-surface-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.app-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.app-footer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.app-footer-link svg {
+  width: 13px;
+  height: 13px;
+  color: var(--gold);
+}
+
+.app-footer-link:hover {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.app-footer-link:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.app-footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: 12px 24px 20px;
+  border-top: 1px solid var(--outline-variant);
+  color: var(--on-surface-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.app-footer-bottom p {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .app-footer-inner,
+  .app-footer-bottom {
+    padding-inline: 16px;
+  }
+}
