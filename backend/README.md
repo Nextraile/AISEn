@@ -149,8 +149,8 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
 
 `--profile tools` is needed because the service is hidden by default, so a plain
 `docker compose -f docker/docker-compose.yml --env-file .env up` still starts only the API. This
-is the Docker-only path: no `pip install`, and `--query` uses the same
-`rank_results()` as `GET /api/v1/journals`, so its scores match the API exactly.
+is the Docker-only path: no `pip install`; the `--query` ranking is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#dependency-rule).
 
 
 For the one-time migration from an older positional-ID collection, run a full
@@ -217,7 +217,8 @@ APP_UID=$(id -u) docker compose -f docker/docker-compose.yml --env-file .env --p
 ```
 
 The scheduled one-shot container uses the built `aisen-tools:latest` image; it
-mounts `data/`, not the host's `ingestion/` source tree. Rebuild this image after
+mounts `data/`, not the host's `ingestion/` source tree. The Ofelia job runs
+`python -m ingestion --sync` in that one-shot container. Rebuild this image after
 changes to ingestion code, the Dockerfile, or installed dependencies, before
 the next scheduled run. Restarting Ofelia alone does not update the image.
 
@@ -522,12 +523,9 @@ hang:
   included in the JSON body of an unexpected `500`.
 - **Configuration dump.** Startup logs the model, collection, threshold, log
   level, and LLM budget once, so a wrong `.env` is visible without guessing.
-- **`watch` service.** Sits next to `aisen-api` and polls `/ready` every 30 s.
-  It reports API health transitions and separately watches `oai_sync_failure`;
-  a malformed OAI record blocks the sync checkpoint and triggers one webhook
-  alert per distinct unresolved failure. A later successful sync clears the
-  marker and sends a recovery notification. Set `ALERT_WEBHOOK_URL` to receive
-  these alerts through Discord or a compatible webhook.
+- **`watch` service.** Sits next to `aisen-api`; the poller and alerts are in
+  [docs/OPERATIONS.md](docs/OPERATIONS.md#monitoring). Malformed-OAI-sync
+  detail: [docs/DATA.md](docs/DATA.md#blocked-incremental-syncs).
 - **Bounded logs.** Both services use the `json-file` driver with `max-size: 10m`
   and `max-file: 3`, so logs cannot fill the disk.
 
@@ -625,10 +623,22 @@ HEALTH_START_PERIOD=120s
 
 ### Invariants — `Settings.validate()` rejects these at startup
 
-- `THRESHOLD_MIN < THRESHOLD_DEFAULT < THRESHOLD_MAX`
-- `SUMMARY_TOP_K <= SEARCH_N_RESULTS`
-- `INSERT_BATCH_SIZE <= 5461` (ChromaDB's batch cap)
+- `0 <= THRESHOLD_MIN < THRESHOLD_MAX <= 1` and
+  `THRESHOLD_MIN < THRESHOLD_DEFAULT < THRESHOLD_MAX`
+- `SEARCH_N_RESULTS >= 1`
+- `SUMMARY_TOP_K >= 1` and `<= SEARCH_N_RESULTS`
+- `LLM_TIMEOUT_SECONDS > 0`
+- `LOG_LEVEL` is one of `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`
+- `LOG_FORMAT` is `text` or `json`
 - `EMBED_DEVICE` is one of `auto`, `cpu`, `cuda`
+- `PROGRESS_INTERVAL_SECONDS >= 1`
+- `EMBED_CHUNK_SIZE >= 1`
+- `1 <= INSERT_BATCH_SIZE <= 5461` (ChromaDB's batch cap)
+- `EMBED_BATCH_SIZE >= 1`
+- `INGEST_TARGET >= 1`
+- `OAI_REQUEST_TIMEOUT_SECONDS >= 1`
+- `MIN_DESCRIPTION_CHARS >= 0`
+- `TEMP_DIR` is non-empty
 - `TZ`, when set, is an IANA zone name (`Asia/Jakarta`); empty is allowed
 
 `THRESHOLD_DEFAULT` is **not** a sizing knob — [Why default 0.60](#why-the-default-is-060).
@@ -647,9 +657,7 @@ service/         main.py, middleware.py, openapi.py, bookkeeping.py, schemas.py,
 ingestion/       cli/, harvest/, normalize/, filter/, index/, sync/, support/,
                  journal.py, reporting.py, seed_from_export.py
 docker/          Dockerfile, docker-compose.yml, docker-entrypoint.sh, .dockerignore
-data/            generated and git-ignored, except .gitkeep which keeps
-                 the directory itself tracked (Docker would create a
-                 missing bind-mount source as root)
+data/            generated and git-ignored, except .gitkeep
 tests/           mirrors package tree — see [docs/TESTING.md](docs/TESTING.md#layout)
 docs/            API.md, DATA.md, OPERATIONS.md, ARCHITECTURE.md, TESTING.md,
                  CONTRIBUTING.md, README.md
@@ -700,9 +708,8 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
   records in OAI order, so a default ingest is an early-page sample rather than a
   random one. The measured 0.60 assumes the full ~47,993-record corpus; a small
   ingest shifts both bands down and needs re-measuring.
-- **Truncated abstracts.** The embedding model truncates at 128 tokens, so
-  stored vectors effectively represent the title plus the opening of the
-  abstract.
+- **Truncated abstracts.** The embedding model truncates at 128 tokens —
+  [docs/DATA.md](docs/DATA.md#stage-4--embed-and-index).
 - **Top 100 only.** The service always fetches 100 candidates and filters them in
   Python; there is no pagination or `offset`.
 - **Threshold measured on one corpus.** `0.60` separates relevant from off-topic

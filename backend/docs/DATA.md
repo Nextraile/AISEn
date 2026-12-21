@@ -9,10 +9,8 @@ Everything here happens in the `ingestion/` package, driven by `python -m ingest
 > git-ignored, so a fresh clone has no data until you run
 > `python -m ingestion --all`.
 >
-> `data/` itself *is* tracked (an empty directory via `data/.gitkeep`). That
-> matters for Docker: a missing bind-mount source gets created as root, which
-> the container (running as `APP_UID`) cannot write. Keeping the directory in
-> git means a clone already owns it.
+> `data/` itself *is* tracked (an empty directory via `data/.gitkeep`); see
+> [root AGENTS.md](../../AGENTS.md#conventions).
 
 ## Pipeline overview
 
@@ -494,8 +492,9 @@ directory:
    (see the measured table in the README). If relevant and off-topic scores no
    longer separate, fix retrieval; do not invent a threshold.
 
-`sickle` is part of `requirements.txt`, so `pip install -r requirements.txt`
-covers harvesting as well as serving.
+`sickle` is part of `requirements.txt` and imported lazily inside `harvest()`,
+so `pip install -r requirements.txt` covers harvesting as well as serving and
+serving does not need it at import time.
 
 ## Reproducibility notes
 

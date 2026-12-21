@@ -20,9 +20,7 @@ Locally:
 uvicorn service.main:app --env-file .env
 ```
 
-`--env-file` is required: the app reads plain environment variables and does not
-load `.env` itself. Without it searches still work but every response is
-`list_only`.
+`--env-file` is required; see [Quick start (local)](../README.md#quick-start-local).
 
 Under Docker:
 
@@ -30,15 +28,12 @@ Under Docker:
 APP_UID=$(id -u) docker compose -f docker/docker-compose.yml --env-file .env up -d --build --wait
 ```
 
-`--env-file` is not optional here either: `-f docker/docker-compose.yml` makes
-`docker/` the project directory, so Compose would otherwise interpolate
-`${APP_UID}`, `${API_PORT}` and `${HEALTH_START_PERIOD}` from defaults.
+`--env-file` is required here too; see [Quick start (Docker)](../README.md#quick-start-docker).
 
-The entrypoint checks that the bind-mounted data directory is writable by the
-container UID before Chroma is opened: it checks both `CHROMA_DB_PATH` and its
-parent directory. On a mismatch it prints `ERROR: the data directory is not
-writable by this container.`, the directory UID, the container UID, and the fix
-(`Linux/WSL : sudo chown -R $(id -u):$(id -g) data`), then exits 1.
+The entrypoint guard checks `CHROMA_DB_PATH` and its parent directory and exits
+1 on mismatch; the message, UID report and `chown` fix are in
+[Quick start (Docker)](../README.md#quick-start-docker) and
+[Troubleshooting](../README.md#troubleshooting).
 
 Startup (the lifespan hook) logs the configuration, opens the collection, then
 loads the embedding model. A missing collection is fatal and names the fix:
@@ -109,9 +104,10 @@ python -m ingestion --sync
 journal shared under `TEMP_DIR`. It refuses `--json` and `--db` overrides; see
 [Blocked incremental syncs](DATA.md#blocked-incremental-syncs).
 
-Other flags: `--query TEXT` runs the same `rank_results` API and prints
-`[rank] score title`; `--status` prints per-stage counts and hashes; `--fresh`
-discards resume state; `--full` with `--sync` refetches the whole repository.
+Other flags: `--query TEXT` shares the API ranking
+([ARCHITECTURE.md](ARCHITECTURE.md#dependency-rule)) and prints `[rank] score
+title`; `--status` prints per-stage counts and hashes; `--fresh` discards resume
+state; `--full` with `--sync` refetches the whole repository.
 
 Flag mutual exclusion (`ingestion/cli/main.py`):
 
@@ -156,33 +152,14 @@ appends no history entry.
 
 ## Scheduled sync (opt-in)
 
-The `ofelia` service is hidden behind the Compose profile `scheduled`; a plain
-`docker compose up` does not start it.
-
-The scheduler reads its job labels from the `ofelia` container itself: the job
-runs `aisen-tools:latest` with `python -m ingestion --sync`, on the schedule
-`${OFELIA_SYNC_SCHEDULE:-0 0 2 * * *}` (six cron fields, seconds included), with
-`no-overlap: "true"` so a long sync does not start a second run in parallel. It
-mounts `/var/run/docker.sock` to discover jobs and launch the one-shot
-container.
-
-Scheduled runs are CPU-only: the job passes `EMBED_DEVICE=cpu` explicitly.
-Rebuild the `tools` image after ingestion-code or dependency changes, before the
-next scheduled run. The full procedure — build, start, logs, stop — is in the
-README section [Enabling the Ofelia
-schedule](../README.md#enabling-the-ofelia-schedule-opt-in).
+The opt-in `scheduled` profile, image build/rebuild, schedule, CPU-only, logs,
+stop and Docker-socket caution are in
+[Enabling the Ofelia schedule](../README.md#enabling-the-ofelia-schedule-opt-in).
 
 ## Configuration guardrails
 
-`Settings.validate()` rejects at import: threshold bounds and the default inside
-them, `SEARCH_N_RESULTS >= 1`, `SUMMARY_TOP_K` between 1 and `SEARCH_N_RESULTS`,
-`LLM_TIMEOUT_SECONDS > 0`, `LOG_LEVEL` and `LOG_FORMAT` allowed values,
-`EMBED_DEVICE` one of `auto`/`cpu`/`cuda`, `PROGRESS_INTERVAL_SECONDS >= 1`,
-`EMBED_CHUNK_SIZE >= 1`, `INSERT_BATCH_SIZE` 1..5461, `EMBED_BATCH_SIZE >= 1`,
-`INGEST_TARGET >= 1`, `OAI_REQUEST_TIMEOUT_SECONDS >= 1`,
-`MIN_DESCRIPTION_CHARS >= 0`, non-empty `TEMP_DIR`, and a valid IANA `TZ`. The
-table of every variable is in
-[../README.md#configuration](../README.md#configuration).
+`Settings.validate()` rejects invalid configuration at import; full rule list in
+[../README.md#invariants--settingsvalidate-rejects-these-at-startup](../README.md#invariants--settingsvalidate-rejects-these-at-startup).
 
 Rate limits are per client IP; values and defaults are in
 [../README.md#configuration](../README.md#configuration), responses in
