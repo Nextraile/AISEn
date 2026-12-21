@@ -1,4 +1,4 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
 
 @import "@/styles/base.css";
 @import "@/styles/error-boundary.css";
@@ -14,3 +14,6 @@
 @import "@/styles/feedback.css";
 @import "@/styles/footer.css";
 @import "@/styles/about-data.css";
+@import "@/styles/search-suggestions.css";
+@import "@/styles/results-toolbar.css";
+@import "@/styles/scroll-to-top.css";

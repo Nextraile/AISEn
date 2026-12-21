@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from "react-router";
 
 import ApiStatusBanner from "@/components/feedback/ApiStatusBanner";
+import ScrollToTop from "@/components/layout/ScrollToTop";
 import SearchPage from "@/pages/SearchPage";
 
 /**
@@ -16,6 +17,7 @@ export default function AppLayout() {
           <Route path="/" element={<SearchPage />} />
           <Route path="/search" element={<SearchPage />} />
         </Routes>
+        <ScrollToTop />
       </BrowserRouter>
     </>
   );

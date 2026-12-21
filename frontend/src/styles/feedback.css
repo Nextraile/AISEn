@@ -32,23 +32,122 @@
 
 /* In-flight search. */
 .loading-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 64px 0;
+  padding: 48px 0 64px;
 }
 
 .loading-state-icon {
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
   color: var(--primary);
   animation: loading-state-spin 1s linear infinite;
 }
 
 .loading-state-text {
-  margin-top: 16px;
+  margin-top: 0;
   color: var(--on-surface-muted);
   font-size: 14px;
+}
+
+/* Mirrors the result card layout to avoid a jump when results load. */
+.loading-state-inline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 64rem;
+  margin: 28px auto 0;
+}
+
+.skeleton-card {
+  padding: 25px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  background: var(--surface-container);
+  box-shadow: var(--shadow-sm);
+}
+
+.skeleton-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.skeleton-line {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--surface-variant);
+  animation: skeleton-pulse 1.4s ease-in-out infinite alternate;
+}
+
+.skeleton-line-label {
+  width: 96px;
+  height: 12px;
+}
+
+.skeleton-line-pill {
+  width: 64px;
+  height: 22px;
+  border-radius: 999px;
+}
+
+.skeleton-line-title {
+  width: 62%;
+  height: 20px;
+  margin-top: 20px;
+  border-radius: 6px;
+}
+
+.skeleton-line-meta {
+  width: 42%;
+  height: 12px;
+  margin-top: 12px;
+}
+
+.skeleton-card-body {
+  display: grid;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.skeleton-card-body .skeleton-line {
+  height: 12px;
+}
+
+.skeleton-line-short {
+  width: 55%;
+}
+
+.skeleton-card-footer {
+  display: flex;
+  gap: 18px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--outline-variant);
+}
+
+.skeleton-line-action {
+  width: 84px;
+  height: 12px;
+}
+
+@keyframes skeleton-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (max-width: 640px) {
+  .skeleton-card {
+    padding: 19px;
+  }
 }
 
 @keyframes loading-state-spin {
@@ -127,4 +226,48 @@
 .error-notice-retry svg {
   width: 14px;
   height: 14px;
+.empty-state-details {
+  max-width: 34rem;
+  margin: 14px auto 0;
+  padding-left: 18px;
+  color: var(--on-surface-muted);
+  font-size: 13px;
+  line-height: 1.7;
+  text-align: left;
+}
+
+.empty-state-action {
+  margin-top: 18px;
+}
+
+.empty-state-action-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid var(--outline);
+  border-radius: 9px;
+  background: var(--surface-container);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+.empty-state-action-button:hover {
+  border-color: var(--gold);
+  background: var(--surface-container-hover);
+}
+
+.empty-state-action-button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.empty-state-action-button svg {
+  width: 15px;
+  height: 15px;
 }

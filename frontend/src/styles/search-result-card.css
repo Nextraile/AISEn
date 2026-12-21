@@ -1,4 +1,4 @@
-.search-result-card {
+﻿.search-result-card {
   padding: 25px;
   background: var(--surface-container);
   border: 1px solid var(--outline-variant);
@@ -42,6 +42,16 @@
   color: var(--gold);
 }
 
+.search-result-card-domain {
+  padding: 3px 8px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 999px;
+  color: var(--on-surface-muted);
+  font-size: 10px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 .search-result-card-score {
   padding: 5px 10px;
   color: var(--on-tertiary-container);
@@ -81,6 +91,14 @@
   color: var(--gold);
 }
 
+.search-highlight {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--gold-light) 45%, transparent);
+  color: var(--on-surface);
+  font-weight: 700;
+}
+
 .search-result-card-description {
   display: -webkit-box;
   margin-top: 20px;
@@ -93,10 +111,37 @@
   line-clamp: 4;
 }
 
+.search-result-card-description.is-expanded {
+  display: block;
+  overflow: visible;
+}
+
+.search-result-card-toggle {
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.search-result-card-toggle:hover {
+  text-decoration: underline;
+}
+
 .search-result-card-footer {
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid var(--outline-variant);
+}
+
+.search-result-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
 }
 
 .search-result-card-link {
@@ -113,9 +158,27 @@
   gap: 12px;
 }
 
-.search-result-card-link svg {
+.search-result-card-link svg,
+.search-result-card-action svg {
   width: 16px;
   height: 16px;
+}
+
+.search-result-card-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.search-result-card-action:hover {
+  color: var(--primary);
 }
 
 .search-result-card-link-missing {

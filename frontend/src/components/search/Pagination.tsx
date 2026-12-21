@@ -3,29 +3,19 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 interface PaginationProps {
   page: number;
   totalPages: number;
-  rangeStart: number;
-  rangeEnd: number;
-  totalItems: number;
   onPrevious: () => void;
   onNext: () => void;
 }
 
-/** Sticky footer with the slice being shown and the page controls. */
+/** Page controls shown after the result list, in normal document flow. */
 export default function Pagination({
   page,
   totalPages,
-  rangeStart,
-  rangeEnd,
-  totalItems,
   onPrevious,
   onNext,
 }: PaginationProps) {
   return (
     <nav className="pagination" aria-label="Halaman hasil pencarian">
-      <p className="pagination-summary">
-        Menampilkan {rangeStart}–{rangeEnd} dari {totalItems} dokumen
-      </p>
-
       <div className="pagination-controls">
         <button
           type="button"
