@@ -27,7 +27,7 @@ Three shapes are written on one side and read on another. Neither side is comple
 
 ### Settings
 
-`common/config.py::SETTINGS` (line 278, `Settings.from_env()`) is the single configuration object. `ingestion/support/settings.py::get` reads it through `_current = SETTINGS` (line 7). `GEMINI_API_KEY` and `GEMINI_MODEL` are deliberately not part of it: they are read per call with `os.getenv` at `service/search/gemini.py:19-20` and `service/main.py:181-182,296`. `common/device.py::resolve_device` (line 30) is the one device resolver; `service/main.py:167` (`_load_model`) calls it directly and `ingestion/index/chroma.py:12` re-exports it for the ingestion paths (`build.py:235`, `upsert.py:260`, `query.py:31`). What must change together: a new setting is added to `Settings` in `common/config.py` and nowhere else; a change to device resolution is made in `common/device.py`, which both callers read.
+`common/config.py::SETTINGS` (line 278, `Settings.from_env()`) is the single configuration object: a frozen `Settings` dataclass built by `from_env()`, with `validate()` rejecting impossible combinations at import time and its defaults equal to the previously hardcoded constants. `ingestion/support/settings.py::get` reads it through `_current = SETTINGS` (line 7). `GEMINI_API_KEY` and `GEMINI_MODEL` are deliberately not part of it: they are optional, read per call so tests can set and clear them, with `os.getenv` at `service/search/gemini.py:19-20` and `service/main.py:181-182,296`. `common/device.py::resolve_device` (line 30) is the one device resolver; `service/main.py:167` (`_load_model`) calls it directly and `ingestion/index/chroma.py:12` re-exports it for the ingestion paths (`build.py:235`, `upsert.py:260`, `query.py:31`). What must change together: a new setting is added to `Settings` in `common/config.py` and nowhere else; a change to device resolution is made in `common/device.py`, which both callers read.
 
 ## Package map
 
@@ -107,7 +107,10 @@ Three shapes are written on one side and read on another. Neither side is comple
 
 ## Event names
 
-`common/log.py:21` holds `EVENT_NAMES`, a closed registry of 75 event tokens. Every application log call must use a token from it. The guard test `tests/ingestion/cli/test_main.py:571 test_application_event_literals_are_registered` walks every `*.py`, collects event dict literals, and asserts none carries an unregistered event, so adding a new event token to the registry and using it in code is one change. The `run_id` correlation contract is in [backend/README.md](../README.md#observability).
+The closed `EVENT_NAMES` registry, its token count, and the event-identity and
+`run_id` correlation contracts: [backend/README.md](../README.md#observability).
+Adding an event token and the guard test that keeps literals registered:
+[CONTRIBUTING.md](CONTRIBUTING.md#adding-a-pipeline-stage).
 
 ## Test layout
 

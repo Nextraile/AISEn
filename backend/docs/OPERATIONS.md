@@ -49,7 +49,7 @@ A missing Gemini key or model is not fatal: the service starts and logs
 
 | Endpoint | Answers | Notes |
 |---|---|---|
-| `GET /health` | Is the process up? | Liveness only: `{status, version, uptime_s}`. No database work |
+| `GET /health` | Is the process up? | Liveness only; see [API.md](API.md#get-health) |
 | `GET /ready` | Can it answer searches? | Readiness; `200` or `503` with `problems` |
 | `GET /docs` | Interactive docs | Swagger UI |
 | `GET /openapi.json` | Machine-readable schema | `app.openapi()` |
@@ -90,9 +90,7 @@ Updating an existing index in place, after the records change:
 python -m ingestion --upsert
 ```
 
-`--upsert` writes in place, so stop the API first. The guard rules
-(`filter_version` refusal, 10% mass-delete, `--allow-mass-delete`) are in
-[DATA.md](DATA.md#--upsert-re-embed-metadata-only-and-delete).
+`--upsert` in-place writes and guard rules: [DATA.md](DATA.md#--upsert-re-embed-metadata-only-and-delete).
 
 Incremental changes from the OAI feed:
 
@@ -100,13 +98,11 @@ Incremental changes from the OAI feed:
 python -m ingestion --sync
 ```
 
-`--sync` applies OAI-PMH updates and deletion headers, a checkpoint and pending
-journal shared under `TEMP_DIR`. It refuses `--json` and `--db` overrides; see
-[Blocked incremental syncs](DATA.md#blocked-incremental-syncs).
+See [Blocked incremental syncs](DATA.md#blocked-incremental-syncs).
 
 Other flags: `--query TEXT` shares the API ranking
 ([ARCHITECTURE.md](ARCHITECTURE.md#dependency-rule)) and prints `[rank] score
-title`; `--status` prints per-stage counts and hashes; `--fresh` discards resume
+title`; `--status` ([DATA.md](DATA.md)); `--fresh` discards resume
 state; `--full` with `--sync` refetches the whole repository.
 
 Flag mutual exclusion (`ingestion/cli/main.py`):
@@ -125,20 +121,17 @@ Full flag reference and stage detail: [docs/DATA.md](DATA.md).
 ## Monitoring
 
 The `watch` Compose service (`python -m service.watch`) polls `/ready` and
-reports only health transitions. Its environment:
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `WATCH_URL` | `http://127.0.0.1:8000/ready` | Endpoint to poll (`watch` service sets `http://aisen-api:8000/ready`) |
-| `WATCH_INTERVAL_SECONDS` | `30` | Poll interval |
-| `WATCH_TIMEOUT_SECONDS` | `5` | Request timeout |
-| `ALERT_WEBHOOK_URL` | — | Optional webhook |
+reports only health transitions. `WATCH_URL` defaults to
+`http://127.0.0.1:8000/ready` (the `watch` service sets
+`http://aisen-api:8000/ready`). Defaults and the watch environment variables are
+in [../README.md#configuration](../README.md#configuration).
 
 Webhook alerts fire on an API health transition (down and recovery) and on a
-blocked OAI sync: one alert per distinct unresolved failure, plus a recovery
-when a successful sync clears it. The payload is
-`{"content": ..., "text": ...}`; a failed webhook logs `webhook failed` and the
-loop continues.
+blocked OAI sync when `ALERT_WEBHOOK_URL` is configured: one alert per distinct
+unresolved failure, plus a recovery when a successful sync clears the marker.
+Repeated polls and timestamp-only retries do not resend the alert. The payload
+is `{"content": ..., "text": ...}`; a failed webhook logs `webhook failed` and
+the loop continues.
 
 Log shape, event names and progress fields:
 [../README.md#observability](../README.md#observability). Set `LOG_FORMAT=json`
@@ -166,8 +159,7 @@ Rate limits are per client IP; values and defaults are in
 [API.md#errors](API.md#errors) and
 [API.md#limits-and-timing](API.md#limits-and-timing).
 
-CORS: no allowed origins by default (`CORS_ALLOW_ORIGINS` empty); set it to
-allow a cross-origin client. Details in [docs/API.md#cors](API.md#cors).
+CORS (`CORS_ALLOW_ORIGINS`): [docs/API.md#cors](API.md#cors).
 
 ## Troubleshooting
 

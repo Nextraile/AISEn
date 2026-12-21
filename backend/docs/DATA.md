@@ -96,17 +96,29 @@ The sample behind these figures is a partial capture of 2,900 raw records, so
 treat the percentages as representative of the feed's shape, not as exact
 census values.
 
+### Page cursor
+
+The harvest cursor is the OAI response's own `<request resumptionToken>`
+(`_page_cursor`), **not** `sickle`'s `stream.resumption_token`: that attribute
+names the *next* page before the current page's records are yielded, and storing
+it silently skipped a page's worth of records on every resume.
+
 ### Page fetch retry
 
 A page fetch is the only step retried, and only for a transient network
 failure: `ConnectionError`, `Timeout`/`ReadTimeout`, and an `HTTPError` with a
 5xx status. The page is the unit of resume, so one stalled read must not discard
-the records already committed — it is retried up to three attempts with a
-backoff that starts at 1 s and doubles, each retry logged as
-`harvest_page_retry` with the page, attempt, exception type and token. An OAI
-`<error>` — `NoRecordsMatch` or any other code — and a 4xx are answers from the
-endpoint rather than stalls, so they are not retried; after the last attempt the
-run stops with a message naming the page, the attempt count and the last error.
+the records already committed — it is retried up to 3 attempts
+(`HARVEST_PAGE_ATTEMPTS`) with a backoff that starts at 1 s and doubles, each
+retry logged as `harvest_page_retry` with the page, attempt, exception type and
+token. `sickle` 0.7.0 calls `requests.get` with no `try`/`except`, so these
+exceptions reach the retry unwrapped; it also runs its own 5xx loop first, so a
+5xx can cost up to its `max_retries` multiplied by 3 requests. An OAI
+`<error>` — `NoRecordsMatch` (list exhausted) or `badResumptionToken` (cursor
+invalid), or any other code — and a 4xx are answers from the endpoint rather
+than stalls, so they are not retried; after the last attempt the run stops with
+a message naming the page, the attempt count and the last error, so a stalled
+run stops at a page rather than mid-record.
 
 ## Stage 2 — Normalize
 
@@ -244,6 +256,8 @@ count, and the flag. Pass `--allow-mass-delete` only when the drop is intended.
 `refined.json`'s, or when the collection has none; the second case names
 `--index`. The collection also records `embedding_model`, `id_scheme`,
 `hnsw:space` and `corpus_hash`, and an upsert refuses a mismatch of any of them.
+An older positional-ID collection has no stable IDs; run a full `--index`
+migration before `--upsert` or `--sync` can update it.
 
 **`--upsert` modifies `data/vector_db` in place.** Two processes on one Chroma
 directory are not supported, so stop the API, run the upsert, and start it
@@ -299,8 +313,12 @@ same corpus can therefore use this fast path instead of re-embedding every
 record.
 
 `--fresh` is the only flag that deliberately clears this state; without it a
-rerun resumes. When `--fresh` discards a non-empty harvest journal it logs
-`harvest journal discarded | records=<n>` so the number of accepted records
+rerun resumes. A harvest also refuses to resume when `data/temp/harvest_state.json`
+exists but cannot be read (invalid JSON or a pre-`harvested-v1` schema), and the
+refusal says what `--fresh` discards: the journal, the state file, and the corpus
+rebuilt from the new harvest alone. When `--fresh` discards a non-empty harvest journal it logs
+`harvest artifact discarded` (event `harvest_artifact_discarded`, fields
+`scanned=<n>`, `dropped_total=<n>`), so the number of accepted records
 thrown away is visible; a fresh run with no journal to drop logs nothing. A
 resume is only honoured when the corpus and the model are unchanged. One
 exception: when `data/temp/oai_sync_pending.json` exists, the harvest journal
@@ -398,11 +416,8 @@ subsequent daily attempts until the source is corrected.
 The CLI writes the latest blocked-record details to
 `data/temp/oai_sync_failure.json`. The API exposes this separately as
 `oai_sync_failure` in `GET /ready`; it does not make an otherwise healthy
-search index return `503`. The `watch` service observes this field and sends
-one webhook alert for each distinct unresolved failure when
-`ALERT_WEBHOOK_URL` is configured. Repeated polls (and timestamp-only retries)
-do not spam the alert. A later fully successful `--sync` removes the marker,
-which produces a recovery notification.
+search index return `503`. A later fully successful `--sync` removes the marker.
+Watch alert rules for this marker: [OPERATIONS.md](OPERATIONS.md#monitoring).
 
 The sync checkpoint and pending change journal are shared under `TEMP_DIR`.
 For that reason, `--sync` requires the configured `INGEST_JSON_PATH` and
@@ -455,10 +470,10 @@ directory:
    Chroma collection only when the corpus or model changed (or `--fresh` is
    given); otherwise it reports `index up to date`. Use
    `--harvest` / `--normalize` / `--filter` / `--index` to run one stage,
-   `--limit N` to change the record count, and `--query "..."` for a
+   `--target N` to change the harvest record count, and `--query "..."` for a
    similarity check against the fresh index. Add `--fresh` to discard the resume
    state; without it, the same command resumes an interrupted run and tops the
-   harvest up to `--limit`. One exception is a leftover
+   harvest up to `--target`. One exception is a leftover
    `data/temp/oai_sync_pending.json`: the harvest journal is then rebuilt from
    `data/temp/harvested.jsonl` first, and the run resumes from the stored cursor.
    `--status` prints per-stage counts and hashes without running anything.

@@ -404,7 +404,7 @@ the live collection, so this is the endpoint to load before a demo.
 | `version` | string | Application version |
 | `uptime_s` | number \| null | Seconds since startup |
 | `llm_configured` | boolean | Whether both Gemini env vars are set (does **not** validate the key or model name) |
-| `last_ingest` | object \| null | The most recent entry of `data/history.json` (append-only JSONL, one line per successful run), or `null` if no run is recorded |
+| `last_ingest` | object \| null | The most recent entry of `data/temp/history.json` (append-only JSONL, one line per successful run), or `null` if no run is recorded |
 | `oai_sync_failure` | object \| null | Latest malformed OAI record that blocked `--sync`; informational and does not fail readiness |
 | `problems` | array | Human-readable reasons the service is not ready; empty when `ok` |
 
@@ -449,7 +449,7 @@ The `503` cases, all reported in `problems`:
   function; `score` is not a similarity and the 0.1–0.9 threshold is meaningless.
 - collection model differs from `EMBEDDING_MODEL` → re-run `python -m ingestion --index`.
 
-A failed ingest does **not** by itself fail search readiness: `data/history.json`
+A failed ingest does **not** by itself fail search readiness: `data/temp/history.json`
 only ever gains an entry for a successful run, so `last_ingest` always describes
 a corpus that exists. A malformed OAI record is reported in `oai_sync_failure`
 and does not fail readiness; marker, logging and clear-on-success rules are in

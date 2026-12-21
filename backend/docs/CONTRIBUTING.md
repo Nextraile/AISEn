@@ -23,7 +23,7 @@ A stage is a package under `ingestion/` with a `stage.py` entry function, a CLI 
 2. Declare the flag in `ingestion/cli/parser.py::build_parser`.
 3. Wire the flag in `ingestion/cli/main.py::main`: add the operation flag to the "choose one of" check and the validation block (lines 80-93) and add the stage name to the dispatch expression (lines 107-123). A flag that cannot be combined with another goes in the same validation block as `--status` and `--sync`.
 4. Write artifacts under `TEMP_DIR` through `ingestion/support/paths.py`, not with hand-built paths. `pipeline_paths()` names the four-stage artifacts; add a path function there for a new artifact.
-5. Add any new progress/event token to `EVENT_NAMES` in `common/log.py`. The guard test `tests/ingestion/cli/test_main.py::test_application_event_literals_are_registered` (line 571) fails on any event literal missing from the registry, so the registry entry and the log call are one change.
+5. Add any new progress/event token to `EVENT_NAMES` in `common/log.py`. The guard test `tests/ingestion/cli/test_main.py::test_application_event_literals_are_registered` (line 571) walks every `*.py`, collects event dict literals, and fails on any event literal missing from the registry, so the registry entry and the log call are one change.
 6. Add the test under `tests/ingestion/<stage>/` — the test path mirrors the module path, see [TESTING.md](TESTING.md).
 7. Update [DATA.md](DATA.md) and the stage's family docs (the harvest, normalize, filter, and index sections), since `DATA.md` owns the artifact contract.
 

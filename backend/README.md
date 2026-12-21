@@ -70,8 +70,11 @@ it, searches still work but every response is `list_only`.
 
 ```bash
 curl http://localhost:8000/health
-# {"status":"ok","documents":1000,"llm_configured":true,"metric":"cosine"}
-# documents = however many records your harvest produced
+# {"status":"ok","version":"0.3.0","uptime_s":142.7}
+
+# /ready reports documents, metric, model, llm_configured, last_ingest and
+# problems; fields and 503 conditions are in docs/API.md#get-ready.
+curl http://localhost:8000/ready
 
 curl -G http://localhost:8000/api/v1/journals \
   --data-urlencode "filter[q]=faktor risiko stunting balita" \
@@ -300,7 +303,7 @@ need. `.env.example` is the full inventory with the reasoning for each value.
 | `TZ` | — (Compose: `Asia/Jakarta`) | IANA zone for the local clock. It sets the zone of application log timestamps and of the Ofelia cron schedule. Empty leaves the host's local zone unchanged |
 | `OAI_ENDPOINT` | `https://eprints2.undip.ac.id/cgi/oai2` | Harvest source |
 | `INGEST_TARGET` | `1000` | Valid records to harvest |
-| `INGEST_JSON_PATH` | `data/documents.json` | Legacy pre-filter corpus path. The index now reads the filter's `TEMP_DIR/refined.json`; this setting still locates `history.json` and the sync failure marker |
+| `INGEST_JSON_PATH` | `data/documents.json` | Legacy pre-filter corpus path: `--sync` refuses per-run `--json` or `--db` overrides that differ from the configured `INGEST_JSON_PATH` / `CHROMA_DB_PATH`. The index reads the filter's `TEMP_DIR/refined.json`; `history.json` and the sync failure marker live under `TEMP_DIR` |
 | `INSERT_BATCH_SIZE` | `1000` | Records per ChromaDB insert (cap ≈ 5,461) |
 | `EMBED_BATCH_SIZE` | `64` | Documents per embedding batch |
 | `PROGRESS_INTERVAL_SECONDS` | `5` | Minimum seconds between progress lines in long-running loops |
@@ -349,10 +352,13 @@ pip install torch --index-url https://download.pytorch.org/whl/cu126  # match yo
 EMBED_DEVICE=auto python -m ingestion --index
 ```
 
-or the same `tools` image built with a CUDA wheel and given the card. `CUDA_TAG`
-in `.env` is the only build argument; it defaults to `cpu`, and `cu126` is the
-CUDA 12.6 index — the only CUDA 12 index that reaches far enough back for a
-Pascal card like the GTX 1050. Measured on a GTX 1050 with `torch 2.14.1+cu126`:
+or the same `tools` image built with a CUDA wheel and given the card. The image
+installs torch with
+`pip install torch --index-url https://download.pytorch.org/whl/${CUDA_TAG}`
+(`ARG CUDA_TAG=cpu`). `CUDA_TAG` in `.env` is the only build argument; it
+defaults to `cpu`, and `cu126` is the CUDA 12.6 index — the only CUDA 12 index
+that reaches far enough back for a Pascal card like the GTX 1050 (the CUDA wheel
+is ~2.5 GB). Measured on a GTX 1050 with `torch 2.14.1+cu126`:
 
 | device | 2,000 documents | docs/s | full 47,993 build |
 | --- | --- | --- | --- |
@@ -376,19 +382,23 @@ APP_UID=$(id -u) docker compose -f docker/docker-compose.yml \
 
 `run` reuses the image it already has, so a `CUDA_TAG` change without `build`
 encodes on the CPU with the old image — the log line `embedding device |
-device=cpu` is the tell.
+device=cpu` is the tell. `EMBED_DEVICE=cuda` on a CPU-only image fails at load
+time instead, and the error names `CUDA_TAG`, the overlay
+(`-f docker/docker-compose.gpu.yml`) and `build tools`.
 
-`docker/docker-compose.gpu.yml` is separate because `gpus: all` makes Docker
-refuse to create the container where the NVIDIA runtime is absent, and `tools`
-is also how the tests run on a CPU-only host. The overlay sets
-`EMBED_DEVICE=cuda`, so an image that cannot see the card fails at load time
-instead of encoding for an hour on the CPU.
+`docker/docker-compose.gpu.yml` adds `gpus: all` to `tools` and sets
+`EMBED_DEVICE=cuda`; it is separate because `gpus: all` makes Docker refuse to
+create the container where the NVIDIA runtime is absent, and `tools` is also how
+the tests run on a CPU-only host. An image that cannot see the card fails at load
+time instead of encoding for an hour on the CPU.
 
 The Compose files own `EMBED_DEVICE` for Docker runs: `tools` pins `cpu`, the
-overlay pins `cuda`, and `api`/`watch` pin `cpu` in their build args. `.env`'s
-`EMBED_DEVICE` is therefore for host runs only — it is also exported into the
-containers' environment by `env_file`, which is why the build args pin
-`CUDA_TAG` instead of inheriting it. One consequence: a `cu126` `tools` image
+overlay pins `cuda`, and `api`/`watch` pin `CUDA_TAG: cpu` in their build args.
+`.env`'s `EMBED_DEVICE` is therefore for host runs only — it is also exported
+into the containers' environment by `env_file`. `env_file` exports every `.env`
+key, so a local `CUDA_TAG=cu126` would otherwise build the serving image with
+2.5 GB of unusable CUDA wheels, which is why the build args pin `CUDA_TAG`
+instead of inheriting it. One consequence: a `cu126` `tools` image
 built without the overlay encodes on the CPU, because `tools` still says `cpu`.
 
 ## API at a glance
@@ -469,7 +479,7 @@ hang:
   use the same fields and include `reused`.
 - **Stage timing and outcomes.** Each `stage complete` line reports its own
   `duration_s`; the final line is `ingest complete | run_duration_s=…` (plus `stage_durations_s`) or, on failure, `INGEST FAILED | stage=…, error="<Type>: <msg>"`. Successful runs persist both timings to
-  `data/history.json`. A failed OAI sync reports the scanned/kept counts and
+  `data/temp/history.json`. A failed OAI sync reports the scanned/kept counts and
   dropped reasons, including the record that blocked the checkpoint, without
   advancing that checkpoint.
 - **Log shape.** Both formatters use the same structured event. Timestamps
@@ -478,7 +488,7 @@ hang:
   conversion, and the offset keeps the instant unambiguous elsewhere. The text
   frame separates the date, time, and offset for scanning
   (`YYYY-MM-DD HH:MM:SS.mmm +07:00`); JSON keeps strict ISO-8601 so collectors
-  parse one shape. `data/history.json` stays UTC on purpose: it is a machine
+  parse one shape. `data/temp/history.json` stays UTC on purpose: it is a machine
   record, not a display. Text output keeps a compact
   frame, phrase, and key/value data; nested values are flattened with
   dot-separated names:
@@ -491,26 +501,28 @@ hang:
   `dropped.deleted=2`; JSON keeps the same nested structure and native types.
   Unknown non-JSON values fail explicitly rather than being silently stringified.
   Set `LOG_FORMAT=json` when a collector is reading the logs.
-- **Event identity.** Every application log call supplies an explicit event token from the closed `EVENT_NAMES` registry in `common/log.py`. Event identity is defined by that token, not by the logger name, function name, or rendered message. Records without an event use `external_log`. An unrecognized token is retained as `invalid_event` data, emitted under `external_log`, and accompanied by a warning rather than causing the record to be dropped.
-- **Ingestion run correlation.** Each ingestion execution gets a unique `run_id`, and every log record emitted in that execution carries the same value. Text traceback continuation lines repeat the identifier, so a run's full output can be isolated with one search. The active run marker and successful entry in `data/history.json` persist the identifier. When a later execution detects that the preceding run ended before completion, its warning includes the earlier identifier as `previous_run_id`. Each new execution gets a different ID. API `request_id` remains scoped to an individual request and is independent of the ingestion run ID.
+- **Event identity.** Every application log call supplies an explicit event token from the closed `EVENT_NAMES` registry (75 event tokens) in `common/log.py`. Event identity is defined by that token, not by the logger name, function name, or rendered message. Records without an event use `external_log`. An unrecognized token is retained as `invalid_event` data, emitted under `external_log`, and accompanied by a warning rather than causing the record to be dropped.
+- **Ingestion run correlation.** Each ingestion execution gets a unique `run_id`, and every log record emitted in that execution carries the same value. Text traceback continuation lines repeat the identifier, so a run's full output can be isolated with one search. The active run marker and successful entry in `data/temp/history.json` persist the identifier. When a later execution detects that the preceding run ended before completion, its warning includes the earlier identifier as `previous_run_id`. Each new execution gets a different ID. API `request_id` remains scoped to an individual request and is independent of the ingestion run ID.
 - **Structured event data.** Put event-specific values in `extra_data`, not only in the human-readable message. JSON output stores these values under the `data` object; text output renders them as key/value pairs and flattens nested objects with dot-separated names. Numbers and booleans remain typed values in JSON, and strings use JSON escaping in text output.
 - **One writer.** `ingestion/cli/main.py` takes the `flock` through `locking.ingest_lock` on `data/temp/.ingest.lock`; a second
-  run exits immediately with `another ingest is already running (pid …)`
-  instead of interleaving a delete with the other run's inserts.
+  run exits immediately with code 2 and `another ingest is already running (pid …)`
+  instead of interleaving a delete with the other run's inserts. Never bypass it by
+  deleting the lock while a run is live.
 - **Resumable stages.** Both long stages keep their progress under `data/temp/`
   and pick it up on the next run: the harvest journals every accepted record and
   stores its page cursor, the index build caches finished embedding chunks and
   skips rows already in the collection. `--harvest` therefore tops up to
   `--target` rather than starting over, and `--fresh` is the only way to discard
   that state. A `--fresh` run that drops a non-empty harvest journal logs
-  `harvest journal discarded | records=<n>`, so the discarded count is visible.
+  `harvest artifact discarded` (event `harvest_artifact_discarded`, fields
+  `scanned=<n>`, `dropped_total=<n>`), so the discarded count is visible.
   A resume is refused when the corpus fingerprint or model changes. The
   fingerprint covers the ordered stable record IDs and their content/metadata
   hashes, so a partial build cannot mix stale rows or metadata with new vectors.
   Successful `--upsert` runs refresh the full-corpus hash too, so a subsequent
   `--index` can recognize the updated corpus without re-embedding every record.
 - **Persisted outcome.** Every *successful* run appends one entry to
-  `data/history.json` (append-only JSONL, one line per run) with status, stage,
+  `data/temp/history.json` (append-only JSONL, one line per run) with status, stage,
   timings, counts, skipped records, `documents_added`, and `resume_from`.
   `documents_added` is how many rows that run inserted into the collection
   (`documents_indexed` is the resulting size), so an incremental append is
