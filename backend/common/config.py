@@ -23,7 +23,7 @@ from typing import Mapping
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 DEFAULT_EMBED_DEVICE = "auto"
 DEFAULT_DB_PATH = "./data/vector_db"
-DEFAULT_COLLECTION = "undip_research_search"
+DEFAULT_COLLECTION = "undip_eprints2"
 DEFAULT_N_RESULTS = 100
 DEFAULT_SUMMARY_TOP_K = 5
 DEFAULT_LLM_TIMEOUT_SECONDS = 15.0

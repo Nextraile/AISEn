@@ -9,7 +9,7 @@ def test_defaults_match_previous_constants():
     s = Settings.from_env({})
     assert s.model_name == "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     assert s.db_path == "./data/vector_db"
-    assert s.collection_name == "undip_research_search"
+    assert s.collection_name == "undip_eprints2"
     assert s.n_results == 100
     assert s.summary_top_k == 5
     assert s.llm_timeout_seconds == 15

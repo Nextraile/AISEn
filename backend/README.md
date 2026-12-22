@@ -288,7 +288,7 @@ need. `.env.example` is the full inventory with the reasoning for each value.
 | `EMBED_DEVICE` | `auto` | `auto`, `cpu` or `cuda`. `auto` uses CUDA when torch can see a GPU; `cuda` fails at load time on a CPU-only build instead of falling back. Host runs only — the Compose files pin it for Docker |
 | `CUDA_TAG` | `cpu` | Torch wheel for the `tools` image: `cpu` or `cu126` for GPU ingestion. Read by Docker Compose, ignored by host runs. Changing it needs `build tools` |
 | `CHROMA_DB_PATH` | `./data/vector_db` | ChromaDB directory, relative to `backend/` |
-| `CHROMA_COLLECTION` | `undip_research_search` | Collection name |
+| `CHROMA_COLLECTION` | `undip_eprints2` | Collection name. An index built under the old default is not found under the new name: set `CHROMA_COLLECTION=undip_research_search` to keep using it, or rebuild with `python -m ingestion --all` |
 | `SEARCH_N_RESULTS` | `100` | Candidates fetched per query; also the maximum result count |
 | `THRESHOLD_MIN` / `THRESHOLD_MAX` | `0.1` / `0.9` | Accepted range for the request's `threshold` |
 | `THRESHOLD_DEFAULT` | `0.60` | Applied when a request omits the threshold |
@@ -696,7 +696,7 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `RuntimeError: ChromaDB collection 'undip_research_search' was not found` | Database missing, or uvicorn started from the wrong directory | Build the DB ([docs/DATA.md](docs/DATA.md)) and run from `backend/` |
+| `RuntimeError: ChromaDB collection 'undip_eprints2' was not found` | Database missing, or uvicorn started from the wrong directory | Build the DB ([docs/DATA.md](docs/DATA.md)) and run from `backend/` |
 | Startup hangs at "Waiting for application startup" with no further output | The repo sits on a network path (`\\wsl.localhost\...`, a share); SQLite blocks on it | Run uvicorn inside WSL, or copy the repo and the DB to a local disk |
 | Startup takes minutes | First-time embedding-model download (~470 MB) | Wait once; the HuggingFace cache (or `model_cache` volume) is reused |
 | `/ready` shows `"documents": 0` | Empty collection | Run `python -m ingestion --all` |

@@ -33,7 +33,7 @@ data/temp/refined.json                 48,124 kept records
         │  stage 4: index
         │  embed "{title_normalized}. {description_normalized}"
         ▼
-data/vector_db/                        ChromaDB, collection "undip_research_search"
+data/vector_db/                        ChromaDB, collection "undip_eprints2"
 ```
 
 Measured on a full live harvest on 2026-12-08: 55,780 records in, **48,124** kept,
@@ -218,7 +218,7 @@ byte-identical.
 | Text embedded | `"{title_normalized}. {description_normalized}"` |
 | Metadata | the **original** `title` and `description`, plus `creators`, `url`, `date`, `oai_identifier`, `oai_datestamp` |
 | Encoding | `batch_size=64` |
-| Collection | `undip_research_search` |
+| Collection | `undip_eprints2` |
 | Distance | `{"hnsw:space": "cosine"}` |
 | Insert batch | 1,000 (Chroma rejects batches above ~5,461) |
 | Document IDs | `record_<sha256>` from the OAI identifier (preferred) or document URL |
