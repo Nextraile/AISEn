@@ -30,7 +30,7 @@ def test_chroma_resolve_device_seam_is_the_patch_point(tmp_path, monkeypatch):
     recorded = {}
 
     class RecordingTransformer:
-        def __init__(self, name, device=None):
+        def __init__(self, name, device=None, **kwargs):
             recorded["device"] = device
 
         def encode(self, documents, batch_size=64, show_progress_bar=False):

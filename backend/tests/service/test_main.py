@@ -239,7 +239,7 @@ def test_load_model_passes_the_resolved_device(monkeypatch):
     recorded = {}
 
     class RecordingTransformer:
-        def __init__(self, name, device=None):
+        def __init__(self, name, device=None, **kwargs):
             recorded["name"] = name
             recorded["device"] = device
 
@@ -263,7 +263,7 @@ def test_load_model_logs_the_model_window(monkeypatch, caplog):
     from types import SimpleNamespace
 
     class WindowTransformer:
-        def __init__(self, name, device=None):
+        def __init__(self, name, device=None, **kwargs):
             self.max_seq_length = 128
 
         class _AutoModel:

@@ -457,7 +457,7 @@ def test_build_index_loads_the_model_on_the_resolved_device(tmp_path, monkeypatc
     recorded = {}
 
     class RecordingTransformer:
-        def __init__(self, name, device=None):
+        def __init__(self, name, device=None, **kwargs):
             recorded["name"] = name
             recorded["device"] = device
 
@@ -490,7 +490,7 @@ def test_build_index_records_the_device_that_created_the_collection(
     json_path = _write_json(tmp_path)
 
     class RecordingTransformer:
-        def __init__(self, name, device=None):
+        def __init__(self, name, device=None, **kwargs):
             pass
 
         def encode(self, documents, batch_size=64, show_progress_bar=False):
@@ -515,7 +515,7 @@ def test_build_index_logs_the_model_window(tmp_path, monkeypatch, caplog):
     json_path = _write_json(tmp_path)
 
     class WindowTransformer:
-        def __init__(self, name, device=None):
+        def __init__(self, name, device=None, **kwargs):
             self.max_seq_length = 128
 
         class _AutoModel:
@@ -549,6 +549,82 @@ def test_build_index_logs_the_model_window(tmp_path, monkeypatch, caplog):
     )
     assert record.extra_data["max_seq_length"] == 128
     assert record.extra_data["max_position_embeddings"] == 514
+
+
+def test_build_index_passes_the_resolved_dtype(tmp_path, monkeypatch, ingest_settings):
+    # A 4 GB card cannot hold bge-m3 in float32; the build must load the model
+    # with the dtype resolved from EMBED_DTYPE, not the torch default.
+    import torch
+
+    json_path = _write_json(tmp_path)
+    recorded = {}
+
+    class RecordingTransformer:
+        def __init__(self, name, device=None, **kwargs):
+            recorded["kwargs"] = kwargs
+
+        def encode(self, documents, batch_size=64, show_progress_bar=False):
+            return FakeEmbeddings([[1.0, 0.0] for _ in documents])
+
+    ingest_settings(embed_dtype="float16")
+    monkeypatch.setattr(chroma, "resolve_device", lambda *a, **k: "cuda")
+    monkeypatch.setitem(
+        sys.modules,
+        "sentence_transformers",
+        types.SimpleNamespace(SentenceTransformer=RecordingTransformer),
+    )
+
+    build.build_index(
+        json_path=json_path,
+        client=CountingClient(),
+        temp_dir=tmp_path / "temp",
+        backup=False,
+    )
+
+    assert recorded["kwargs"]["model_kwargs"]["torch_dtype"] == torch.float16
+
+
+def test_build_index_applies_the_configured_window(tmp_path, monkeypatch, ingest_settings):
+    # EMBED_MAX_SEQ_LENGTH overrides the model's own window so ingestion and the
+    # API embed with the same truncation.
+    json_path = _write_json(tmp_path)
+    recorded = {}
+
+    class WindowTransformer:
+        def __init__(self, name, device=None, **kwargs):
+            self.max_seq_length = 128
+            recorded["model"] = self
+
+        class _AutoModel:
+            class _Config:
+                max_position_embeddings = 514
+
+            config = _Config()
+
+        auto_model = _AutoModel()
+
+        def __getitem__(self, index):
+            return self
+
+        def encode(self, documents, batch_size=64, show_progress_bar=False):
+            return FakeEmbeddings([[1.0, 0.0] for _ in documents])
+
+    ingest_settings(embed_max_seq_length=512)
+    monkeypatch.setattr(chroma, "resolve_device", lambda *a, **k: "cpu")
+    monkeypatch.setitem(
+        sys.modules,
+        "sentence_transformers",
+        types.SimpleNamespace(SentenceTransformer=WindowTransformer),
+    )
+
+    build.build_index(
+        json_path=json_path,
+        client=CountingClient(),
+        temp_dir=tmp_path / "temp",
+        backup=False,
+    )
+
+    assert recorded["model"].max_seq_length == 512
 
 
 def test_build_index_with_a_passed_in_model_omits_build_device(tmp_path):

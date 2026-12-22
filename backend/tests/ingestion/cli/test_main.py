@@ -36,7 +36,7 @@ def _index_settings(tmp_path, monkeypatch, client, ingest_settings, n=3):
     filter's output, which is what the index reads.
     """
     class FakeTransformer:
-        def __init__(self, name, device=None):
+        def __init__(self, name, device=None, **kwargs):
             pass
 
         def encode(self, documents, batch_size=64, show_progress_bar=False):
