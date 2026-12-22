@@ -5,7 +5,7 @@
 [project]
 name = "aisen-backend"
 version = "0.3.0"
-description = "Semantic search over Universitas Diponegoro eprints"
+description = "Semantic search over Universitas Diponegoro eprints2"
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]

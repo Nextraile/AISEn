@@ -6,7 +6,7 @@ Semantic search over research published at Universitas Diponegoro (Undip).
 > No auth. Per-IP in-process limits: 60 searches/min, 10 summaries/min
 > (`RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_LLM_PER_MINUTE`); over-limit search is
 > `429 rate_limited` + `Retry-After`; summary budget falls back to `list_only`.
-> Search in Indonesian or English over real Undip eprints; summaries cite `[n]`;
+> Search in Indonesian or English over real Undip eprints2; summaries cite `[n]`;
 > an empty result is valid (`no_results` gives best score and guidance, never
 > padding); default threshold `0.60`, measured on full ~47,993 records.
 
@@ -24,7 +24,7 @@ Semantic search over research published at Universitas Diponegoro (Undip).
 
 ## What it is / how it works
 
-Ingestion: harvest Undip eprints over OAI-PMH, normalize, filter, embed into
+Ingestion: harvest Undip eprints2 over OAI-PMH 2.0, normalize, filter, embed into
 ChromaDB. FastAPI serves `GET /api/v1/journals`; a React UI (TypeScript,
 Vite) searches. Detail: [`ARCHITECTURE.md`](backend/docs/ARCHITECTURE.md),
 [`DATA.md`](backend/docs/DATA.md), [`API.md`](backend/docs/API.md).
@@ -128,7 +128,7 @@ or without Docker; contract: [`backend/docs/DATA.md`](backend/docs/DATA.md).
 |---|---|
 | [`backend/README.md`](backend/README.md) | configuration, threshold rationale, GPU, known limitations |
 | [`backend/docs/API.md`](backend/docs/API.md) | request/response contract, statuses, errors, limits |
-| [`backend/docs/DATA.md`](backend/docs/DATA.md) | OAI-PMH harvest, four stages, metadata contract |
+| [`backend/docs/DATA.md`](backend/docs/DATA.md) | Harvest via OAI-PMH 2.0, four stages, metadata contract |
 | [`backend/docs/OPERATIONS.md`](backend/docs/OPERATIONS.md) | running, verifying, monitoring, recovering |
 | [`backend/AGENTS.md`](backend/AGENTS.md) | backend internals and invariants |
 | [`backend/docs/README.md`](backend/docs/README.md) | backend docs index and ownership |
@@ -139,6 +139,7 @@ or without Docker; contract: [`backend/docs/DATA.md`](backend/docs/DATA.md).
 
 ## Credits
 
-Paper metadata: Undip eprints2 OAI-PMH (`https://eprints2.undip.ac.id/cgi/oai2`).
+Paper metadata: Undip eprints2 via OAI-PMH 2.0
+(`https://eprints2.undip.ac.id/cgi/oai2`).
 Embeddings: [`paraphrase-multilingual-MiniLM-L12-v2`](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2).
 Summaries: Google Gemini.

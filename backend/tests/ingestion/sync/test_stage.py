@@ -1,4 +1,4 @@
-"""`ingestion.sync.stage`: incremental OAI-PMH delta harvest and drop accounting."""
+"""`ingestion.sync.stage`: incremental OAI-PMH 2.0 delta harvest and drop accounting."""
 
 from datetime import datetime, timezone
 import json

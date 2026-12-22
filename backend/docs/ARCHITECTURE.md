@@ -62,7 +62,7 @@ Three shapes are written on one side and read on another. Neither side is comple
 |---|---|---|
 | `ingestion/cli/parser.py` | argument parser | `build_parser`, `_sync_json_path`, `_sync_db_path` |
 | `ingestion/cli/main.py` | stage sequencing and run correlation | `main`, `_with_run_id` |
-| `ingestion/harvest/stage.py` | OAI-PMH harvest | `harvest` |
+| `ingestion/harvest/stage.py` | Harvest via OAI-PMH 2.0 | `harvest` |
 | `ingestion/harvest/records.py` | record construction and dublin-core mapping | `_harvested_record`, `_dublin_core`, `_harvested_lines` |
 | `ingestion/harvest/xml.py` | OAI response cursor, count, hash | `_page_cursor`, `_page_record_count`, `_page_sha256` |
 | `ingestion/harvest/client.py` | OAI client wrapper and retries | `OAIRecordError`, `_RepairingClient`, `_default_records` |

@@ -2,7 +2,7 @@
 
 ## What this repo is
 
-One small service: FastAPI semantic search over harvested Universitas Diponegoro (Undip) eprints. Modules are grouped by role (`common/`, `service/`, `ingestion/`, `docker/`) with top-level imports, no lockfile; the CI command and test toolchain are in [docs/TESTING.md](docs/TESTING.md#running-suite). Tests live in `tests/` (pytest, fake model/collection, no model download). Python 3.11.
+One small service: FastAPI semantic search over harvested Universitas Diponegoro (Undip) eprints2. Modules are grouped by role (`common/`, `service/`, `ingestion/`, `docker/`) with top-level imports, no lockfile; the CI command and test toolchain are in [docs/TESTING.md](docs/TESTING.md#running-suite). Tests live in `tests/` (pytest, fake model/collection, no model download). Python 3.11.
 
 Long-form maintainer docs live in `docs/`: the index is `docs/README.md`; module map and seams are `docs/ARCHITECTURE.md`; the test layout and fakes are `docs/TESTING.md`; how to change a stage or the API is `docs/CONTRIBUTING.md`; the wire contract is `docs/API.md`; the pipeline and storage contract is `docs/DATA.md`.
 
@@ -19,12 +19,12 @@ Long-form maintainer docs live in `docs/`: the index is `docs/README.md`; module
 ## Data prerequisites (the #1 startup failure)
 
 - `./data/vector_db` is gitignored and required at startup. If absent, the app fails to boot (`RuntimeError` in `service/main.py`). `backend/data/` is tracked via `data/.gitkeep` (see [root AGENTS.md](../AGENTS.md#conventions)); do not remove it or revert the ignore rules to `/data/`.
-- Ingest from `backend/` with `python -m ingestion --all`: four stages — harvest OAI-PMH (`https://eprints2.undip.ac.id/cgi/oai2`, `metadataPrefix=oai_dc`) into `data/temp/harvested.jsonl`, normalize into `normalized.jsonl`, filter into `filtered.jsonl` + `refined.json`, then embed `"{title_normalized}. {description_normalized}"` into Chroma while metadata keeps the original `title`/`description`. `--harvest` / `--normalize` / `--filter` / `--index` run one stage; `--status` and stage detail: [docs/DATA.md](docs/DATA.md).
+- Ingest from `backend/` with `python -m ingestion --all`: four stages — harvest via OAI-PMH 2.0 (`https://eprints2.undip.ac.id/cgi/oai2`, `metadataPrefix=oai_dc`) into `data/temp/harvested.jsonl`, normalize into `normalized.jsonl`, filter into `filtered.jsonl` + `refined.json`, then embed `"{title_normalized}. {description_normalized}"` into Chroma while metadata keeps the original `title`/`description`. `--harvest` / `--normalize` / `--filter` / `--index` run one stage; `--status` and stage detail: [docs/DATA.md](docs/DATA.md).
 - Every stage is resumable and its state lives under `TEMP_DIR`: resume, refusal, and `--fresh` rules are in [docs/DATA.md](docs/DATA.md#what-temp_dir-relocates) and [docs/DATA.md](docs/DATA.md#backing-up-and-swapping-the-vector-db).
 - Backups, the operator-run directory swap, constraints, and `--upsert` in-place writes: [docs/DATA.md](docs/DATA.md#backing-up-and-swapping-the-vector-db) and [docs/DATA.md](docs/DATA.md#--upsert-re-embed-metadata-only-and-delete).
 - The harvest cursor is the OAI response's own `<request resumptionToken>` (`_page_cursor`), **not** `sickle`'s `stream.resumption_token`: [docs/DATA.md](docs/DATA.md#page-cursor).
 - Page fetch retry and backoff rules: [docs/DATA.md](docs/DATA.md#page-fetch-retry).
-- `ingestion/index/` stable IDs, collection metadata, and full-rebuild rules: [docs/DATA.md](docs/DATA.md#stage-4--embed-and-index), [docs/DATA.md](docs/DATA.md#metadata-contract), [docs/DATA.md](docs/DATA.md#--upsert-re-embed-metadata-only-and-delete). Sync updates and deletions: [README.md](README.md#incremental-oai-pmh-sync); sync checkpoints and pending changes are shared under `TEMP_DIR`: [Blocked incremental syncs](docs/DATA.md#blocked-incremental-syncs).
+- `ingestion/index/` stable IDs, collection metadata, and full-rebuild rules: [docs/DATA.md](docs/DATA.md#stage-4--embed-and-index), [docs/DATA.md](docs/DATA.md#metadata-contract), [docs/DATA.md](docs/DATA.md#--upsert-re-embed-metadata-only-and-delete). Sync updates and deletions: [README.md](README.md#incremental-oai-pmh-20-sync); sync checkpoints and pending changes are shared under `TEMP_DIR`: [Blocked incremental syncs](docs/DATA.md#blocked-incremental-syncs).
 - Insert batching and Chroma's batch cap: [docs/DATA.md](docs/DATA.md#stage-4--embed-and-index).
 - `sickle` dependency: [docs/DATA.md](docs/DATA.md#rebuilding-from-scratch).
 - Embedding model (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`) downloads at startup. Docker sets `HF_HOME=/model-cache` backed by the named `model_cache` volume so restarts don't re-download; local runs use the default HF cache.

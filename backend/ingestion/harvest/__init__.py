@@ -1,4 +1,4 @@
-"""Stage 1: OAI-PMH record parsing and the resumable full harvest.
+"""Stage 1: OAI-PMH 2.0 record parsing and the resumable full harvest.
 
 Split by role: `records` builds the raw Dublin Core record shape, `xml` repairs
 pages and reads the OAI response, `client` wraps sickle with retries and repair,

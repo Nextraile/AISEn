@@ -1,4 +1,4 @@
-"""Append the OAI-PMH delta to the stage-1 artifact (`harvested.jsonl`).
+"""Append the OAI-PMH 2.0 delta to the stage-1 artifact (`harvested.jsonl`).
 
 The sync is a stage-1 operation, not an indexer. It refetches a date window,
 writes every returned record to `TEMP_DIR/harvested.jsonl` as raw Dublin Core,
@@ -104,11 +104,11 @@ def incremental_harvest(
     earliest = str(getattr(identify, "earliestDatestamp", "") or "")
     if granularity not in {OAI_DAY_GRANULARITY, OAI_SECOND_GRANULARITY}:
         raise ValueError(
-            "OAI-PMH Identify returned an unsupported or missing granularity: "
+            "OAI-PMH 2.0 Identify returned an unsupported or missing granularity: "
             f"{granularity!r}"
         )
     if not earliest:
-        raise ValueError("OAI-PMH Identify did not provide earliestDatestamp.")
+        raise ValueError("OAI-PMH 2.0 Identify did not provide earliestDatestamp.")
     earliest_at = _parse_oai_datestamp(earliest, granularity)
 
     now_value = now or datetime.now(timezone.utc)
@@ -133,7 +133,7 @@ def incremental_harvest(
             from_at = earliest_at
         if from_at > now_value:
             raise ValueError(
-                "OAI-PMH earliestDatestamp is later than the current UTC clock."
+                "OAI-PMH 2.0 earliestDatestamp is later than the current UTC clock."
             )
         from_stamp = _format_oai_datestamp(from_at, granularity)
         request_params = {
@@ -146,7 +146,7 @@ def incremental_harvest(
     if deleted_policy.lower() == "no":
         log.warning(
             "OAI endpoint does not expose deleted-record headers; "
-            "withdrawals cannot be detected through OAI-PMH",
+            "withdrawals cannot be detected through OAI-PMH 2.0",
             extra={"event": "oai_sync_deleted_record_headers_unavailable"},
         )
 
@@ -200,7 +200,7 @@ def incremental_harvest(
             if not identifier:
                 raise blocked(
                     "missing_identifier",
-                    "OAI_RECORD_BLOCKED: OAI-PMH returned a record without an "
+                    "OAI_RECORD_BLOCKED: OAI-PMH 2.0 returned a record without an "
                     "identifier; refusing to advance the sync checkpoint.",
                 )
 
