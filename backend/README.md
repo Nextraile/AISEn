@@ -722,13 +722,19 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile tools run 
   ingest shifts both bands down and needs re-measuring.
 - **Truncated abstracts.** The embedding model truncates at 128 tokens —
   [docs/DATA.md](docs/DATA.md#stage-4--embed-and-index).
-- **Top 100 only.** The service always fetches 100 candidates and filters them in
-  Python; there is no pagination or `offset`.
+- **Top 100 only.** The service always fetches `SEARCH_N_RESULTS` (default 100)
+  candidates and filters them in Python. `page[size]`/`page[number]` page that
+  capped set: there is no `offset` and no way to page past the 100th match. See
+  [docs/API.md](docs/API.md#pagination-and-metapagetotal).
 - **Threshold measured on one corpus.** `0.60` separates relevant from off-topic
   on the full 47,993-record collection; re-measure on a different corpus. See
   [Why the default is 0.60](#why-the-default-is-060).
-- **No authentication or rate limiting.** Anyone who can reach the port can spend
-  Gemini quota.
+- **No authentication; rate limits are per client IP in-process.** Search is
+  capped at `RATE_LIMIT_PER_MINUTE` (default 60/min; over-limit is `429 rate_limited`
+  with `Retry-After`), and summaries at `RATE_LIMIT_LLM_PER_MINUTE` (default
+  10/min; over-limit returns `list_only` with `summary_error`). Limits reset when
+  the process restarts, and anyone who can reach the port can spend Gemini quota
+  up to the budget. See [docs/API.md](docs/API.md#limits-and-timing).
 - **Ofelia scheduling is opt-in and not yet runtime-verified.** The Compose
   service has a daily `--sync` job, but it must be explicitly started with the
   `scheduled` profile after the baseline and a successful manual sync are verified.
