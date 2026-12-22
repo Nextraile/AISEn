@@ -1,4 +1,4 @@
-"""Durable state for the incremental OAI-PMH sync.
+"""Durable state for the incremental OAI-PMH 2.0 sync.
 
 The checkpoint, the pending journal, and the blocked-record marker all live
 here because `--sync` refuses to advance one without the others; keeping them

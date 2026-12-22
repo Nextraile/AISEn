@@ -1,4 +1,4 @@
-"""OAI-PMH datestamp parsing, formatting, and window overlap.
+"""OAI-PMH 2.0 datestamp parsing, formatting, and window overlap.
 
 The sync window is expressed in the granularity the endpoint advertises, so
 these four helpers turn that granularity into a parsed instant, a formatted
@@ -20,20 +20,20 @@ def _parse_oai_datestamp(value: str, granularity: str) -> datetime:
     elif granularity == OAI_SECOND_GRANULARITY:
         parsed = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
     else:
-        raise ValueError(f"Unsupported OAI-PMH granularity: {granularity!r}")
+        raise ValueError(f"Unsupported OAI-PMH 2.0 granularity: {granularity!r}")
     return parsed.replace(tzinfo=timezone.utc)
 
 
 def _format_oai_datestamp(value: datetime, granularity: str) -> str:
     """Format an aware datetime as the endpoint's advertised OAI datestamp."""
     if value.tzinfo is None:
-        raise ValueError("OAI-PMH datestamps must be timezone-aware.")
+        raise ValueError("OAI-PMH 2.0 datestamps must be timezone-aware.")
     utc_value = value.astimezone(timezone.utc)
     if granularity == OAI_DAY_GRANULARITY:
         return utc_value.strftime("%Y-%m-%d")
     if granularity == OAI_SECOND_GRANULARITY:
         return utc_value.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
-    raise ValueError(f"Unsupported OAI-PMH granularity: {granularity!r}")
+    raise ValueError(f"Unsupported OAI-PMH 2.0 granularity: {granularity!r}")
 
 
 def _granularity_unit(granularity: str) -> timedelta:
@@ -42,7 +42,7 @@ def _granularity_unit(granularity: str) -> timedelta:
         return timedelta(days=1)
     if granularity == OAI_SECOND_GRANULARITY:
         return timedelta(seconds=1)
-    raise ValueError(f"Unsupported OAI-PMH granularity: {granularity!r}")
+    raise ValueError(f"Unsupported OAI-PMH 2.0 granularity: {granularity!r}")
 
 
 def _latest_datestamp(items: list[dict], granularity: str) -> datetime | None:

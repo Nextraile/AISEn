@@ -1,6 +1,6 @@
 """Single ingestion path for the Undip semantic search index.
 
-Harvests OAI-PMH records from the Undip eprints repository into the stage-1
+Harvests OAI-PMH 2.0 records from the Undip eprints2 repository into the stage-1
 artifact (`TEMP_DIR/harvested.jsonl`, raw Dublin Core) and builds the Chroma
 collection the API serves.
 

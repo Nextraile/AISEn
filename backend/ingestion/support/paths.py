@@ -26,7 +26,7 @@ def harvest_paths(temp_dir: str | Path | None = None) -> dict[str, Path]:
     }
 
 
-# ---- incremental OAI-PMH sync ----------------------------------------------
+# ---- incremental OAI-PMH 2.0 sync ----------------------------------------------
 def sync_state_path(temp_dir: str | Path | None = None) -> Path:
     """Where the last fully applied incremental OAI sync is recorded."""
     return Path(temp_dir or settings.get().temp_dir) / "oai_sync_state.json"

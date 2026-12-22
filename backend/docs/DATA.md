@@ -18,7 +18,7 @@ Four stages, each writing one artifact under `data/temp/` (stage 4's output is
 the Chroma collection itself):
 
 ```
-OAI-PMH (eprints2.undip.ac.id/cgi/oai2)
+OAI-PMH 2.0 (eprints2.undip.ac.id/cgi/oai2)
         │  stage 1: harvest
         ▼
 data/temp/harvested.jsonl              55,780 records, raw Dublin Core
@@ -382,13 +382,13 @@ Metadata ownership and the change-together rule: [ARCHITECTURE.md](ARCHITECTURE.
 | `url` | first `http` identifier | `url` | May be `""`; also the fallback stable identity |
 | `description` | `dc:description` | `abstract` | Also part of the embedded text |
 | `date` | `dc:date` | `date` | Free text, not parsed as a date |
-| `oai_identifier` | OAI-PMH header | — | Preferred stable source identity |
-| `oai_datestamp` | OAI-PMH header | — | Used to anchor the first `--sync` date window |
+| `oai_identifier` | OAI-PMH 2.0 header | — | Preferred stable source identity |
+| `oai_datestamp` | OAI-PMH 2.0 header | — | Used to anchor the first `--sync` date window |
 | `dc_type` | `dc:type`, joined with `", "` | — | Raw Dublin Core, always a string |
 | `dc_subject` | `dc:subject`, joined with `", "` | — | Raw Dublin Core, always a string |
 | `dc_language` | `dc:language`, joined with `", "` | — | Raw Dublin Core, always a string |
 | `dc_publisher` | `dc:publisher`, joined with `", "` | — | Raw Dublin Core, always a string |
-| `sets` | OAI-PMH header setSpec, joined with `", "` | — | Raw set membership, always a string |
+| `sets` | OAI-PMH 2.0 header setSpec, joined with `", "` | — | Raw set membership, always a string |
 | `content_hash` | SHA-256 of embedded text | — | Determines whether a record needs re-embedding |
 | `record_hash` | SHA-256 of embedded text and metadata | — | Detects content and metadata changes |
 
@@ -405,7 +405,7 @@ distance metric: if the collection was not created with `hnsw:space=cosine`,
 
 ## Blocked incremental syncs
 
-A malformed OAI-PMH record is not silently skipped during `--sync`: a missing
+A malformed OAI-PMH 2.0 record is not silently skipped during `--sync`: a missing
 identifier or datestamp, an invalid datestamp, or a metadata parsing error raises
 `OAIRecordError`. The run logs the greppable marker
 `OAI SYNC BLOCKED | code=OAI_RECORD_BLOCKED` and does **not** advance the sync

@@ -140,7 +140,7 @@ class _RepairingClient:
 
 
 def _default_records(endpoint: str, token: str | None = None) -> Iterable:
-    """OAI-PMH record stream, optionally resumed from a `resumptionToken`."""
+    """OAI-PMH 2.0 record stream, optionally resumed from a `resumptionToken`."""
     from sickle import Sickle  # lazy: only harvesting needs this dependency
 
     params = {"metadataPrefix": "oai_dc"}

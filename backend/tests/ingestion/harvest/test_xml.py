@@ -36,7 +36,7 @@ class FakeRequest:
 
 
 class FakePageXML:
-    """The parts of an OAI-PMH response the harvester reads."""
+    """The parts of an OAI-PMH 2.0 response the harvester reads."""
 
     def __init__(self, request_token, record_count):
         self._request_token = request_token

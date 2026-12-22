@@ -21,11 +21,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = settings.get()
     parser = argparse.ArgumentParser(
         description=(
-            "Harvest eprints, build or incrementally update the Chroma index, "
+            "Harvest eprints2, build or incrementally update the Chroma index, "
             "or run a sample query. Run from backend/."
         )
     )
-    parser.add_argument("--harvest", action="store_true", help="harvest OAI-PMH into TEMP_DIR/harvested.jsonl")
+    parser.add_argument("--harvest", action="store_true", help="harvest OAI-PMH 2.0 into TEMP_DIR/harvested.jsonl")
     parser.add_argument(
         "--normalize",
         action="store_true",
@@ -88,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="embed and log in chunks of this many documents",
     )
     parser.add_argument(
-        "--endpoint", default=s.oai_endpoint, help="OAI-PMH endpoint URL"
+        "--endpoint", default=s.oai_endpoint, help="OAI-PMH 2.0 endpoint URL"
     )
     parser.add_argument(
         "--json",
