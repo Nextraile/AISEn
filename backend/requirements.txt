@@ -4,3 +4,4 @@ chromadb>=1.5,<2
 sentence-transformers>=6,<7
 google-genai>=3,<4
 sickle>=0.7,<1
+python-dotenv

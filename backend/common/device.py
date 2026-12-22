@@ -71,3 +71,28 @@ def resolve_device(requested: str = "auto", torch_module: Any | None = None) -> 
         "`run` alone reuses the CPU image already built. On the host: install a "
         "CUDA wheel. `EMBED_DEVICE=cpu` runs on the CPU on purpose."
     )
+
+
+DTYPES = ("auto", "float32", "float16", "bfloat16")
+
+
+def resolve_dtype(
+    requested: str = "auto",
+    device: str = "cpu",
+    torch_module: Any | None = None,
+) -> Any:
+    """Return the torch dtype to load the embedding model with.
+
+    `auto` picks float16 on CUDA (half the VRAM, tensor cores) and float32 on
+    CPU, where half precision is slower. The API and ingestion resolve it the
+    same way, so corpus and queries are embedded in one dtype.
+    """
+    choice = (requested or "auto").strip().lower()
+    if choice not in DTYPES:
+        raise ValueError(
+            f"EMBED_DTYPE must be one of {', '.join(DTYPES)} (got {requested!r})."
+        )
+    if choice == "auto":
+        choice = "float16" if device == "cuda" else "float32"
+    torch = torch_module or _import_torch()
+    return getattr(torch, choice)

@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from common.config import SETTINGS
-from common.device import resolve_device
+from common.device import resolve_device, resolve_dtype
 from common.model_window import model_windows
 
 from service import bookkeeping, schemas
@@ -165,7 +165,12 @@ def _load_model(target_app: FastAPI) -> None:
     # Resolved after the log line so the pause that follows has a cause in the
     # log, and once so the answer is the same everywhere it is reported.
     device = resolve_device(SETTINGS.embed_device)
-    target_app.state.model = SentenceTransformer(SETTINGS.model_name, device=device)
+    target_app.state.model = SentenceTransformer(
+        SETTINGS.model_name, device=device,
+        model_kwargs={"torch_dtype": resolve_dtype(SETTINGS.embed_dtype, device)},
+    )
+    if SETTINGS.embed_max_seq_length:
+        target_app.state.model.max_seq_length = SETTINGS.embed_max_seq_length
     target_app.state.model_window = model_windows(target_app.state.model)
     log.info(
         "model ready",

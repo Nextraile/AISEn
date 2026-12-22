@@ -18,10 +18,19 @@ from __future__ import annotations
 import os
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from dataclasses import dataclass
+from pathlib import Path
+
+try:  # host runs read backend/.env; Docker and uvicorn --env-file already set these
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+except ImportError:
+    pass
 from typing import Mapping
 
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 DEFAULT_EMBED_DEVICE = "auto"
+DEFAULT_EMBED_DTYPE = "auto"
 DEFAULT_DB_PATH = "./data/vector_db"
 DEFAULT_COLLECTION = "undip_research_search"
 DEFAULT_N_RESULTS = 100
@@ -50,6 +59,9 @@ DEFAULT_INGEST_TARGET = 1000
 DEFAULT_INGEST_JSON_PATH = "data/documents.json"
 DEFAULT_INSERT_BATCH_SIZE = 1000
 DEFAULT_EMBED_BATCH_SIZE = 64
+# 0 keeps the model's own max_seq_length; a positive value overrides it for
+# both ingestion and the service, so corpus and queries share one window.
+DEFAULT_EMBED_MAX_SEQ_LENGTH = 0
 DEFAULT_MIN_DESCRIPTION_CHARS = 50
 
 # Everything a resumed run needs that is not the final output lives here:
@@ -68,6 +80,7 @@ LOG_FORMATS = ("text", "json")
 # promise: it fails at load time instead of quietly running on the CPU, because
 # a silent fallback turns a three-minute encode into a forty-minute one.
 EMBED_DEVICES = ("auto", "cpu", "cuda")
+EMBED_DTYPES = ("auto", "float32", "float16", "bfloat16")
 
 # ChromaDB rejects a single insert above roughly 5,461 records.
 CHROMA_MAX_BATCH = 5461
@@ -111,6 +124,8 @@ class Settings:
 
     model_name: str = DEFAULT_EMBEDDING_MODEL
     embed_device: str = DEFAULT_EMBED_DEVICE
+    embed_max_seq_length: int = DEFAULT_EMBED_MAX_SEQ_LENGTH
+    embed_dtype: str = DEFAULT_EMBED_DTYPE
     db_path: str = DEFAULT_DB_PATH
     collection_name: str = DEFAULT_COLLECTION
     n_results: int = DEFAULT_N_RESULTS
@@ -176,6 +191,16 @@ class Settings:
             problems.append(
                 f"LOG_FORMAT must be one of {', '.join(LOG_FORMATS)}."
             )
+        if self.embed_max_seq_length < 0:
+            problems.append(
+                "EMBED_MAX_SEQ_LENGTH must be >= 0 "
+                f"(got {self.embed_max_seq_length})."
+            )
+        if self.embed_dtype not in EMBED_DTYPES:
+            problems.append(
+                f"EMBED_DTYPE must be one of {', '.join(EMBED_DTYPES)} "
+                f"(got {self.embed_dtype!r})."
+            )
         if self.embed_device not in EMBED_DEVICES:
             problems.append(
                 f"EMBED_DEVICE must be one of {', '.join(EMBED_DEVICES)} "
@@ -221,6 +246,10 @@ class Settings:
         return cls(
             model_name=_text(source, "EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
             embed_device=_text(source, "EMBED_DEVICE", DEFAULT_EMBED_DEVICE).lower(),
+            embed_max_seq_length=_number(
+                source, "EMBED_MAX_SEQ_LENGTH", DEFAULT_EMBED_MAX_SEQ_LENGTH, int
+            ),
+            embed_dtype=_text(source, "EMBED_DTYPE", DEFAULT_EMBED_DTYPE).lower(),
             db_path=_text(source, "CHROMA_DB_PATH", DEFAULT_DB_PATH),
             collection_name=_text(source, "CHROMA_COLLECTION", DEFAULT_COLLECTION),
             n_results=_number(source, "SEARCH_N_RESULTS", DEFAULT_N_RESULTS, int),

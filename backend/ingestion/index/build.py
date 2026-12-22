@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 
+from common.device import resolve_dtype
 from common.model_window import model_windows
 from ..filter.version import filter_version
 from ..reporting import ProgressReporter, _utc_now
@@ -235,7 +236,12 @@ def build_index(
         device = chroma.resolve_device(s.embed_device)
         if stats is not None:
             stats["device"] = device
-        model = SentenceTransformer(model_name, device=device)
+        model = SentenceTransformer(
+            model_name, device=device,
+            model_kwargs={"torch_dtype": resolve_dtype(s.embed_dtype, device)},
+        )
+        if s.embed_max_seq_length:
+            model.max_seq_length = s.embed_max_seq_length
         # Both window numbers are only knowable once the model is loaded, which
         # is why this line sits below construction rather than above it.
         effective, ceiling = model_windows(model)
