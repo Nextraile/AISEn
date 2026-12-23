@@ -148,6 +148,9 @@ appends no history entry.
 The opt-in `scheduled` profile, image build/rebuild, schedule, CPU-only, logs,
 stop and Docker-socket caution are in
 [Enabling the Ofelia schedule](../README.md#enabling-the-ofelia-schedule-opt-in).
+The scheduled job forwards `EMBED_DTYPE` and `EMBED_MAX_SEQ_LENGTH` from `.env`,
+so a scheduled sync cannot write vectors at a dtype or window the collection was
+not built with.
 
 ## Configuration guardrails
 

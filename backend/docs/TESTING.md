@@ -32,7 +32,7 @@ No network access or model download is needed. `sentence_transformers` is stubbe
 
 `tests/` mirrors the package tree: `tests/common/`, `tests/service/`, `tests/service/jsonapi/`, `tests/service/search/`, `tests/service/watch/`, and `tests/ingestion/{,cli,filter,harvest,index,normalize,support,sync}/`. The one exception is `tests/support/`, which has no source counterpart (`backend/support` does not exist): it holds the shared fakes and helpers — `fakes.py`, `service_fakes.py`, `index_fakes.py`, `filter_fixtures.py`, `sync_fakes.py`, `subprocess_env.py`. `tests/conftest.py` defines the shared fixtures `make_api_client` (:35) and `ingest_settings` (:56) plus the classes `_FakeModel` and `_FakeCollection`; each file is detailed below.
 
-The suite is 54 `test_*.py` files with 445 `def test_` functions under `backend/tests/`.
+The suite is 55 `test_*.py` files with 479 `def test_` functions under `backend/tests/`.
 
 ## Shared fakes and fixtures
 

@@ -150,6 +150,43 @@ def test_run_summary_records_the_device_it_used(tmp_path, ingest_settings):
     assert first["device"] == "cuda"
     assert second["device"] is None
 
+def test_run_summary_records_the_embed_dtype_and_model_window(
+    tmp_path, ingest_settings
+):
+    data_dir = tmp_path / "data"
+    ingest_settings(
+        ingest_json_path=str(data_dir / "d.json"),
+        temp_dir=str(data_dir / "temp"),
+    )
+    reporting._write_run_summary(
+        status="ok",
+        stage="index",
+        started_at="2026-01-01T00:00:00+00:00",
+        duration_s=1.0,
+        counts={
+            "documents": 3,
+            "embed_dtype": "float32",
+            "model_window": [128, 514],
+        },
+    )
+    # A no-op run loaded no model, so it has neither to name.
+    reporting._write_run_summary(
+        status="ok",
+        stage="index",
+        started_at="2026-01-02T00:00:00+00:00",
+        duration_s=1.0,
+        counts={"documents": 3},
+    )
+
+    first, second = [
+        json.loads(line)
+        for line in (data_dir / "temp" / "history.json").read_text(encoding="utf-8").splitlines()
+    ]
+    assert first["embed_dtype"] == "float32"
+    assert first["model_window"] == [128, 514]
+    assert second["embed_dtype"] is None
+    assert second["model_window"] is None
+
 # ---------- run bookkeeping is scoped to TEMP_DIR ----------
 # A scratch `TEMP_DIR` used to still append to the live `data/history.json` and
 # consume the live `data/ingest_in_progress.json`, because both were derived

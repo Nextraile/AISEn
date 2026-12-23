@@ -241,4 +241,5 @@ def _filtered_collection(client, filter_version_value):
         "id_scheme": ids.INDEX_ID_SCHEME,
         "corpus_hash": "irrelevant",
         "filter_version": filter_version_value,
+        "embed_max_seq_length": ingestion_settings.SETTINGS.embed_max_seq_length,
     }

@@ -32,6 +32,50 @@ def test_query_demo_can_be_empty():
     assert results == []
 
 
+def test_query_demo_loads_model_through_shared_loader(monkeypatch, caplog):
+    from common.model_loader import LoadedModel
+    from ingestion.index import chroma
+    from ingestion.support import settings
+
+    s = settings.get()
+    calls = []
+    window = (128, 512)
+
+    def load(model_name, *, requested_device, requested_dtype, max_seq_length):
+        calls.append(
+            {
+                "model_name": model_name,
+                "requested_device": requested_device,
+                "requested_dtype": requested_dtype,
+                "max_seq_length": max_seq_length,
+            }
+        )
+        return LoadedModel(
+            model=FakeModel(), device="cpu", dtype="float32", window=window
+        )
+
+    monkeypatch.setattr(chroma, "load_embedding_model", load)
+    with caplog.at_level("INFO", logger="aisen.ingest"):
+        query.query_demo("x", min_similarity=0.53, collection=FakeQueryCollection())
+
+    assert calls == [
+        {
+            "model_name": s.model_name,
+            "requested_device": s.embed_device,
+            "requested_dtype": s.embed_dtype,
+            "max_seq_length": s.embed_max_seq_length,
+        }
+    ]
+    # `query_demo` returns no model facts, so the window only leaves it on the
+    # structured `embedding_device_resolved` log line.
+    logged = next(
+        r for r in caplog.records
+        if getattr(r, "event", None) == "embedding_device_resolved"
+    )
+    assert logged.extra_data["max_seq_length"] == window[0]
+    assert logged.extra_data["max_position_embeddings"] == window[1]
+
+
 def test_query_demo_matches_api_ranking():
     # The demo must report exactly what GET /api/v1/journals would return, so
     # both go through the same `ranking.rank_results` helper.

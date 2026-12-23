@@ -2,7 +2,7 @@
 
 import pytest
 
-from common.device import resolve_device
+from common.device import concrete_dtype_name, resolve_device
 
 
 class FakeCuda:
@@ -78,3 +78,29 @@ def test_unknown_device_is_rejected():
 
 def test_empty_value_means_auto():
     assert resolve_device("", torch_module=FakeTorch(available=False)) == "cpu"
+
+
+def test_device_index_is_normalised_away():
+    # One model loads on one device, so the index in `cuda:0` carries no
+    # meaning here; normalising it keeps the stored value identical to what
+    # the collection metadata records.
+    assert resolve_device("cuda:0", torch_module=FakeTorch(available=True)) == "cuda"
+    assert resolve_device("CUDA:1", torch_module=FakeTorch(available=True)) == "cuda"
+
+
+def test_dtype_name_follows_the_device():
+    # `auto` resolves differently per device, which is why the recorded name is
+    # the concrete one rather than the setting.
+    assert concrete_dtype_name("auto", "cuda") == "float16"
+    assert concrete_dtype_name("auto", "cpu") == "float32"
+
+
+def test_dtype_name_is_case_and_space_insensitive():
+    assert concrete_dtype_name(" FLOAT16 ", "cpu") == "float16"
+    assert concrete_dtype_name("BFloat16", "cuda") == "bfloat16"
+    assert concrete_dtype_name("", "cpu") == "float32"
+
+
+def test_dtype_name_rejects_an_unknown_value():
+    with pytest.raises(ValueError, match="EMBED_DTYPE"):
+        concrete_dtype_name("int8", "cpu")

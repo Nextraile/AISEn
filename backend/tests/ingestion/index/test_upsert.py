@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from common.device import concrete_dtype_name
 from ingestion.filter.version import filter_version
 from ingestion.index import build, chroma, ids, upsert
 from ingestion.support import settings as ingestion_settings
@@ -351,6 +352,52 @@ def test_upsert_refuses_a_filter_version_mismatch(tmp_path):
     assert client.collection.records == {}
 
 
+def test_upsert_refuses_a_window_mismatch(tmp_path):
+    json_path = _write_json(tmp_path)
+    client = FakeClient()
+    _filtered_collection(client, filter_version())
+    client.collection.metadata["embed_max_seq_length"] = (
+        ingestion_settings.SETTINGS.embed_max_seq_length + 512
+    )
+
+    with pytest.raises(ValueError, match="embed_max_seq_length.*--index"):
+        upsert.upsert_index(
+            json_path=json_path, model=FakeModel(), client=client
+        )
+    # Refused before anything was written.
+    assert client.collection.records == {}
+
+
+def test_upsert_refuses_a_collection_without_embed_max_seq_length(tmp_path):
+    json_path = _write_json(tmp_path)
+    client = FakeClient()
+    _filtered_collection(client, filter_version())
+    client.collection.metadata.pop("embed_max_seq_length")
+
+    with pytest.raises(
+        ValueError, match="does not record embed_max_seq_length.*--index"
+    ):
+        upsert.upsert_index(
+            json_path=json_path, model=FakeModel(), client=client
+        )
+    assert client.collection.records == {}
+
+
+def test_upsert_refuses_a_recorded_embed_dtype_mismatch(tmp_path):
+    json_path = _write_json(tmp_path)
+    client = FakeClient()
+    _filtered_collection(client, filter_version())
+    resolved = concrete_dtype_name(ingestion_settings.SETTINGS.embed_dtype, "cpu")
+    other = "float16" if resolved != "float16" else "float32"
+    client.collection.metadata["embed_dtype"] = other
+
+    with pytest.raises(ValueError, match="embed_dtype.*--index"):
+        upsert.upsert_index(
+            json_path=json_path, model=FakeModel(), client=client
+        )
+    assert client.collection.records == {}
+
+
 def test_upsert_refuses_a_collection_without_filter_version(tmp_path):
     json_path = _write_json(tmp_path)
     client = FakeClient()
@@ -572,3 +619,112 @@ def test_upsert_post_condition_failure_is_loud(tmp_path, monkeypatch):
         upsert.upsert_index(
             json_path=json_path, model=FakeModel(), client=client
         )
+
+
+def test_upsert_metadata_only_run_records_the_concrete_embed_dtype(tmp_path):
+    json_path = _write_json(tmp_path, n=1)
+    client = FakeClient()
+    build.build_index(json_path=json_path, model=FakeModel(), client=client, backup=False)
+
+    # A build that was handed a model never resolved a dtype, so the collection
+    # starts without the key; the metadata-only upsert must still record one.
+    assert "embed_dtype" not in client.collection.metadata
+
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    data[0]["title"] = "Judul Diperbaiki"
+    json_path.write_text(json.dumps(data), encoding="utf-8")
+
+    model = CountingModel()
+    upsert.upsert_index(json_path=json_path, model=model, client=client)
+
+    assert model.calls == []
+    expected = concrete_dtype_name(
+        ingestion_settings.SETTINGS.embed_dtype, "cpu"
+    )
+    assert client.collection.metadata["embed_dtype"] == expected
+
+
+def test_upsert_gives_legacy_collection_metadata_the_embed_dtype_key(tmp_path):
+    json_path = _write_json(tmp_path, n=1)
+    client = FakeClient()
+    _filtered_collection(client, filter_version())
+
+    # Written before the key existed: every other required key is right.
+    assert "embed_dtype" not in client.collection.metadata
+
+    upsert.upsert_index(json_path=json_path, model=FakeModel(), client=client)
+
+    assert client.collection.metadata["embed_dtype"] == concrete_dtype_name(
+        ingestion_settings.SETTINGS.embed_dtype, "cpu"
+    )
+
+
+def test_upsert_keeps_the_other_metadata_keys_when_it_modifies(tmp_path):
+    json_path = _write_json(tmp_path, n=1)
+    client = FakeClient()
+    build.build_index(json_path=json_path, model=FakeModel(), client=client, backup=False)
+    before = dict(client.collection.metadata)
+
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    data[0]["title"] = "Judul Diperbaiki"
+    json_path.write_text(json.dumps(data), encoding="utf-8")
+
+    upsert.upsert_index(json_path=json_path, model=FakeModel(), client=client)
+
+    # Chroma replaces the map, so every other key has to be passed back.
+    after = client.collection.metadata
+    assert after["hnsw:space"] == "cosine"
+    assert after["embedding_model"] == before["embedding_model"]
+    assert after["filter_version"] == before["filter_version"]
+    assert after["id_scheme"] == before["id_scheme"]
+    assert after["corpus_hash"]
+
+
+def test_upsert_skips_modify_when_embed_dtype_is_already_correct(
+    tmp_path, monkeypatch
+):
+    json_path = _write_json(tmp_path, n=1)
+    client = FakeClient()
+    build.build_index(json_path=json_path, model=FakeModel(), client=client, backup=False)
+    collection = client.collection
+    expected = concrete_dtype_name(ingestion_settings.SETTINGS.embed_dtype, "cpu")
+    collection.metadata = {**collection.metadata, "embed_dtype": expected}
+    corpus_hash_before = collection.metadata["corpus_hash"]
+
+    calls = []
+    original_modify = collection.modify
+
+    def recording_modify(metadata=None, **kwargs):
+        calls.append(metadata)
+        original_modify(metadata=metadata, **kwargs)
+
+    monkeypatch.setattr(collection, "modify", recording_modify)
+
+    deletes = []
+    original_delete = collection.delete
+
+    def recording_delete(ids):
+        deletes.append(list(ids))
+        original_delete(ids)
+
+    monkeypatch.setattr(collection, "delete", recording_delete)
+
+    upserts = []
+    original_upsert = collection.upsert
+
+    def recording_upsert(ids, embeddings, metadatas, documents):
+        upserts.append(list(ids))
+        original_upsert(ids, embeddings, metadatas, documents)
+
+    monkeypatch.setattr(collection, "upsert", recording_upsert)
+
+    # `refined.json` is byte-identical to what the build embedded, so neither
+    # the corpus fingerprint nor any record moved.
+    upsert.upsert_index(json_path=json_path, model=FakeModel(), client=client)
+
+    # The dtype already matches and the corpus fingerprint is the same, so
+    # there is nothing to rewrite and the run is a true no-op.
+    assert calls == []
+    assert deletes == []
+    assert upserts == []
+    assert collection.metadata["corpus_hash"] == corpus_hash_before

@@ -84,3 +84,173 @@ def test_corrupt_index_state_is_reported_and_ignored(tmp_path, caplog):
     with caplog.at_level("WARNING"):
         assert state._load_index_state(tmp_path / "absent.json") is None
     assert caplog.records == []
+
+
+def test_index_resume_refused_when_the_dtype_changed(tmp_path, ingest_settings):
+    # A half-built collection whose vectors came from another dtype is not a
+    # smaller version of this build: continuing would mix two precisions in one
+    # index, so the collection is deleted and rebuilt.
+    json_path = _write_json(tmp_path, n=4)
+    temp = tmp_path / "temp"
+
+    with pytest.raises(KeyboardInterrupt):
+        build.build_index(
+            json_path=json_path,
+            model=FakeModel(),
+            client=CountingClient(fail_after=2),
+            batch_size=2,
+            temp_dir=temp, backup=False
+        )
+
+    ingest_settings(embed_dtype="float16")
+    client = CountingClient()
+    build.build_index(
+        json_path=json_path,
+        model=FakeModel(),
+        client=client,
+        temp_dir=temp, backup=False
+    )
+
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
+
+
+def test_index_resume_refused_when_the_window_changed(tmp_path, ingest_settings):
+    # The same corpus embedded at another truncation is a different corpus, and
+    # `corpus_hash` does not move with the window.
+    json_path = _write_json(tmp_path, n=4)
+    temp = tmp_path / "temp"
+
+    with pytest.raises(KeyboardInterrupt):
+        build.build_index(
+            json_path=json_path,
+            model=FakeModel(),
+            client=CountingClient(fail_after=2),
+            batch_size=2,
+            temp_dir=temp, backup=False
+        )
+
+    ingest_settings(embed_max_seq_length=512)
+    client = CountingClient()
+    build.build_index(
+        json_path=json_path,
+        model=FakeModel(),
+        client=client,
+        temp_dir=temp, backup=False
+    )
+
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
+
+
+def test_resumable_stored_ids_records_window_but_never_a_dtype():
+    # The resume path has no model loaded, so it cannot know the concrete
+    # dtype; it writes the window and leaves `embed_dtype` absent rather than
+    # recording a guessed one.
+    client = CountingClient()
+    previous = {
+        "phase": "building",
+        "fingerprint": "fp",
+        "model": ingestion_settings.SETTINGS.model_name,
+        "embed_dtype": "auto",
+        "max_seq_length": 0,
+        "target": 2,
+    }
+
+    stored = state._resumable_stored_ids(
+        client,
+        fingerprint="fp",
+        state=previous,
+        fresh=False,
+        model_name=ingestion_settings.SETTINGS.model_name,
+        embed_dtype="auto",
+        embed_max_seq_length=0,
+    )
+
+    assert stored == set()
+    assert client.deleted is None
+    assert client.created_metadata["embed_max_seq_length"] == 0
+    assert "embed_dtype" not in client.created_metadata
+    assert "embed_dtype" not in client.collection.metadata
+
+
+def test_resumable_stored_ids_refuses_a_changed_dtype():
+    # The guard itself, without a build around it: same corpus and model, other
+    # dtype, so the stored rows may not be reused.
+    client = CountingClient()
+    previous = {
+        "phase": "building",
+        "fingerprint": "fp",
+        "model": ingestion_settings.SETTINGS.model_name,
+        "embed_dtype": "auto",
+        "max_seq_length": 0,
+        "target": 2,
+    }
+
+    stored = state._resumable_stored_ids(
+        client,
+        fingerprint="fp",
+        state=previous,
+        fresh=False,
+        model_name=ingestion_settings.SETTINGS.model_name,
+        embed_dtype="float16",
+        embed_max_seq_length=0,
+    )
+
+    assert stored == set()
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
+
+
+def test_resumable_stored_ids_refuses_a_changed_window():
+    client = CountingClient()
+    previous = {
+        "phase": "building",
+        "fingerprint": "fp",
+        "model": ingestion_settings.SETTINGS.model_name,
+        "embed_dtype": "auto",
+        "max_seq_length": 0,
+        "target": 2,
+    }
+
+    stored = state._resumable_stored_ids(
+        client,
+        fingerprint="fp",
+        state=previous,
+        fresh=False,
+        model_name=ingestion_settings.SETTINGS.model_name,
+        embed_dtype="auto",
+        embed_max_seq_length=512,
+    )
+
+    assert stored == set()
+    assert client.deleted == ingestion_settings.SETTINGS.collection_name
+
+
+def test_resumable_stored_ids_resumes_when_dtype_and_window_match():
+    # The other half of the guard: identical settings must still resume, or the
+    # refusal tests above would pass on a function that always refuses.
+    client = CountingClient()
+    client.collection.records["record_a"] = {
+        "embedding": [1.0, 0.0],
+        "metadata": {"record_hash": "h"},
+        "document": "d",
+    }
+    previous = {
+        "phase": "building",
+        "fingerprint": "fp",
+        "model": ingestion_settings.SETTINGS.model_name,
+        "embed_dtype": "auto",
+        "max_seq_length": 0,
+        "target": 2,
+    }
+
+    stored = state._resumable_stored_ids(
+        client,
+        fingerprint="fp",
+        state=previous,
+        fresh=False,
+        model_name=ingestion_settings.SETTINGS.model_name,
+        embed_dtype="auto",
+        embed_max_seq_length=0,
+    )
+
+    assert stored == {"record_a"}
+    assert client.deleted is None

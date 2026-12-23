@@ -60,6 +60,23 @@ def test_cors_list_is_comma_separated():
     ).cors_allow_origins == ("https://a.example", "https://b.example")
 
 
+def test_device_index_is_accepted_and_normalised():
+    # Compose and CUDA docs speak in `cuda:0`; the rest of the code speaks in
+    # `cuda`, and the recorded value has to be the one the metadata carries.
+    assert Settings.from_env({"EMBED_DEVICE": "cuda:0"}).embed_device == "cuda"
+    assert Settings.from_env({"EMBED_DEVICE": " CUDA:1 "}).embed_device == "cuda"
+
+
+def test_embed_dtype_and_window_defaults():
+    s = Settings.from_env({})
+    assert s.embed_dtype == "auto"
+    assert s.embed_max_seq_length == 0
+
+
+def test_embed_dtype_is_lowercased():
+    assert Settings.from_env({"EMBED_DTYPE": " Float16 "}).embed_dtype == "float16"
+
+
 def test_empty_values_are_ignored():
     # A `.env` file containing `SEARCH_N_RESULTS=` must not break startup.
     s = Settings.from_env({"SEARCH_N_RESULTS": "", "LOG_LEVEL": "  "})
@@ -109,6 +126,8 @@ def test_invalid_number_names_the_variable(env):
         {"PROGRESS_INTERVAL_SECONDS": "0"},
         {"OAI_REQUEST_TIMEOUT_SECONDS": "0"},
         {"EMBED_DEVICE": "gpu"},  # not auto/cpu/cuda
+        {"EMBED_DTYPE": "int8"},  # not auto/float32/float16/bfloat16
+        {"EMBED_MAX_SEQ_LENGTH": "-1"},  # a window cannot be negative
         {"TZ": "Asia/Jakrta"},  # typo: would silently log in the wrong zone
         {"TZ": "WIB"},  # an abbreviation is not an IANA zone
     ],

@@ -230,59 +230,115 @@ def test_startup_fails_clearly_when_collection_missing(tmp_path, monkeypatch):
         importlib.reload(settings)
         importlib.reload(app)
 
+def test_startup_warns_when_collection_embed_dtype_differs(monkeypatch, caplog):
+    from common.device import concrete_dtype_name
+
+    resolved = concrete_dtype_name(app.SETTINGS.embed_dtype, "cpu")
+    recorded = "float16" if resolved != "float16" else "float32"
+
+    class MismatchedDtype(FakeCollection):
+        metadata = {
+            "hnsw:space": "cosine",
+            "embedding_model": app.SETTINGS.model_name,
+            "embed_dtype": recorded,
+        }
+
+    class Client:
+        def __init__(self, path):
+            pass
+
+        def get_collection(self, name):
+            return MismatchedDtype([0.1])
+
+    monkeypatch.setattr(app.chromadb, "PersistentClient", Client)
+
+    with caplog.at_level("WARNING"):
+        app._open_collection(app.app)
+
+    warnings = [
+        record for record in caplog.records
+        if getattr(record, "event", None) == "service_collection_dtype_mismatch"
+    ]
+    assert len(warnings) == 1
+    assert warnings[0].extra_data["built_with"] == recorded
+    assert "weight dtype" in warnings[0].getMessage()
+
+
+def test_startup_warns_when_collection_window_differs(monkeypatch, caplog):
+    recorded = app.SETTINGS.embed_max_seq_length + 512
+
+    class MismatchedWindow(FakeCollection):
+        metadata = {
+            "hnsw:space": "cosine",
+            "embedding_model": app.SETTINGS.model_name,
+            "embed_max_seq_length": recorded,
+        }
+
+    class Client:
+        def __init__(self, path):
+            pass
+
+        def get_collection(self, name):
+            return MismatchedWindow([0.1])
+
+    monkeypatch.setattr(app.chromadb, "PersistentClient", Client)
+
+    with caplog.at_level("WARNING"):
+        app._open_collection(app.app)
+
+    warnings = [
+        record for record in caplog.records
+        if getattr(record, "event", None) == "service_collection_window_mismatch"
+    ]
+    assert len(warnings) == 1
+    assert warnings[0].extra_data["built_with"] == recorded
+    assert "token window" in warnings[0].getMessage()
+
+
 def test_load_model_passes_the_resolved_device(monkeypatch):
     # The API embeds queries with the same model, so it must honour the same
-    # setting. Loading it without `device=` would silently ignore EMBED_DEVICE.
-    import sys
+    # setting. Loading it without the resolved device would silently ignore
+    # EMBED_DEVICE, and the window/dtype would go unreported.
     from types import SimpleNamespace
 
+    from common.model_loader import LoadedModel
+
     recorded = {}
+    model = object()
 
-    class RecordingTransformer:
-        def __init__(self, name, device=None):
-            recorded["name"] = name
-            recorded["device"] = device
+    def fake_loader(model_name, **kwargs):
+        recorded["name"] = model_name
+        recorded.update(kwargs)
+        return LoadedModel(
+            model=model, device="cuda", dtype="float16", window=(128, 514)
+        )
 
-    monkeypatch.setitem(
-        sys.modules,
-        "sentence_transformers",
-        SimpleNamespace(SentenceTransformer=RecordingTransformer),
-    )
-    monkeypatch.setattr(app, "resolve_device", lambda requested: "cuda")
+    monkeypatch.setattr(app, "load_embedding_model", fake_loader)
 
     target = SimpleNamespace(state=SimpleNamespace())
     app._load_model(target)
 
-    assert recorded["device"] == "cuda"
-    assert isinstance(target.state.model, RecordingTransformer)
+    assert recorded["name"] == app.SETTINGS.model_name
+    assert recorded["requested_device"] == app.SETTINGS.embed_device
+    assert recorded["requested_dtype"] == app.SETTINGS.embed_dtype
+    assert recorded["max_seq_length"] == app.SETTINGS.embed_max_seq_length
+    assert target.state.model is model
+    assert target.state.model_window == (128, 514)
+    assert target.state.model_dtype == "float16"
 
 def test_load_model_logs_the_model_window(monkeypatch, caplog):
     # The operator needs both numbers where the model is loaded: the window
     # `encode()` truncates at, and the encoder's positional budget.
-    import sys
     from types import SimpleNamespace
 
-    class WindowTransformer:
-        def __init__(self, name, device=None):
-            self.max_seq_length = 128
+    from common.model_loader import LoadedModel
 
-        class _AutoModel:
-            class _Config:
-                max_position_embeddings = 514
+    def fake_loader(model_name, **kwargs):
+        return LoadedModel(
+            model=object(), device="cpu", dtype="float32", window=(128, 514)
+        )
 
-            config = _Config()
-
-        auto_model = _AutoModel()
-
-        def __getitem__(self, index):
-            return self
-
-    monkeypatch.setitem(
-        sys.modules,
-        "sentence_transformers",
-        SimpleNamespace(SentenceTransformer=WindowTransformer),
-    )
-    monkeypatch.setattr(app, "resolve_device", lambda requested: "cpu")
+    monkeypatch.setattr(app, "load_embedding_model", fake_loader)
 
     target = SimpleNamespace(state=SimpleNamespace())
     with caplog.at_level("INFO"):
@@ -291,6 +347,7 @@ def test_load_model_logs_the_model_window(monkeypatch, caplog):
     record = next(
         r for r in caplog.records if r.getMessage() == "model ready"
     )
+    assert record.extra_data["dtype"] == "float32"
     assert record.extra_data["max_seq_length"] == 128
     assert record.extra_data["max_position_embeddings"] == 514
 

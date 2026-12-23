@@ -5,9 +5,10 @@ an empty environment reproduces the previous behaviour exactly. The module is
 read once at import (`SETTINGS`), which is what keeps the API and `ingestion/cli/main.py`
 from disagreeing about the model, the database path, or the threshold.
 
-Run the service from `backend/` and pass the file with `uvicorn --env-file .env`
-(Docker Compose reads the same file via `env_file`). Every variable is listed in
-`.env.example`.
+Nothing here reads a file: the environment is `os.environ`. `backend/.env` is
+loaded by whoever starts the process -- `uvicorn ... --env-file .env`, Docker
+Compose's `env_file`, and `python -m ingestion` (whose entry point reads the
+file before importing the CLI). Every variable is listed in `.env.example`.
 
 `GEMINI_API_KEY` / `GEMINI_MODEL` are deliberately absent: they are optional and
 read per call, so tests can add and remove them.
@@ -22,6 +23,7 @@ from typing import Mapping
 
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 DEFAULT_EMBED_DEVICE = "auto"
+DEFAULT_EMBED_DTYPE = "auto"
 DEFAULT_DB_PATH = "./data/vector_db"
 DEFAULT_COLLECTION = "undip_eprints2"
 DEFAULT_N_RESULTS = 100
@@ -50,6 +52,9 @@ DEFAULT_INGEST_TARGET = 1000
 DEFAULT_INGEST_JSON_PATH = "data/documents.json"
 DEFAULT_INSERT_BATCH_SIZE = 1000
 DEFAULT_EMBED_BATCH_SIZE = 64
+# 0 keeps the model's own max_seq_length; a positive value overrides it for
+# both ingestion and the service, so corpus and queries share one window.
+DEFAULT_EMBED_MAX_SEQ_LENGTH = 0
 DEFAULT_MIN_DESCRIPTION_CHARS = 50
 
 # Everything a resumed run needs that is not the final output lives here:
@@ -68,6 +73,7 @@ LOG_FORMATS = ("text", "json")
 # promise: it fails at load time instead of quietly running on the CPU, because
 # a silent fallback turns a three-minute encode into a forty-minute one.
 EMBED_DEVICES = ("auto", "cpu", "cuda")
+EMBED_DTYPES = ("auto", "float32", "float16", "bfloat16")
 
 # ChromaDB rejects a single insert above roughly 5,461 records.
 CHROMA_MAX_BATCH = 5461
@@ -105,12 +111,27 @@ def _csv(env: Mapping[str, str], name: str, default: tuple[str, ...]) -> tuple[s
     return items
 
 
+def _normalise_device(value: str) -> str:
+    """`cuda:0` and `cuda:1` are the same setting as `cuda` to this code.
+
+    The device index is not used: one model is loaded, on whichever device the
+    caller resolved. Normalising here keeps the stored value identical to what
+    `compare` and the collection metadata carry.
+    """
+    lowered = value.strip().lower()
+    if lowered.split(":")[0] == "cuda":
+        return "cuda"
+    return lowered
+
+
 @dataclass(frozen=True)
 class Settings:
     """Runtime configuration. Build with `Settings.from_env()`, not directly."""
 
     model_name: str = DEFAULT_EMBEDDING_MODEL
     embed_device: str = DEFAULT_EMBED_DEVICE
+    embed_max_seq_length: int = DEFAULT_EMBED_MAX_SEQ_LENGTH
+    embed_dtype: str = DEFAULT_EMBED_DTYPE
     db_path: str = DEFAULT_DB_PATH
     collection_name: str = DEFAULT_COLLECTION
     n_results: int = DEFAULT_N_RESULTS
@@ -176,6 +197,16 @@ class Settings:
             problems.append(
                 f"LOG_FORMAT must be one of {', '.join(LOG_FORMATS)}."
             )
+        if self.embed_max_seq_length < 0:
+            problems.append(
+                "EMBED_MAX_SEQ_LENGTH must be >= 0 "
+                f"(got {self.embed_max_seq_length})."
+            )
+        if self.embed_dtype not in EMBED_DTYPES:
+            problems.append(
+                f"EMBED_DTYPE must be one of {', '.join(EMBED_DTYPES)} "
+                f"(got {self.embed_dtype!r})."
+            )
         if self.embed_device not in EMBED_DEVICES:
             problems.append(
                 f"EMBED_DEVICE must be one of {', '.join(EMBED_DEVICES)} "
@@ -220,7 +251,13 @@ class Settings:
         source = os.environ if env is None else env
         return cls(
             model_name=_text(source, "EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
-            embed_device=_text(source, "EMBED_DEVICE", DEFAULT_EMBED_DEVICE).lower(),
+            embed_device=_normalise_device(
+                _text(source, "EMBED_DEVICE", DEFAULT_EMBED_DEVICE)
+            ),
+            embed_max_seq_length=_number(
+                source, "EMBED_MAX_SEQ_LENGTH", DEFAULT_EMBED_MAX_SEQ_LENGTH, int
+            ),
+            embed_dtype=_text(source, "EMBED_DTYPE", DEFAULT_EMBED_DTYPE).lower(),
             db_path=_text(source, "CHROMA_DB_PATH", DEFAULT_DB_PATH),
             collection_name=_text(source, "CHROMA_COLLECTION", DEFAULT_COLLECTION),
             n_results=_number(source, "SEARCH_N_RESULTS", DEFAULT_N_RESULTS, int),

@@ -285,7 +285,9 @@ need. `.env.example` is the full inventory with the reasoning for each value.
 | `GEMINI_API_KEY` | — | Google Gemini API key. Without it summaries are disabled |
 | `GEMINI_MODEL` | — | Model name, e.g. `gemini-2.5-flash`. A wrong name does not break startup — `GET /api/v1/journals` returns `list_only` pointing at this variable |
 | `EMBEDDING_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | Must match the model the collection was built with. A mismatch is logged at startup |
-| `EMBED_DEVICE` | `auto` | `auto`, `cpu` or `cuda`. `auto` uses CUDA when torch can see a GPU; `cuda` fails at load time on a CPU-only build instead of falling back. Host runs only — the Compose files pin it for Docker |
+| `EMBED_DEVICE` | `auto` | `auto`, `cpu` or `cuda`. `auto` uses CUDA when torch can see a GPU; `cuda` fails at load time on a CPU-only build instead of falling back. `cuda:<n>` is accepted and means `cuda`. Host runs only — the Compose files pin it for Docker |
+| `EMBED_MAX_SEQ_LENGTH` | `0` | Token window for the embedding model. `0` keeps the model's own window; a value above the encoder's positional ceiling is clamped, not rejected; the requested value is recorded as `embed_max_seq_length`, while the effective window and ceiling are stored as `model_max_seq_length` / `model_max_position_embeddings`. Changing it rewrites every vector — rebuild with `--index --fresh` |
+| `EMBED_DTYPE` | `auto` | `auto`, `float32`, `float16` or `bfloat16`. `auto` is float16 on CUDA and float32 on CPU; the resolved name is recorded in the collection. Must match between ingestion and the API |
 | `CUDA_TAG` | `cpu` | Torch wheel for the `tools` image: `cpu` or `cu126` for GPU ingestion. Read by Docker Compose, ignored by host runs. Changing it needs `build tools` |
 | `CHROMA_DB_PATH` | `./data/vector_db` | ChromaDB directory, relative to `backend/` |
 | `CHROMA_COLLECTION` | `undip_eprints2` | Collection name. An index built under the old default is not found under the new name: set `CHROMA_COLLECTION=undip_research_search` to keep using it, or rebuild with `python -m ingestion --all` |
@@ -330,18 +332,24 @@ offending variable — for example `THRESHOLD_DEFAULT` outside `MIN..MAX`,
 `SUMMARY_TOP_K > SEARCH_N_RESULTS`, or an unknown `LOG_LEVEL`. Nothing starts
 half-configured.
 
-Variables are read once at import. Locally `.env` is loaded by
-`uvicorn --env-file .env`; Docker Compose loads it via `env_file:`. Editing the
-file requires a restart either way. `.env` is git-ignored; never commit it.
+Variables are read once at import. `backend/.env` is loaded by whoever starts
+the process: `uvicorn --env-file .env`, Docker Compose's `env_file:`, and
+`python -m ingestion` (whose entry point, `ingestion/__main__.py`, calls
+`load_dotenv` before importing the CLI). `common/config.py` itself reads no
+files — it reads `os.environ` only. Editing the file requires a restart.
+`.env` is git-ignored; never commit it.
 
 ### GPU
 
 `EMBED_DEVICE` decides where the model runs. `auto` (the default) uses CUDA when
 the installed torch can see a GPU and the CPU otherwise; `cpu` forces the CPU;
 `cuda` is a promise — it fails at load time rather than falling back, so a slow
-run is never silently a CPU run. The resolved device is logged
-(`model ready | device=cuda`) and recorded in `history.json`, which is what
-answers "was that build CPU or GPU" once the logs are gone.
+run is never silently a CPU run. `EMBED_DTYPE` decides the weight dtype:
+`auto` (the default) is float16 on CUDA and float32 on CPU. The resolved device
+and dtype are logged (`model ready | device=cuda dtype=float16`), recorded in
+`history.json`, and the dtype name is written into the collection metadata — so
+"was that build CPU or GPU, and at what precision" is answerable once the logs
+are gone.
 
 The Docker image installs CPU-only torch by default, and the `api` service is
 pinned to `EMBED_DEVICE=cpu` because a query embeds one short string. GPU
@@ -642,7 +650,9 @@ HEALTH_START_PERIOD=120s
 - `LLM_TIMEOUT_SECONDS > 0`
 - `LOG_LEVEL` is one of `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`
 - `LOG_FORMAT` is `text` or `json`
-- `EMBED_DEVICE` is one of `auto`, `cpu`, `cuda`
+- `EMBED_DEVICE` is one of `auto`, `cpu`, `cuda` (`cuda:<n>` is accepted and means `cuda`)
+- `EMBED_DTYPE` is one of `auto`, `float32`, `float16`, `bfloat16`
+- `EMBED_MAX_SEQ_LENGTH >= 0` (`0` keeps the model's own window)
 - `PROGRESS_INTERVAL_SECONDS >= 1`
 - `EMBED_CHUNK_SIZE >= 1`
 - `1 <= INSERT_BATCH_SIZE <= 5461` (ChromaDB's batch cap)

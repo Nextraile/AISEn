@@ -23,3 +23,5 @@ services:
       # This image has CUDA torch, so demand the card: a wheel that cannot see
       # it fails at load time instead of encoding for an hour on the CPU.
       EMBED_DEVICE: cuda
+      # EMBED_DTYPE and EMBED_MAX_SEQ_LENGTH come from .env as-is and are
+      # recorded in the collection, so a GPU build cannot drift from the API.
