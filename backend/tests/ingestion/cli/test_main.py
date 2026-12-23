@@ -141,6 +141,67 @@ def test_index_run_records_how_many_rows_it_added(tmp_path, monkeypatch, ingest_
     assert entry["documents_added"] == 3
 
 
+def test_index_run_records_the_embed_dtype_and_model_window(
+    tmp_path, monkeypatch, ingest_settings
+):
+    from common.model_loader import LoadedModel
+
+    _, data_dir = _index_settings(tmp_path, monkeypatch, FakeClient(), ingest_settings)
+    monkeypatch.setattr(
+        chroma,
+        "load_embedding_model",
+        lambda *args, **kwargs: LoadedModel(
+            model=FakeModel(), device="cpu", dtype="float32", window=(128, 514)
+        ),
+    )
+
+    assert ingest.main(["--index"]) == 0
+
+    entry = json.loads(
+        (data_dir / "temp" / "history.json").read_text(encoding="utf-8")
+    )
+    assert entry["embed_dtype"] == "float32"
+    assert entry["model_window"] == [128, 514]
+
+
+def test_upsert_run_records_the_embed_dtype_and_model_window(
+    tmp_path, monkeypatch, ingest_settings
+):
+    from common.model_loader import LoadedModel
+
+    client = FakeClient()
+    json_path, data_dir = _index_settings(
+        tmp_path, monkeypatch, client, ingest_settings, n=1
+    )
+    build.build_index(
+        json_path=json_path,
+        model=FakeModel(),
+        client=client,
+        temp_dir=str(data_dir / "temp"),
+        backup=False,
+    )
+    items = json.loads(json_path.read_text(encoding="utf-8"))
+    items[0]["description_normalized"] = "abstrak yang telah diperbarui"
+    json_path.write_text(json.dumps(items), encoding="utf-8")
+
+    monkeypatch.setattr(
+        chroma,
+        "load_embedding_model",
+        lambda *args, **kwargs: LoadedModel(
+            model=FakeModel(), device="cpu", dtype="float32", window=(128, 514)
+        ),
+    )
+    monkeypatch.setattr(ingest, "ingest_lock", lambda: nullcontext())
+
+    assert ingest.main(["--upsert"]) == 0
+
+    entry = json.loads(
+        (data_dir / "temp" / "history.json").read_text(encoding="utf-8")
+    )
+    assert entry["embed_dtype"] == "float32"
+    assert entry["model_window"] == [128, 514]
+
+
 def test_up_to_date_index_run_records_zero_added(tmp_path, monkeypatch, ingest_settings):
     _, data_dir = _index_settings(tmp_path, monkeypatch, FakeClient(), ingest_settings)
 

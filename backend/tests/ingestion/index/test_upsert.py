@@ -352,6 +352,52 @@ def test_upsert_refuses_a_filter_version_mismatch(tmp_path):
     assert client.collection.records == {}
 
 
+def test_upsert_refuses_a_window_mismatch(tmp_path):
+    json_path = _write_json(tmp_path)
+    client = FakeClient()
+    _filtered_collection(client, filter_version())
+    client.collection.metadata["embed_max_seq_length"] = (
+        ingestion_settings.SETTINGS.embed_max_seq_length + 512
+    )
+
+    with pytest.raises(ValueError, match="embed_max_seq_length.*--index"):
+        upsert.upsert_index(
+            json_path=json_path, model=FakeModel(), client=client
+        )
+    # Refused before anything was written.
+    assert client.collection.records == {}
+
+
+def test_upsert_refuses_a_collection_without_embed_max_seq_length(tmp_path):
+    json_path = _write_json(tmp_path)
+    client = FakeClient()
+    _filtered_collection(client, filter_version())
+    client.collection.metadata.pop("embed_max_seq_length")
+
+    with pytest.raises(
+        ValueError, match="does not record embed_max_seq_length.*--index"
+    ):
+        upsert.upsert_index(
+            json_path=json_path, model=FakeModel(), client=client
+        )
+    assert client.collection.records == {}
+
+
+def test_upsert_refuses_a_recorded_embed_dtype_mismatch(tmp_path):
+    json_path = _write_json(tmp_path)
+    client = FakeClient()
+    _filtered_collection(client, filter_version())
+    resolved = concrete_dtype_name(ingestion_settings.SETTINGS.embed_dtype, "cpu")
+    other = "float16" if resolved != "float16" else "float32"
+    client.collection.metadata["embed_dtype"] = other
+
+    with pytest.raises(ValueError, match="embed_dtype.*--index"):
+        upsert.upsert_index(
+            json_path=json_path, model=FakeModel(), client=client
+        )
+    assert client.collection.records == {}
+
+
 def test_upsert_refuses_a_collection_without_filter_version(tmp_path):
     json_path = _write_json(tmp_path)
     client = FakeClient()

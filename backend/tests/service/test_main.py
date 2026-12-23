@@ -230,6 +230,71 @@ def test_startup_fails_clearly_when_collection_missing(tmp_path, monkeypatch):
         importlib.reload(settings)
         importlib.reload(app)
 
+def test_startup_warns_when_collection_embed_dtype_differs(monkeypatch, caplog):
+    from common.device import concrete_dtype_name
+
+    resolved = concrete_dtype_name(app.SETTINGS.embed_dtype, "cpu")
+    recorded = "float16" if resolved != "float16" else "float32"
+
+    class MismatchedDtype(FakeCollection):
+        metadata = {
+            "hnsw:space": "cosine",
+            "embedding_model": app.SETTINGS.model_name,
+            "embed_dtype": recorded,
+        }
+
+    class Client:
+        def __init__(self, path):
+            pass
+
+        def get_collection(self, name):
+            return MismatchedDtype([0.1])
+
+    monkeypatch.setattr(app.chromadb, "PersistentClient", Client)
+
+    with caplog.at_level("WARNING"):
+        app._open_collection(app.app)
+
+    warnings = [
+        record for record in caplog.records
+        if getattr(record, "event", None) == "service_collection_dtype_mismatch"
+    ]
+    assert len(warnings) == 1
+    assert warnings[0].extra_data["built_with"] == recorded
+    assert "weight dtype" in warnings[0].getMessage()
+
+
+def test_startup_warns_when_collection_window_differs(monkeypatch, caplog):
+    recorded = app.SETTINGS.embed_max_seq_length + 512
+
+    class MismatchedWindow(FakeCollection):
+        metadata = {
+            "hnsw:space": "cosine",
+            "embedding_model": app.SETTINGS.model_name,
+            "embed_max_seq_length": recorded,
+        }
+
+    class Client:
+        def __init__(self, path):
+            pass
+
+        def get_collection(self, name):
+            return MismatchedWindow([0.1])
+
+    monkeypatch.setattr(app.chromadb, "PersistentClient", Client)
+
+    with caplog.at_level("WARNING"):
+        app._open_collection(app.app)
+
+    warnings = [
+        record for record in caplog.records
+        if getattr(record, "event", None) == "service_collection_window_mismatch"
+    ]
+    assert len(warnings) == 1
+    assert warnings[0].extra_data["built_with"] == recorded
+    assert "token window" in warnings[0].getMessage()
+
+
 def test_load_model_passes_the_resolved_device(monkeypatch):
     # The API embeds queries with the same model, so it must honour the same
     # setting. Loading it without the resolved device would silently ignore

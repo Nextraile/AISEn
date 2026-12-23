@@ -141,6 +141,37 @@ def test_index_resume_refused_when_the_window_changed(tmp_path, ingest_settings)
     assert client.deleted == ingestion_settings.SETTINGS.collection_name
 
 
+def test_resumable_stored_ids_records_window_but_never_a_dtype():
+    # The resume path has no model loaded, so it cannot know the concrete
+    # dtype; it writes the window and leaves `embed_dtype` absent rather than
+    # recording a guessed one.
+    client = CountingClient()
+    previous = {
+        "phase": "building",
+        "fingerprint": "fp",
+        "model": ingestion_settings.SETTINGS.model_name,
+        "embed_dtype": "auto",
+        "max_seq_length": 0,
+        "target": 2,
+    }
+
+    stored = state._resumable_stored_ids(
+        client,
+        fingerprint="fp",
+        state=previous,
+        fresh=False,
+        model_name=ingestion_settings.SETTINGS.model_name,
+        embed_dtype="auto",
+        embed_max_seq_length=0,
+    )
+
+    assert stored == set()
+    assert client.deleted is None
+    assert client.created_metadata["embed_max_seq_length"] == 0
+    assert "embed_dtype" not in client.created_metadata
+    assert "embed_dtype" not in client.collection.metadata
+
+
 def test_resumable_stored_ids_refuses_a_changed_dtype():
     # The guard itself, without a build around it: same corpus and model, other
     # dtype, so the stored rows may not be reused.
