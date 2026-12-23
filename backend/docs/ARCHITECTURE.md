@@ -27,7 +27,7 @@ Three shapes are written on one side and read on another. Neither side is comple
 
 ### Settings
 
-`common/config.py::SETTINGS` (line 278, `Settings.from_env()`) is the single configuration object: a frozen `Settings` dataclass built by `from_env()`, with `validate()` rejecting impossible combinations at import time and its defaults equal to the previously hardcoded constants. `ingestion/support/settings.py::get` reads it through `_current = SETTINGS` (line 7). `GEMINI_API_KEY` and `GEMINI_MODEL` are deliberately not part of it: they are optional, read per call so tests can set and clear them, with `os.getenv` at `service/search/gemini.py:19-20` and `service/main.py:181-182,296`. `common/device.py::resolve_device` (line 30) is the one device resolver; `service/main.py:167` (`_load_model`) calls it directly and `ingestion/index/chroma.py:12` re-exports it for the ingestion paths (`build.py:235`, `upsert.py:260`, `query.py:31`). What must change together: a new setting is added to `Settings` in `common/config.py` and nowhere else; a change to device resolution is made in `common/device.py`, which both callers read.
+`common/config.py::SETTINGS` (line 278, `Settings.from_env()`) is the single configuration object: a frozen `Settings` dataclass built by `from_env()`, with `validate()` rejecting impossible combinations at import time and its defaults equal to the previously hardcoded constants. `ingestion/support/settings.py::get` reads it through `_current = SETTINGS` (line 7). `GEMINI_API_KEY` and `GEMINI_MODEL` are deliberately not part of it: they are optional, read per call so tests can set and clear them, with `os.getenv` at `service/search/gemini.py:19-20` and `service/main.py:181-182,296`. `common/model_loader.py::load_embedding_model` is the one place a model is constructed: it resolves the device (`common/device.py::resolve_device`), the dtype (`resolve_dtype`) and the window (clamped to `common/model_window.py::model_windows`), and returns a `LoadedModel(model, device, dtype, window)`. `probe_window` is its torch-adjacent companion for the normalize stage, which needs the window and never a torch dtype. `service/main.py::_load_model`, `ingestion/index/build.py`, `upsert.py` and `query.py` all load through it; `common/device.py::DTYPES` aliases `common.config.EMBED_DTYPES`, so the dtype table is stated once. What must change together: a new setting is added to `Settings` in `common/config.py` and nowhere else; a change to device or dtype resolution is made in `common/device.py`, and a change to model construction in `common/model_loader.py`, which every loader reads.
 
 ## Package map
 
@@ -83,7 +83,7 @@ Three shapes are written on one side and read on another. Neither side is comple
 | `ingestion/index/upsert.py` | incremental upsert | `upsert_index` |
 | `ingestion/index/delete.py` | record deletion | `delete_index_records` |
 | `ingestion/index/query.py` | query demo (only caller of the service ranking) | `query_demo` |
-| `ingestion/index/chroma.py` | chroma and device re-exports | `chromadb`, `resolve_device` |
+| `ingestion/index/chroma.py` | chroma and model-loader re-exports | `chromadb`, `load_embedding_model`, `resolve_device` |
 | `ingestion/sync/datestamps.py` | OAI datestamp parsing | `_parse_oai_datestamp`, `_format_oai_datestamp`, `_granularity_unit`, `_latest_datestamp` |
 | `ingestion/sync/state.py` | sync checkpoint and failure marker | `_validate_sync_paths`, `_write_sync_failure`, `_clear_sync_failure`, `reset_incremental_sync_state`, `_resolve_from` |
 | `ingestion/sync/stage.py` | incremental harvest | `incremental_harvest` |
@@ -101,7 +101,8 @@ Three shapes are written on one side and read on another. Neither side is comple
 |---|---|---|
 | `common/config.py` | settings dataclass and the one `SETTINGS` instance | `Settings`, `SETTINGS` |
 | `common/log.py` | structured text/JSON logging and run-id context | `EVENT_NAMES`, `new_run_id`, `set_run_id`, `reset_run_id`, `RunIdFilter`, `configure_logging`, `TextFormatter`, `JsonFormatter` |
-| `common/device.py` | device resolution | `resolve_device` |
+| `common/device.py` | device and dtype resolution | `resolve_device`, `resolve_dtype`, `concrete_dtype_name`, `DTYPES` |
+| `common/model_loader.py` | the one embedding-model constructor | `LoadedModel`, `load_embedding_model`, `probe_window` |
 | `common/model_window.py` | effective-window/ceiling pair | `model_windows` |
 | `common/bookkeeping.py` | bookkeeping filenames | `history_path`, `run_marker_path`, `sync_failure_path` |
 

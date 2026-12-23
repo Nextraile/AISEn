@@ -401,6 +401,10 @@ the live collection, so this is the endpoint to load before a demo.
 | `model` | string | Current `EMBEDDING_MODEL` |
 | `max_seq_length` | integer \| null | The window `encode()` truncates at |
 | `max_position_embeddings` | integer \| null | The encoder's positional budget, from the model config |
+| `embed_dtype` | string \| null | Configured `EMBED_DTYPE`, as written — may be `auto`, not a resolved name |
+| `embed_max_seq_length` | integer \| null | Configured `EMBED_MAX_SEQ_LENGTH`; `0` keeps the model's own window |
+| `collection_embed_dtype` | string \| null | Resolved weight dtype recorded when the collection was built, or `null` |
+| `collection_embed_max_seq_length` | integer \| null | Token window recorded when the collection was built, or `null` |
 | `version` | string | Application version |
 | `uptime_s` | number \| null | Seconds since startup |
 | `llm_configured` | boolean | Whether both Gemini env vars are set (does **not** validate the key or model name) |
@@ -416,6 +420,10 @@ the live collection, so this is the endpoint to load before a demo.
   "model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
   "max_seq_length": 128,
   "max_position_embeddings": 512,
+  "embed_dtype": "float16",
+  "embed_max_seq_length": 128,
+  "collection_embed_dtype": "float16",
+  "collection_embed_max_seq_length": 128,
   "version": "0.3.0",
   "uptime_s": 142.7,
   "llm_configured": true,
@@ -448,6 +456,17 @@ The `503` cases, all reported in `problems`:
 - `metric` not `"cosine"` → stored vectors were built with a different distance
   function; `score` is not a similarity and the 0.1–0.9 threshold is meaningless.
 - collection model differs from `EMBEDDING_MODEL` → re-run `python -m ingestion --index`.
+- collection was built with another weight dtype →
+  `collection built embed_dtype '<recorded>' but EMBED_DTYPE resolves '<resolved>': re-run 'python -m ingestion --index'`
+- collection was built with another token window →
+  `collection built window <recorded> but EMBED_MAX_SEQ_LENGTH <configured>: re-run 'python -m ingestion --index'`
+
+`embed_dtype`, `embed_max_seq_length`, `collection_embed_dtype` and
+`collection_embed_max_seq_length` are informational. A collection built before
+those keys existed reports `null` for the `collection_*` pair: unknown, not
+wrong, so it is not a `503` reason on its own. The dtype check compares the
+recorded resolved name against the configured value resolved the same way, so
+`EMBED_DTYPE=auto` does not mismatch a collection it built.
 
 A failed ingest does **not** by itself fail search readiness: `data/temp/history.json`
 only ever gains an entry for a successful run, so `last_ingest` always describes

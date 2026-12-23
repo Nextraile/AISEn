@@ -303,14 +303,17 @@ renamed back.
 | Harvest | `data/temp/harvested.jsonl` (stage-1 artifact), `data/temp/harvest_state.json` (page cursor, scan counter, target) | Continues from the stored cursor and tops up to `--target` |
 | Index | `data/temp/index_state.json` (phase, corpus fingerprint, model), `data/temp/index_vectors.npy` (finished embedding chunks) | Skips rows already in the collection and vectors already on disk; a finished collection records `corpus_hash` alongside `embedding_model` |
 
-A finished collection records the `corpus_hash` and `embedding_model` it was
-built from in its own metadata. When a rerun's corpus hash, row count and
-model all match, it logs `index up to date` and returns without loading the
-model or touching the collection, so a completed build is not rebuilt on the
-next `--all` when nothing changed. After a successful `--upsert`, ingestion
-refreshes the collection's full-corpus hash; a following `--index` over that
-same corpus can therefore use this fast path instead of re-embedding every
-record.
+A finished collection records the `corpus_hash`, `embedding_model`, weight
+`embed_dtype` and requested `embed_max_seq_length` it was built from in its own
+metadata. When a rerun's corpus hash, row count, model, dtype and window all
+match, it logs `index up to date` and returns without loading the model or
+touching the collection, so a completed build is not rebuilt on the next `--all`
+when nothing changed. The dtype is compared as the resolved name: the configured
+`EMBED_DTYPE` is resolved through `common.device.concrete_dtype_name` against the
+recorded `build_device`, so `auto` matches the `float16` collection it built.
+After a successful `--upsert`, ingestion refreshes the collection's full-corpus
+hash; a following `--index` over that same corpus can therefore use this fast
+path instead of re-embedding every record.
 
 `--fresh` is the only flag that deliberately clears this state; without it a
 rerun resumes. A harvest also refuses to resume when `data/temp/harvest_state.json`
@@ -371,6 +374,13 @@ versus 3.271), so changing the window would change every stored vector and
 require re-embedding the whole corpus. That is recorded here as information, not
 as a recommendation.
 
+`EMBED_MAX_SEQ_LENGTH` overrides that window. `0` (the default) keeps the
+model's own value. A value above the encoder's positional ceiling is clamped to
+the ceiling and the clamped value is what the model runs with and what the
+collection records, because the setter itself clamps nothing — it would accept
+4096. The requested value is recorded as `embed_max_seq_length` and the clamped
+effective one as `model_max_seq_length`.
+
 ## Metadata contract
 
 Metadata ownership and the change-together rule: [ARCHITECTURE.md](ARCHITECTURE.md#metadata-shape).
@@ -393,11 +403,19 @@ Metadata ownership and the change-together rule: [ARCHITECTURE.md](ARCHITECTURE.
 | `record_hash` | SHA-256 of embedded text and metadata | — | Detects content and metadata changes |
 
 The collection also carries collection-level metadata: `hnsw:space=cosine`,
-`embedding_model`, `id_scheme` (currently `oai-sha256-v1`), `corpus_hash` and
-`build_device` (the device that created the collection; absent when the build
-reused a passed-in model). These values let ingestion reject an incompatible
-collection and let the API verify that stored vectors match the configured model
-and metric.
+`embedding_model`, `id_scheme` (currently `oai-sha256-v1`), `corpus_hash`,
+`build_device` (the device that created the collection), `embed_dtype` (the
+resolved weight dtype, e.g. `float16`), `embed_max_seq_length` (the requested
+window; `0` means the model's own) and the measured pair `model_max_seq_length` /
+`model_max_position_embeddings`. `build_device`, `embed_dtype` and the measured
+pair are written only by a build that loaded the model; a key whose value is
+unknown is omitted rather than stored as null. `--upsert` records `embed_dtype`
+but leaves the measured window keys absent. A collection missing these keys
+predates them: the fast path and the resume guard treat an absent key as unknown
+and rebuild, rather than serving vectors truncated at a window or precision the
+run no longer uses. These values let ingestion reject an incompatible
+collection and let the API verify that stored vectors match the configured model,
+dtype, window and metric.
 
 The service tolerates missing display keys (they become `""`) but not a changed
 distance metric: if the collection was not created with `hnsw:space=cosine`,
