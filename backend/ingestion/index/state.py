@@ -94,12 +94,11 @@ def _resumable_stored_ids(
         "embedding_model": s.model_name,
         "id_scheme": INDEX_ID_SCHEME,
         "corpus_hash": fingerprint,
-        # Only a build that loaded a model knows these, and only the values it
-        # actually used. Chroma rejects None, so an unknown one is omitted.
+        # The resume path cannot know the concrete dtype (no model is loaded
+        # yet), so it records only the requested window and never a guessed
+        # dtype.
         "embed_max_seq_length": s.embed_max_seq_length,
     }
-    if embed_dtype:
-        collection_metadata["embed_dtype"] = embed_dtype
     collection = client.get_or_create_collection(
         name=s.collection_name,
         metadata=collection_metadata,
