@@ -297,6 +297,10 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                 )
                 if "device" in index_stats:
                     counts["device"] = index_stats["device"]
+                if "embed_dtype" in index_stats:
+                    counts["embed_dtype"] = index_stats["embed_dtype"]
+                if "model_window" in index_stats:
+                    counts["model_window"] = index_stats["model_window"]
                 counts["corpus_hash"] = index_stats.get("corpus_hash")
                 counts["added"] = int(index_stats.get("added") or 0)
                 duration = finish_stage("index")
@@ -334,6 +338,10 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                 counts["added"] = int(upsert_stats.get("added") or 0)
                 if "device" in upsert_stats:
                     counts["device"] = upsert_stats["device"]
+                if "embed_dtype" in upsert_stats:
+                    counts["embed_dtype"] = upsert_stats["embed_dtype"]
+                if "model_window" in upsert_stats:
+                    counts["model_window"] = upsert_stats["model_window"]
                 counts["corpus_hash"] = upsert_stats.get("corpus_hash")
                 log.info(
                     "stage complete",
@@ -427,6 +435,10 @@ def main(argv: Sequence[str] | None = None, *, _run_id: str) -> int:
                 )
                 if "device" in upsert_stats:
                     counts["device"] = upsert_stats["device"]
+                if "embed_dtype" in upsert_stats:
+                    counts["embed_dtype"] = upsert_stats["embed_dtype"]
+                if "model_window" in upsert_stats:
+                    counts["model_window"] = upsert_stats["model_window"]
                 counts["corpus_hash"] = upsert_stats.get("corpus_hash")
                 log.info(
                     "stage complete",

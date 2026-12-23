@@ -318,7 +318,7 @@ def _write_run_summary(
         "device": counts.get("device"),
         # The dtype and window the run actually embedded with. `None` for the
         # same reason `device` is: a no-op build loads no model.
-        "embed_dtype": counts.get("dtype"),
+        "embed_dtype": counts.get("embed_dtype"),
         "embed_max_seq_length": s.embed_max_seq_length,
         "model_window": counts.get("model_window"),
         "collection": s.collection_name,
