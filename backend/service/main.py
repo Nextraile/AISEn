@@ -114,7 +114,7 @@ def _log_collection_health(collection, health) -> None:
                     "embedding_model": SETTINGS.model_name,
                 }},
             )
-        elif problem.startswith("collection was built with embed_dtype"):
+        elif problem.startswith("collection built embed_dtype"):
             log.warning(
                 "collection was built with a different weight dtype, re-run "
                 "`python -m ingestion --index`",
@@ -124,7 +124,7 @@ def _log_collection_health(collection, health) -> None:
                     "embed_dtype": SETTINGS.embed_dtype,
                 }},
             )
-        elif problem.startswith("collection was built with window"):
+        elif problem.startswith("collection built window"):
             log.warning(
                 "collection was built with a different token window, re-run "
                 "`python -m ingestion --index`",
