@@ -10,6 +10,11 @@ from __future__ import annotations
 
 from typing import Any
 
+# The dtype table lives in `common.config`, which already validates the raw value
+# at import time; importing it keeps one table instead of two that can drift.
+# `common.config` imports nothing from here, so this is not a cycle.
+from common.config import EMBED_DTYPES as DTYPES
+
 # Kept in step with `common.config.EMBED_DEVICES`; the settings class validates
 # the raw value at import time, this function validates it again because it is
 # also callable on its own.
@@ -41,6 +46,8 @@ def resolve_device(requested: str = "auto", torch_module: Any | None = None) -> 
     GPU to cover the CUDA branches.
     """
     choice = (requested or "auto").strip().lower()
+    if choice.split(":")[0] == "cuda":      # "cuda", "cuda:0", "cuda:1"
+        choice = "cuda"
     if choice not in DEVICES:
         raise ValueError(
             f"EMBED_DEVICE must be one of {', '.join(DEVICES)} (got {requested!r})."
@@ -71,3 +78,33 @@ def resolve_device(requested: str = "auto", torch_module: Any | None = None) -> 
         "`run` alone reuses the CPU image already built. On the host: install a "
         "CUDA wheel. `EMBED_DEVICE=cpu` runs on the CPU on purpose."
     )
+
+
+def concrete_dtype_name(
+    requested: str = "auto", device: str = "cpu", torch_module: Any | None = None
+) -> str:
+    """The dtype name that will be stored, resolved without a model."""
+    choice = (requested or "auto").strip().lower()
+    if choice not in DTYPES:
+        raise ValueError(
+            f"EMBED_DTYPE must be one of {', '.join(DTYPES)} (got {requested!r})."
+        )
+    if choice == "auto":
+        return "float16" if device == "cuda" else "float32"
+    return choice
+
+
+def resolve_dtype(
+    requested: str = "auto",
+    device: str = "cpu",
+    torch_module: Any | None = None,
+) -> Any:
+    """Return the torch dtype to load the embedding model with.
+
+    `auto` picks float16 on CUDA (half the VRAM, tensor cores) and float32 on
+    CPU, where half precision is slower. The API and ingestion resolve it the
+    same way, so corpus and queries are embedded in one dtype.
+    """
+    choice = concrete_dtype_name(requested, device)
+    torch = torch_module or _import_torch()
+    return getattr(torch, choice)

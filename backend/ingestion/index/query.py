@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 
-from common.model_window import model_windows
 from service.search.ranking import rank_results
 from ..support import settings
 from . import chroma
@@ -26,18 +25,21 @@ def query_demo(
     min_similarity = min_similarity if min_similarity is not None else s.threshold_default
     n_results = n_results if n_results is not None else s.n_results
     if model is None:
-        from sentence_transformers import SentenceTransformer
-
-        device = chroma.resolve_device(s.embed_device)
-        model = SentenceTransformer(s.model_name, device=device)
-        effective, ceiling = model_windows(model)
+        loaded = chroma.load_embedding_model(
+            s.model_name,
+            requested_device=s.embed_device,
+            requested_dtype=s.embed_dtype,
+            max_seq_length=s.embed_max_seq_length,
+        )
+        model = loaded.model
         log.info(
             "embedding device",
             extra={"event": "embedding_device_resolved", "extra_data": {
                 "requested": s.embed_device,
-                "device": device,
-                "max_seq_length": effective,
-                "max_position_embeddings": ceiling,
+                "device": loaded.device,
+                "dtype": loaded.dtype,
+                "max_seq_length": loaded.window[0],
+                "max_position_embeddings": loaded.window[1],
             }},
         )
 

@@ -8,8 +8,6 @@ import logging
 import os
 from pathlib import Path
 
-from common.model_window import model_windows
-
 from ..filter.version import filter_version
 from ..reporting import ProgressReporter
 from ..support import durable
@@ -61,15 +59,12 @@ def _load_window_tokens() -> int | None:
     part of it -- `keyword_strip_in_window` places a span against the effective
     window alone.
     """
-    from sentence_transformers import SentenceTransformer  # lazy: only on a strip
-
     from common.config import SETTINGS
+    from common.model_loader import probe_window
 
     # The window is device-independent, so read it on the CPU rather than
     # allocating VRAM briefly just to learn an integer.
-    model = SentenceTransformer(SETTINGS.model_name, device="cpu")
-    effective, _ceiling = model_windows(model)
-    return effective
+    return probe_window(SETTINGS.model_name, device="cpu")
 
 
 def _embedding_window_tokens() -> int:
