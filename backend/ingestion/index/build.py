@@ -6,7 +6,7 @@ import json
 import logging
 from pathlib import Path
 
-from common.model_window import model_windows
+from common.device import concrete_dtype_name
 from ..filter.version import filter_version
 from ..reporting import ProgressReporter, _utc_now
 from ..support import settings
@@ -154,6 +154,26 @@ def build_index(
         and metadata.get("embedding_model") == model_name
         and metadata.get("id_scheme") == INDEX_ID_SCHEME
         and metadata.get("corpus_hash") == fingerprint
+        # The dtype is recorded as the concrete name the build loaded, so an
+        # `auto` run on a GPU (`float16`) is not mistaken for one on the CPU
+        # (`float32`). Resolving it from config keeps the fast path torch-free;
+        # an absent `build_device` is read as `cpu`, which is what a collection
+        # written before this key existed was built on. A collection written
+        # from a caller-supplied model records no dtype, and the recorded key
+        # being absent means "unknown", not "mismatched" -- the same reading
+        # `/ready` gives it. Legacy collections still rebuild: their missing
+        # `embed_max_seq_length` fails the comparison below.
+        and (
+            metadata.get("embed_dtype") is None
+            or metadata.get("embed_dtype")
+            == concrete_dtype_name(
+                s.embed_dtype, metadata.get("build_device") or "cpu"
+            )
+        )
+        # The window is compared as recorded: a legacy collection without the
+        # key never matches, so it rebuilds instead of serving vectors truncated
+        # at a window this run no longer uses.
+        and metadata.get("embed_max_seq_length") == s.embed_max_seq_length
         and collection.count() == document_count
     ):
         log.info(
@@ -182,6 +202,8 @@ def build_index(
         state=previous,
         fresh=fresh,
         model_name=model_name,
+        embed_dtype=s.embed_dtype,
+        embed_max_seq_length=s.embed_max_seq_length,
     )
     todo = [index for index, doc_id in enumerate(ids) if doc_id not in stored]
     # `todo` is exactly the set of rows this run inserts into the collection, so
@@ -226,26 +248,36 @@ def build_index(
     else:
         _clear_vectors(cache_path)
 
-    # `device` is only known when this run loads the model, so it starts unset:
-    # a caller that passes `model` in (the tests do) leaves it as None.
+    # Device, dtype and window are only known when this run loads the model, so
+    # they start unset: a caller that passes `model` in (the tests do) leaves
+    # them as None, and the metadata keys that record them are omitted.
     device: str | None = None
+    dtype_name: str | None = None
+    window: tuple[int | None, int | None] = (None, None)
     if model is None:
-        from sentence_transformers import SentenceTransformer
-
-        device = chroma.resolve_device(s.embed_device)
+        loaded = chroma.load_embedding_model(
+            model_name,
+            requested_device=s.embed_device,
+            requested_dtype=s.embed_dtype,
+            max_seq_length=s.embed_max_seq_length,
+        )
+        model = loaded.model
+        device = loaded.device
+        dtype_name = loaded.dtype
+        window = loaded.window
         if stats is not None:
             stats["device"] = device
-        model = SentenceTransformer(model_name, device=device)
-        # Both window numbers are only knowable once the model is loaded, which
-        # is why this line sits below construction rather than above it.
-        effective, ceiling = model_windows(model)
+            stats["embed_dtype"] = dtype_name
+            stats["embed_max_seq_length"] = s.embed_max_seq_length
+            stats["model_window"] = list(window)
         log.info(
             "embedding device",
             extra={"event": "embedding_device_resolved", "extra_data": {
                 "requested": s.embed_device,
                 "device": device,
-                "max_seq_length": effective,
-                "max_position_embeddings": ceiling,
+                "dtype": dtype_name,
+                "max_seq_length": window[0],
+                "max_position_embeddings": window[1],
             }},
         )
 
@@ -268,6 +300,8 @@ def build_index(
                 "phase": "encoding",
                 "fingerprint": fingerprint,
                 "model": model_name,
+                "embed_dtype": s.embed_dtype,
+                "max_seq_length": s.embed_max_seq_length,
                 "target": document_count,
                 "updated_at": _utc_now(),
             },
@@ -294,12 +328,23 @@ def build_index(
         # The filter's version, so `--upsert` can refuse a collection built
         # from a different ladder than the `refined.json` it is given.
         "filter_version": filter_version(),
+        # The requested window is always recorded, so the up-to-date gate can
+        # compare it without a model in hand. `0` means "the model's own".
+        "embed_max_seq_length": s.embed_max_seq_length,
     }
-    # Which device created this collection. Only known when this run loaded the
-    # model, and only recorded on the build that creates the collection:
-    # `get_or_create` leaves an existing collection's metadata alone.
+    # What the build actually used. Only known when this run loaded the model,
+    # and only recorded on the build that creates the collection:
+    # `get_or_create` leaves an existing collection's metadata alone. Chroma
+    # rejects None, so a key whose value is unknown is omitted rather than
+    # stored empty.
     if device:
         collection_metadata["build_device"] = device
+    if dtype_name:
+        collection_metadata["embed_dtype"] = dtype_name
+    if window[0] is not None:
+        collection_metadata["model_max_seq_length"] = window[0]
+    if window[1] is not None:
+        collection_metadata["model_max_position_embeddings"] = window[1]
     collection = client.get_or_create_collection(
         name=s.collection_name,
         metadata=collection_metadata,
@@ -310,6 +355,8 @@ def build_index(
             "phase": "building",
             "fingerprint": fingerprint,
             "model": model_name,
+            "embed_dtype": s.embed_dtype,
+            "max_seq_length": s.embed_max_seq_length,
             "target": document_count,
             "updated_at": _utc_now(),
         },

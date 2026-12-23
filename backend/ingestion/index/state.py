@@ -41,14 +41,17 @@ def _resumable_stored_ids(
     state: dict | None,
     fresh: bool,
     model_name: str,
+    embed_dtype: str | None = None,
+    embed_max_seq_length: int | None = None,
 ) -> set[str]:
     """The ids already in the collection, if this build may continue from them.
 
     Returns an empty set when the collection must be rebuilt from scratch, and
     in that case also deletes it, so the caller only has to add what it is
     told is missing. Resuming is legitimate only when a previous build of the
-    *same* corpus with the *same* model was interrupted: any other state means
-    the collection is a complete answer to a different question.
+    *same* corpus with the *same* model, dtype and window was interrupted: any
+    other state means the collection is a complete answer to a different
+    question, and half its vectors were computed under other settings.
     """
     s = settings.get()
     if fresh or state is None or state.get("phase") != "building":
@@ -58,11 +61,24 @@ def _resumable_stored_ids(
             pass  # first build: there is nothing to replace
         return set()
 
-    if state.get("fingerprint") != fingerprint or state.get("model") != model_name:
+    settings_changed = (
+        embed_dtype is not None and state.get("embed_dtype") != embed_dtype
+    ) or (
+        embed_max_seq_length is not None
+        and state.get("max_seq_length") != embed_max_seq_length
+    )
+    if (
+        state.get("fingerprint") != fingerprint
+        or state.get("model") != model_name
+        or settings_changed
+    ):
         log.info(
             "index restart",
             extra={"event": "index_resume_restarted", "extra_data": {
-                "reason": "corpus or model changed since the partial build",
+                "reason": (
+                    "corpus, model, dtype or window changed since the partial "
+                    "build"
+                ),
                 "started_with": state.get("fingerprint"),
                 "now": fingerprint,
             }},
@@ -73,14 +89,20 @@ def _resumable_stored_ids(
             pass
         return set()
 
+    collection_metadata = {
+        "hnsw:space": "cosine",
+        "embedding_model": s.model_name,
+        "id_scheme": INDEX_ID_SCHEME,
+        "corpus_hash": fingerprint,
+        # Only a build that loaded a model knows these, and only the values it
+        # actually used. Chroma rejects None, so an unknown one is omitted.
+        "embed_max_seq_length": s.embed_max_seq_length,
+    }
+    if embed_dtype:
+        collection_metadata["embed_dtype"] = embed_dtype
     collection = client.get_or_create_collection(
         name=s.collection_name,
-        metadata={
-            "hnsw:space": "cosine",
-            "embedding_model": s.model_name,
-            "id_scheme": INDEX_ID_SCHEME,
-            "corpus_hash": fingerprint,
-        },
+        metadata=collection_metadata,
     )
     stored = set(collection.get(include=[])["ids"])
     target = state.get("target")

@@ -21,8 +21,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from common.config import SETTINGS
-from common.device import resolve_device
-from common.model_window import model_windows
+from common.model_loader import load_embedding_model
 
 from service import bookkeeping, schemas
 from service.bookkeeping import _last_ingest, _last_oai_sync_failure
@@ -115,6 +114,26 @@ def _log_collection_health(collection, health) -> None:
                     "embedding_model": SETTINGS.model_name,
                 }},
             )
+        elif problem.startswith("collection was built with embed_dtype"):
+            log.warning(
+                "collection was built with a different weight dtype, re-run "
+                "`python -m ingestion --index`",
+                extra={"event": "service_collection_dtype_mismatch", "extra_data": {
+                    "collection": SETTINGS.collection_name,
+                    "built_with": metadata.get("embed_dtype"),
+                    "embed_dtype": SETTINGS.embed_dtype,
+                }},
+            )
+        elif problem.startswith("collection was built with window"):
+            log.warning(
+                "collection was built with a different token window, re-run "
+                "`python -m ingestion --index`",
+                extra={"event": "service_collection_window_mismatch", "extra_data": {
+                    "collection": SETTINGS.collection_name,
+                    "built_with": metadata.get("embed_max_seq_length"),
+                    "embed_max_seq_length": SETTINGS.embed_max_seq_length,
+                }},
+            )
 
 
 def _open_collection(target_app: FastAPI) -> None:
@@ -158,22 +177,27 @@ def _load_model(target_app: FastAPI) -> None:
         }},
     )
 
-    # Imported here so tests that inject a fake model never pay for the torch
-    # import, and so uvicorn logs the DB check above before the slow step.
-    from sentence_transformers import SentenceTransformer
-
     # Resolved after the log line so the pause that follows has a cause in the
-    # log, and once so the answer is the same everywhere it is reported.
-    device = resolve_device(SETTINGS.embed_device)
-    target_app.state.model = SentenceTransformer(SETTINGS.model_name, device=device)
-    target_app.state.model_window = model_windows(target_app.state.model)
+    # log, and once so the answer is the same everywhere it is reported. The
+    # loader is the same one ingestion uses: corpus and queries must agree on
+    # device, dtype and window.
+    loaded = load_embedding_model(
+        SETTINGS.model_name,
+        requested_device=SETTINGS.embed_device,
+        requested_dtype=SETTINGS.embed_dtype,
+        max_seq_length=SETTINGS.embed_max_seq_length,
+    )
+    target_app.state.model = loaded.model
+    target_app.state.model_window = loaded.window
+    target_app.state.model_dtype = loaded.dtype
     log.info(
         "model ready",
         extra={"event": "service_model_ready", "extra_data": {
             "model": SETTINGS.model_name,
-            "device": device,
-            "max_seq_length": target_app.state.model_window[0],
-            "max_position_embeddings": target_app.state.model_window[1],
+            "device": loaded.device,
+            "dtype": loaded.dtype,
+            "max_seq_length": loaded.window[0],
+            "max_position_embeddings": loaded.window[1],
         }},
     )
     target_app.state.summarize = GeminiSummary()
@@ -283,6 +307,7 @@ def ready() -> JSONResponse:
     oai_sync_failure = _last_oai_sync_failure(OAI_SYNC_FAILURE_PATH)
 
     effective, ceiling = getattr(app.state, "model_window", (None, None))
+    collection_metadata = getattr(collection, "metadata", None) or {}
     payload = {
         "status": "ok" if not problems else "not_ready",
         "documents": documents,
@@ -290,6 +315,15 @@ def ready() -> JSONResponse:
         "model": SETTINGS.model_name,
         "max_seq_length": effective,
         "max_position_embeddings": ceiling,
+        # What this process was asked for, next to what the vectors were built
+        # with. The `collection_*` pair is null on a collection that predates
+        # the keys: unknown, not wrong, so it is reported and not a problem.
+        "embed_dtype": SETTINGS.embed_dtype,
+        "embed_max_seq_length": SETTINGS.embed_max_seq_length,
+        "collection_embed_dtype": collection_metadata.get("embed_dtype"),
+        "collection_embed_max_seq_length": collection_metadata.get(
+            "embed_max_seq_length"
+        ),
         "version": APP_VERSION,
         "uptime_s": _uptime_seconds(app),
         "llm_configured": bool(

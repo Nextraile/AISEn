@@ -6,7 +6,7 @@ import json
 import logging
 from pathlib import Path
 
-from common.model_window import model_windows
+from common.device import concrete_dtype_name
 from ..reporting import ProgressReporter
 from ..support import settings
 from ..support.paths import pipeline_paths
@@ -89,6 +89,14 @@ def upsert_index(
             "stable-ID collection before using --upsert or --sync."
         )
     collection_metadata = collection.metadata or {}
+    # The dtype the vectors will be written with. Resolved from config here so a
+    # metadata-only run -- which never loads a model -- still records it; a run
+    # that does load one replaces this with the dtype the loader actually used.
+    # `build_device` is what the collection's vectors were made on, so an `auto`
+    # request resolves the same way it did when the corpus was embedded.
+    dtype_name = concrete_dtype_name(
+        s.embed_dtype, collection_metadata.get("build_device") or "cpu"
+    )
     if collection_metadata.get("embedding_model") != model_name:
         raise ValueError(
             "Chroma collection uses a different embedding model; run --index "
@@ -255,20 +263,30 @@ def upsert_index(
 
     if changed:
         if model is None:
-            from sentence_transformers import SentenceTransformer
-
-            device = chroma.resolve_device(s.embed_device)
+            loaded = chroma.load_embedding_model(
+                model_name,
+                requested_device=s.embed_device,
+                requested_dtype=s.embed_dtype,
+                max_seq_length=s.embed_max_seq_length,
+            )
+            model = loaded.model
+            device = loaded.device
+            # The resolved fact replaces what was computed from config above.
+            dtype_name = loaded.dtype
+            window = loaded.window
             if stats is not None:
                 stats["device"] = device
-            model = SentenceTransformer(model_name, device=device)
-            effective, ceiling = model_windows(model)
+                stats["embed_dtype"] = dtype_name
+                stats["embed_max_seq_length"] = s.embed_max_seq_length
+                stats["model_window"] = list(window)
             log.info(
                 "embedding device",
                 extra={"event": "embedding_device_resolved", "extra_data": {
                     "requested": s.embed_device,
                     "device": device,
-                    "max_seq_length": effective,
-                    "max_position_embeddings": ceiling,
+                    "dtype": dtype_name,
+                    "max_seq_length": window[0],
+                    "max_position_embeddings": window[1],
                 }},
             )
 
@@ -327,10 +345,14 @@ def upsert_index(
 
     # Keep the full-index fast path accurate after an incremental update.
     # This is written only after every metadata/vector operation has succeeded.
-    collection.modify(metadata={
-        **collection_metadata,
-        "corpus_hash": corpus_fingerprint,
-    })
+    # Chroma *replaces* the metadata map, so the whole dict is passed: a partial
+    # one would erase `hnsw:space`, `embedding_model` and the rest. The write is
+    # skipped when nothing about it would change.
+    updated_metadata = {**collection_metadata, "corpus_hash": corpus_fingerprint}
+    if updated_metadata.get("embed_dtype") != dtype_name:
+        updated_metadata["embed_dtype"] = dtype_name
+    if updated_metadata != (collection.metadata or {}):
+        collection.modify(metadata=updated_metadata)
 
     if stats is not None:
         stats.update({

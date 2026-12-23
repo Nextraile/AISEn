@@ -190,6 +190,18 @@ class ReadyResponse(BaseModel):
     max_position_embeddings: int | None = Field(
         description="Encoder positional budget, or null when unset."
     )
+    embed_dtype: str | None = Field(
+        description="Weight dtype this process requested, or null when unset."
+    )
+    embed_max_seq_length: int | None = Field(
+        description="Token window this process requested; 0 means the model's own."
+    )
+    collection_embed_dtype: str | None = Field(
+        description="Weight dtype recorded in the collection, or null when unset."
+    )
+    collection_embed_max_seq_length: int | None = Field(
+        description="Token window recorded in the collection, or null when unset."
+    )
     version: str = Field(description="Application version.")
     uptime_s: float | None = Field(description="Process uptime in seconds.")
     llm_configured: bool = Field(description="Whether an LLM summary is configured.")
