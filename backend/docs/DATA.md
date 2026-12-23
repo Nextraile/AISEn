@@ -255,9 +255,13 @@ count, and the flag. Pass `--allow-mass-delete` only when the drop is intended.
 `--upsert` refuses when the collection's stored `filter_version` differs from
 `refined.json`'s, or when the collection has none; the second case names
 `--index`. The collection also records `embedding_model`, `id_scheme`,
-`hnsw:space` and `corpus_hash`, and an upsert refuses a mismatch of any of them.
-An older positional-ID collection has no stable IDs; run a full `--index`
-migration before `--upsert` or `--sync` can update it.
+`hnsw:space`, `embed_max_seq_length` and `corpus_hash`, and an upsert refuses a
+mismatch of any of them. A legacy collection without `embed_max_seq_length`
+refuses too until `--index` rebuilds it, which re-embeds. A recorded
+`embed_dtype` that differs from the resolved `EMBED_DTYPE` refuses; an absent
+one means unknown and is filled in after the update. An older positional-ID
+collection has no stable IDs; run a full `--index` migration before `--upsert`
+or `--sync` can update it.
 
 **`--upsert` modifies `data/vector_db` in place.** Two processes on one Chroma
 directory are not supported, so stop the API, run the upsert, and start it

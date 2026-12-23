@@ -129,6 +129,31 @@ def upsert_index(
             f"{corpus_filter_version!r}; run --index to rebuild it, or "
             "--filter to regenerate the corpus."
         )
+    # The window is recorded by every build, so an absent key means a legacy
+    # collection; the up-to-date gate in `--index` re-embeds it, and upsert
+    # refuses it here for the same reason.
+    stored_window = collection_metadata.get("embed_max_seq_length")
+    if stored_window is None:
+        raise ValueError(
+            "Chroma collection does not record embed_max_seq_length; run --index "
+            "to rebuild it before using --upsert."
+        )
+    if stored_window != s.embed_max_seq_length:
+        raise ValueError(
+            f"Chroma collection was built with embed_max_seq_length "
+            f"{stored_window} but the config has {s.embed_max_seq_length}; "
+            "run --index to rebuild it before using --upsert."
+        )
+    # An absent `embed_dtype` means unknown (a build handed a `model=` never
+    # resolves one), so it is filled in after the updates; a present but
+    # different value would write vectors at another precision.
+    recorded_dtype = collection_metadata.get("embed_dtype")
+    if recorded_dtype is not None and recorded_dtype != dtype_name:
+        raise ValueError(
+            f"Chroma collection was built with embed_dtype "
+            f"{recorded_dtype!r} but EMBED_DTYPE resolves to "
+            f"{dtype_name!r}; run --index to rebuild it before using --upsert."
+        )
 
     prepared: list[tuple[str, str, dict]] = []
     seen: set[str] = set()
@@ -347,7 +372,9 @@ def upsert_index(
     # This is written only after every metadata/vector operation has succeeded.
     # Chroma *replaces* the metadata map, so the whole dict is passed: a partial
     # one would erase `hnsw:space`, `embedding_model` and the rest. The write is
-    # skipped when nothing about it would change.
+    # skipped when nothing about it would change. The dtype guard above refuses
+    # a different recorded dtype, so this only fills an absent one and cannot
+    # overwrite a collection built at another precision.
     updated_metadata = {**collection_metadata, "corpus_hash": corpus_fingerprint}
     if updated_metadata.get("embed_dtype") != dtype_name:
         updated_metadata["embed_dtype"] = dtype_name
