@@ -1,9 +1,10 @@
 """Tests for `ingestion.index.chroma`: the seam the index tests patch."""
 
+from common.model_loader import LoadedModel
 from ingestion.index import build, chroma
+from ingestion.support import settings as ingestion_settings
 from tests.support.index_fakes import (
     FakeClient,
-    FakeEmbeddings,
     FakeModel,
     _write_json,
 )
@@ -21,27 +22,23 @@ def test_chroma_persistent_client_seam_is_the_patch_point(tmp_path, monkeypatch)
     assert client.created_metadata["hnsw:space"] == "cosine"
 
 
-def test_chroma_resolve_device_seam_is_the_patch_point(tmp_path, monkeypatch):
-    """`build_index` resolves the device through `chroma.resolve_device`."""
-    import sys
-    import types
+def test_chroma_load_embedding_model_seam_is_the_patch_point(tmp_path, monkeypatch):
+    """`build_index` loads the model through `chroma.load_embedding_model`.
 
+    One loader serves ingestion and the API, so the package reaches it through
+    this module and the tests replace it here rather than stubbing
+    `sentence_transformers` at every call site.
+    """
     json_path = _write_json(tmp_path)
-    recorded = {}
+    asked = []
 
-    class RecordingTransformer:
-        def __init__(self, name, device=None):
-            recorded["device"] = device
+    def load(model_name, **kwargs):
+        asked.append((model_name, kwargs))
+        return LoadedModel(
+            model=FakeModel(), device="cuda", dtype="float16", window=(128, 512)
+        )
 
-        def encode(self, documents, batch_size=64, show_progress_bar=False):
-            return FakeEmbeddings([[1.0, 0.0] for _ in documents])
-
-    monkeypatch.setattr(chroma, "resolve_device", lambda *a, **k: "cuda")
-    monkeypatch.setitem(
-        sys.modules,
-        "sentence_transformers",
-        types.SimpleNamespace(SentenceTransformer=RecordingTransformer),
-    )
+    monkeypatch.setattr(chroma, "load_embedding_model", load)
 
     total = build.build_index(
         json_path=json_path,
@@ -50,4 +47,9 @@ def test_chroma_resolve_device_seam_is_the_patch_point(tmp_path, monkeypatch):
     )
 
     assert total == 3
-    assert recorded["device"] == "cuda"
+    assert [name for name, _ in asked] == [ingestion_settings.SETTINGS.model_name]
+    # The configured dtype and window travel through the seam, not around it.
+    assert asked[0][1]["requested_dtype"] == ingestion_settings.SETTINGS.embed_dtype
+    assert asked[0][1]["max_seq_length"] == (
+        ingestion_settings.SETTINGS.embed_max_seq_length
+    )

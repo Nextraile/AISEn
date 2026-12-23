@@ -83,3 +83,50 @@ def test_collection_access_raises_reports_unavailable() -> None:
     assert health.problems == ["collection unavailable"]
     assert isinstance(health.cause, RuntimeError)
     assert health.cause.args == ("SECRET-DETAIL",)
+
+
+def test_dtype_mismatch_reports_the_dtype_problem() -> None:
+    from common.config import EMBED_DTYPES, SETTINGS
+    from common.device import concrete_dtype_name
+
+    expected = concrete_dtype_name(SETTINGS.embed_dtype, "cpu")
+    other = next(name for name in EMBED_DTYPES if name not in ("auto", expected))
+    health = check_collection(
+        _StubCollection(
+            3,
+            {"hnsw:space": "cosine", "embed_dtype": other},
+        )
+    )
+    assert health.problems == [
+        f"collection built embed_dtype '{other}' but "
+        f"EMBED_DTYPE resolves '{expected}': re-run 'python -m ingestion --index'"
+    ]
+
+
+def test_window_mismatch_reports_the_window_problem() -> None:
+    from common.config import SETTINGS
+
+    recorded = SETTINGS.embed_max_seq_length + 1
+    health = check_collection(
+        _StubCollection(
+            3,
+            {"hnsw:space": "cosine", "embed_max_seq_length": recorded},
+        )
+    )
+    assert health.problems == [
+        f"collection built window {recorded} but "
+        f"EMBED_MAX_SEQ_LENGTH {SETTINGS.embed_max_seq_length}: "
+        "re-run 'python -m ingestion --index'"
+    ]
+
+
+def test_legacy_metadata_without_dtype_or_window_reports_no_problem() -> None:
+    from common.config import SETTINGS
+
+    health = check_collection(
+        _StubCollection(
+            3,
+            {"hnsw:space": "cosine", "embedding_model": SETTINGS.model_name},
+        )
+    )
+    assert health == CollectionHealth(documents=3, metric="cosine", problems=[])
